@@ -37,3 +37,7 @@ Use Export-SHIRReport -Format Html for standalone output. Send-SHIRDigest takes 
 ## Invoke-SHIRFleetReport
 
 Pass an array of hashtables with Environment, Context, SubscriptionId, ResourceGroupName, DataFactoryName, IntegrationRuntimeName and optional VMName / VMResourceGroup. Each supplied Az context must match its subscription. ThrottleLimit defaults to 1, up to 8. Results include per-environment peak queue depth and status for comparison. Use ConvertTo-Json -Depth 16 on the combined output.
+
+## Test-SHIRConfiguration
+
+Audit direct factory-scoped metric alert candidates, enabled diagnostic logs, online node redundancy and version drift against an optional ExpectedVersion. Subscription-wide read visibility affects alert discovery. Review rule dimensions and action routing separately. An enabled rule does not prove delivery.
