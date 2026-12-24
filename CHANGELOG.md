@@ -1,4 +1,7 @@
 # Changelog
+## 0.9.0
+
+advanced diagnostics
 ## 0.8.0
 
 cicd integrations

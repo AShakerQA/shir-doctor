@@ -45,3 +45,7 @@ Audit direct factory-scoped metric alert candidates, enabled diagnostic logs, on
 ## Test-SHIRGate
 
 See examples for opt-in scheduled GitHub Actions and Azure DevOps jobs. Provide an approved runner with Az modules, a federated identity scoped to the scheduled repository branch, and read access. Verify context propagation between steps. The composite action writes a Markdown job summary. FailOn Warning includes critical findings. Missing evidence fails by default. No production schedule is installed.
+
+## Export-SHIREvidence
+
+Create a minimal JSON support bundle from one report and optional UTC deployment timestamps. Compare 30-minute windows either side of each deployment (correlation only). Supply metrics from the same target and period. Configure CPUWarning and MemoryFloor for the built-in rules. Raw names, payloads and logs are excluded. Review operational statistics before sharing.
