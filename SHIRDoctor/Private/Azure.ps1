@@ -1,6 +1,6 @@
 function Invoke-SHIRRead {
     param(
-        [ValidateSet('Get-AzDataFactoryV2','Get-AzDataFactoryV2IntegrationRuntime','Get-AzDataFactoryV2IntegrationRuntimeMetric','Get-AzMetric','Get-AzVM')]
+        [ValidateSet('Get-AzDataFactoryV2PipelineRun','Get-AzDataFactoryV2ActivityRun','Get-AzDataFactoryV2','Get-AzDataFactoryV2IntegrationRuntime','Get-AzDataFactoryV2IntegrationRuntimeMetric','Get-AzMetric','Get-AzVM')]
         [string]$Command, [hashtable]$Arguments, $Context
     )
     if (!$Context.Subscription.Id) { throw 'An authenticated Azure context is required.' }
