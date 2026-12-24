@@ -21,3 +21,7 @@ Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer
 ## Get-SHIRPipelinePerformance
 
 Query factory runs updated in a UTC window. Filter copy activity by effective runtime, excluding unattributed output. Failed pipeline totals cover the whole factory. Limit activity fan-out with MaxRuns (default 100). Results flag truncated or inaccessible detail.
+
+## Get-SHIRBottleneck
+
+Join CPU and memory observations to queue depth by exact timestamp. Evidence counts describe concurrent symptoms. Current job saturation is reported separately. Pass memory thresholds in bytes.
