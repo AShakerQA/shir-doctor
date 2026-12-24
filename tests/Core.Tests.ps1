@@ -1,4 +1,3 @@
-Import-Module "$PSScriptRoot/../SHIRDoctor/SHIRDoctor.psd1" -Force
 Describe 'Azure boundary' {
     InModuleScope SHIRDoctor {
         It 'rejects writes and absent subscriptions' {

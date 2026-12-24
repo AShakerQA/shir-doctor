@@ -1,11 +1,11 @@
 @{
     RootModule = 'SHIRDoctor.psm1'
-    ModuleVersion = '0.1.0'
+    ModuleVersion = '0.2.0'
     GUID = '427d4911-98c2-41ce-8042-4146dde19a62'
     Author = 'AShakerQA'
     Description = 'Read-only health reports for Azure Data Factory self-hosted integration runtimes.'
     PowerShellVersion = '7.4'
-    FunctionsToExport = @('Get-SHIRInventory','Get-SHIRNode','Get-SHIRMetric','Get-SHIRVMHealth','Test-SHIRHealth','Invoke-SHIRHealthReport','Export-SHIRReport')
+    FunctionsToExport = @('Get-SHIRPipelinePerformance','Get-SHIRInventory','Get-SHIRNode','Get-SHIRMetric','Get-SHIRVMHealth','Test-SHIRHealth','Invoke-SHIRHealthReport','Export-SHIRReport')
     CmdletsToExport = @()
     AliasesToExport = @()
     VariablesToExport = @()

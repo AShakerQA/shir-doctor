@@ -5,6 +5,7 @@ $manifest = Test-ModuleManifest ./SHIRDoctor/SHIRDoctor.psd1
 if (!(Select-String -SimpleMatch "## $($manifest.Version)" -Path CHANGELOG.md)) { throw 'Missing release entry' }
 $issues = Invoke-ScriptAnalyzer -Path SHIRDoctor -Recurse -Severity Error,Warning
 if ($issues) { $issues | Format-Table -AutoSize; throw 'Static analysis failed' }
+Import-Module ./SHIRDoctor/SHIRDoctor.psd1 -Force
 $config = New-PesterConfiguration
 $config.Run.Path = './tests'
 $config.Run.PassThru = $true

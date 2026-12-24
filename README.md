@@ -17,3 +17,7 @@ Export-SHIRReport $report ./health.md Markdown
 One-minute runtime averages cover the last 24 hours by default. Memory is in bytes and pickup delay in seconds. Node job counts and VM power are current snapshots. Specify VMResourceGroup for a VM in another group. Missing snapshots or less than 95% sample coverage flag incomplete data. Known critical findings and warnings take precedence over Unknown. CPUWarning (85 percent) and QueueWarning (10 tasks) apply to peak one-minute averages. These are review cues, not sizing recommendations.
 
 Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer 1.24.0. Offline tests use synthetic fixtures. CI checks the manifest, changelog, static analysis, 85% command coverage and packaged module import. Packaging writes dist/SHIRDoctor. No publication is configured.
+
+## Get-SHIRPipelinePerformance
+
+Query factory runs updated in a UTC window. Filter copy activity by effective runtime, excluding unattributed output. Failed pipeline totals cover the whole factory. Limit activity fan-out with MaxRuns (default 100). Results flag truncated or inaccessible detail.
