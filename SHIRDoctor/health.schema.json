@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["Schema", "ResourceGroupName", "DataFactoryName", "IntegrationRuntimeName"],
+  "properties": {
+    "Schema": {"type":"integer","const":1},
+    "ResourceGroupName": {"type":"string","pattern":"^[A-Za-z0-9_.()-]{1,90}$"},
+    "DataFactoryName": {"type":"string","pattern":"^[A-Za-z0-9-]{3,63}$"},
+    "IntegrationRuntimeName": {"type":"string","pattern":"^[A-Za-z0-9-]{3,63}$"},
+    "VMResourceGroup": {"type":"string","pattern":"^[A-Za-z0-9_.()-]{1,90}$"},
+    "VMName": {"type":"string","pattern":"^[A-Za-z0-9_.-]{1,64}$"},
+    "CPUWarning": {"type":"integer","minimum":1,"maximum":100},
+    "QueueWarning": {"type":"integer","minimum":1,"maximum":100000},
+    "LookbackHours": {"type":"integer","minimum":1,"maximum":168}
+  }
+}

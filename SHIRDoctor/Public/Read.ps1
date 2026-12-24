@@ -71,5 +71,18 @@ function Get-SHIRVMHealth {
     $query.ResourceId = "/subscriptions/$($Context.Subscription.Id)/resourceGroups/$ResourceGroupName/providers/Microsoft.Compute/virtualMachines/$VMName"
     $query.MetricName = 'Percentage CPU'
     $metrics = Invoke-SHIRRead Get-AzMetric $query $Context
-    [pscustomobject]@{Power=($vm.Statuses.Code -like 'PowerState/*' | Select-Object -First 1);PeakCPU=($metrics.Data | Measure-Object Average -Maximum).Maximum}
+    $io = @{}
+    $query.AggregationType = 'Total'
+    foreach ($counter in 'Disk Read Bytes','Disk Write Bytes','Network In Total','Network Out Total') {
+        $query.MetricName = $counter
+        try {
+            $series = (Invoke-SHIRRead Get-AzMetric $query $Context).Data
+            $valid = @($series | Where-Object { $null -ne $_.Total })
+            $io[$counter] = [pscustomobject]@{
+                Samples=$valid.Count
+                Bytes=$(if ($valid.Count) { ($valid | Measure-Object Total -Sum).Sum })
+            }
+        } catch { $io[$counter] = [pscustomobject]@{Samples=0;Bytes=$null} }
+    }
+    [pscustomobject]@{IO=$io;Power=($vm.Statuses.Code -like 'PowerState/*' | Select-Object -First 1);PeakCPU=($metrics.Data | Measure-Object Average -Maximum).Maximum}
 }

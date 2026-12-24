@@ -38,7 +38,7 @@ Describe 'Azure boundary' {
                     Get-AzVM { [pscustomobject]@{Statuses=@([pscustomobject]@{Code='PowerState/running'})} }
                     Get-AzMetric {
                         $value = if ($Arguments.MetricName -like '*QueueLength') {0} else {1}
-                        @{Data=@([pscustomobject]@{Average=$value;TimeStamp=[datetime]::UtcNow})*60}
+                        @{Data=@([pscustomobject]@{Total=2;Average=$value;TimeStamp=[datetime]::UtcNow})*60}
                     }
                 }
             }
@@ -47,6 +47,7 @@ Describe 'Azure boundary' {
             $r.Assessment.Health | Should -Be Healthy
             $r.Nodes[0].Jobs | Should -Be 0
             $r.VM.PeakCPU | Should -Be 1
+            $r.VM.IO["Network In Total"].Bytes | Should -Be 120
             $r.Assessment.Summary[3].Max | Should -Be 0
             Export-SHIRReport $r "$TestDrive/data.json"
             (Get-Content "$TestDrive/data.json" -Raw | ConvertFrom-Json).Runtime | Should -Be ir1
@@ -64,5 +65,33 @@ Describe 'Severity precedence' {
     }
     It 'warns on queue threshold equality' {
         (Test-SHIRHealth -Metrics @([pscustomobject]@{Name='QueueLength';Points=@(@{Average=10})})).Health | Should -Be Warning
+    }
+}
+Describe 'Operational edge cases' {
+    InModuleScope SHIRDoctor {
+        It 'bounds throttled reads at three attempts' {
+            function Get-AzVM {
+                param($DefaultProfile)
+                $e = [System.Exception]::new('transient')
+                $e | Add-Member -MemberType NoteProperty -Name Response -Value @{StatusCode=429}
+                throw $e
+            }
+            Mock Start-Sleep {}
+            { Invoke-SHIRRead Get-AzVM @{} @{Subscription=@{Id='sub'}} } | Should -Throw '*Azure read failed*'
+            Should -Invoke Start-Sleep -Times 2 -Exactly
+        }
+    }
+    It 'keeps partial pipeline runs explicit' {
+        Mock Invoke-SHIRRead -ModuleName SHIRDoctor {
+            if ($Command -like '*PipelineRun') {
+                [pscustomobject]@{RunId='x';LastUpdated=1}
+                [pscustomobject]@{RunId='y';LastUpdated=2}
+            } else { throw 'unavailable' }
+        }
+        $p = Get-SHIRPipelinePerformance rg adf ir -Context @{} -MaxRuns 1
+        $p.Incomplete | Should -BeTrue
+        $p.FactoryRuns | Should -Be 2
+        $p.MeanKBps | Should -BeNullOrEmpty
+        Should -Invoke Invoke-SHIRRead -ModuleName SHIRDoctor -ParameterFilter { $Arguments.PipelineRunId -eq 'y' } -Exactly -Times 1
     }
 }

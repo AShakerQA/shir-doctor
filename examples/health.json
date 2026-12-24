@@ -1,0 +1,9 @@
+{
+  "Schema": 1,
+  "ResourceGroupName": "rg-demo",
+  "DataFactoryName": "adf-demo",
+  "IntegrationRuntimeName": "ir-demo",
+  "LookbackHours": 24,
+  "CPUWarning": 85,
+  "QueueWarning": 10
+}
