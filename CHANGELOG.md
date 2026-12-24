@@ -1,4 +1,7 @@
 # Changelog
+## 0.6.0
+
+multi environment
 ## 0.5.0
 
 reporting notifications
