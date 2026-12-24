@@ -25,3 +25,7 @@ Query factory runs updated in a UTC window. Filter copy activity by effective ru
 ## Get-SHIRBottleneck
 
 Join CPU and memory observations to queue depth by exact timestamp. Evidence counts describe concurrent symptoms. Current job saturation is reported separately. Pass memory thresholds in bytes.
+
+## Compare-SHIRBaseline
+
+Supply 7 or 30 previous daily report objects for the same target. Compares daily means to the arithmetic mean of complete prior days. Relative change is undefined for a zero baseline. Use a separate report directory per resource.
