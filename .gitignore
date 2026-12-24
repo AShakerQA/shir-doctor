@@ -1,0 +1,7 @@
+reports/
+dist/
+coverage/
+*.local.json
+.env
+*.log
+TestResults.xml
