@@ -1,0 +1,29 @@
+name: Daily SHIR report
+on:
+  schedule:
+    - cron: '15 7 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e
+        with:
+          client-id: ${{ vars.CLIENT_ID }}
+          tenant-id: ${{ vars.TENANT_ID }}
+          subscription-id: ${{ vars.SUBSCRIPTION_ID }}
+          enable-AzPSSession: true
+      - uses: ./
+        with:
+          subscription: ${{ vars.SUBSCRIPTION_ID }}
+          group: ${{ vars.FACTORY_GROUP }}
+          factory: ${{ vars.FACTORY }}
+          runtime: ${{ vars.RUNTIME }}
+          vm: ${{ vars.VM }}

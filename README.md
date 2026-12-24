@@ -41,3 +41,7 @@ Pass an array of hashtables with Environment, Context, SubscriptionId, ResourceG
 ## Test-SHIRConfiguration
 
 Audit direct factory-scoped metric alert candidates, enabled diagnostic logs, online node redundancy and version drift against an optional ExpectedVersion. Subscription-wide read visibility affects alert discovery. Review rule dimensions and action routing separately. An enabled rule does not prove delivery.
+
+## Test-SHIRGate
+
+See examples for opt-in scheduled GitHub Actions and Azure DevOps jobs. Provide an approved runner with Az modules, a federated identity scoped to the scheduled repository branch, and read access. Verify context propagation between steps. The composite action writes a Markdown job summary. FailOn Warning includes critical findings. Missing evidence fails by default. No production schedule is installed.

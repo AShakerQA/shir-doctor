@@ -1,0 +1,15 @@
+trigger: none
+pool:
+  vmImage: ubuntu-latest
+steps:
+  - task: AzurePowerShell@5
+    inputs:
+      azureSubscription: monitoring-service-connection
+      azurePowerShellVersion: LatestVersion
+      pwsh: true
+      ScriptType: InlineScript
+      Inline: |
+        Import-Module ./SHIRDoctor/SHIRDoctor.psd1
+        $report = Invoke-SHIRHealthReport rg-demo adf-demo ir-demo
+        $report.Assessment
+        if (!(Test-SHIRGate $report)) { throw 'Health gate failed' }

@@ -1,4 +1,7 @@
 # Changelog
+## 0.8.0
+
+cicd integrations
 ## 0.7.0
 
 configuration auditing
