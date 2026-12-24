@@ -1,0 +1,19 @@
+# SHIRDoctor
+
+Assess Azure Data Factory self-hosted integration runtimes from PowerShell 7.4+. No VM login required. Live Azure validation is pending. Use an authorised sandbox for initial testing.
+
+Install Az.Accounts, Az.DataFactory and Az.Monitor from your approved source. Add Az.Compute for optional VM reads. Authenticate separately with Connect-AzAccount or an existing federated or managed identity session. Verify the selected subscription before running.
+
+~~~powershell
+Import-Module ./SHIRDoctor/SHIRDoctor.psd1
+$context = Get-AzContext
+Get-SHIRInventory -ResourceGroupName rg-demo -Context $context
+$report = Invoke-SHIRHealthReport rg-demo adf-demo ir-demo -VMName vm-demo -Context $context
+$report.Assessment
+Export-SHIRReport $report ./health.json
+Export-SHIRReport $report ./health.md Markdown
+~~~
+
+One-minute runtime averages cover the last 24 hours by default. Memory is in bytes and pickup delay in seconds. Node job counts and VM power are current snapshots. Specify VMResourceGroup for a VM in another group. Missing snapshots or less than 95% sample coverage flag incomplete data. Known critical findings and warnings take precedence over Unknown. CPUWarning (85 percent) and QueueWarning (10 tasks) apply to peak one-minute averages. These are review cues, not sizing recommendations.
+
+Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer 1.24.0. Offline tests use synthetic fixtures. CI checks the manifest, changelog, static analysis, 85% command coverage and packaged module import. Packaging writes dist/SHIRDoctor. No publication is configured.

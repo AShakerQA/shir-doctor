@@ -1,0 +1,83 @@
+function Test-SHIRHealth {
+    <#
+    .SYNOPSIS
+    Assess a runtime using observations supplied by the caller.
+    .EXAMPLE
+    Test-SHIRHealth -Metrics $metrics -Nodes $nodes
+    #>
+    param([array]$Metrics,[array]$Nodes,[ValidateRange(1,100)][int]$CPUWarning=85,
+        [ValidateRange(1,100000)][int]$QueueWarning=10,[int]$ExpectedSamples=1,$VM)
+    $missing = @()
+    $warnings = @()
+    $critical = @()
+    $summary = foreach ($key in 'CpuPercentage','AvailableMemory','AvailableNodeNumber','QueueLength','AverageTaskPickupDelay') {
+        $values = @($Metrics | Where-Object Name -EQ $key | ForEach-Object { $_.Points } |
+            Where-Object { $null -ne $_.Average } | ForEach-Object { $_.Average })
+        if ($values.Count -lt $ExpectedSamples) { $missing += $key }
+        $stats = $values | Measure-Object -Maximum -Minimum -Average
+        if ($key -eq 'AvailableNodeNumber' -and $values.Count -and $stats.Minimum -lt 1) { $critical += 'No available nodes observed' }
+        if ($key -eq 'CpuPercentage' -and $stats.Maximum -ge $CPUWarning) { $warnings += 'CPU threshold reached' }
+        if ($key -eq 'QueueLength' -and $stats.Maximum -ge $QueueWarning) { $warnings += 'Queue threshold reached' }
+        [pscustomobject]@{Name=$key;Samples=$values.Count;Min=$stats.Minimum;Mean=$stats.Average;Max=$stats.Maximum}
+    }
+    if (!$Nodes) { $missing += 'Nodes' }
+    foreach ($node in $Nodes) {
+        if ($node.Status -eq 'Offline') { $critical += 'Offline node' }
+        elseif (!$node.Status) { $missing += 'Node status' }
+        elseif ($node.Status -ne 'Online') { $warnings += 'Degraded node' }
+        if ($null -eq $node.Jobs -or !$node.Limit) { $missing += 'Job snapshot' }
+    }
+    if ($VM) {
+        if (!$VM.Power -or $null -eq $VM.PeakCPU) { $missing += 'VM' }
+        if ($VM.Power -and $VM.Power -ne 'PowerState/running') { $critical += 'VM not running' }
+    }
+    $state = if ($critical) {'Critical'} elseif ($warnings) {'Warning'} elseif ($missing) {'Unknown'} else {'Healthy'}
+    [pscustomobject]@{Health=$state;Critical=$critical;Warnings=$warnings;Missing=$missing;Summary=@($summary)}
+}
+
+function Invoke-SHIRHealthReport {
+    <#
+    .SYNOPSIS
+    Collect and assess a single SHIR and an optional Azure VM.
+    .EXAMPLE
+    Invoke-SHIRHealthReport rg-demo adf-demo ir-demo -VMName vm-demo
+    #>
+    param([Parameter(Mandatory)][string]$ResourceGroupName,[Parameter(Mandatory)][string]$DataFactoryName,
+        [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9-]+$')][string]$IntegrationRuntimeName,
+        [ValidateRange(1,168)][int]$LookbackHours=24,[string]$VMName,[string]$VMResourceGroup=$ResourceGroupName,
+        $Context=(Get-AzContext),[int]$CPUWarning=85,[int]$QueueWarning=10)
+    $end = [datetime]::UtcNow
+    $target = @{ResourceGroupName=$ResourceGroupName;DataFactoryName=$DataFactoryName;IntegrationRuntimeName=$IntegrationRuntimeName;Context=$Context}
+    try { $nodes = @(Get-SHIRNode @target) } catch { $nodes = @() }
+    $metrics = @(Get-SHIRMetric @target -LookbackHours $LookbackHours -End $end)
+    $vm = $null
+    if ($VMName) {
+        try { $vm = Get-SHIRVMHealth $VMResourceGroup $VMName $LookbackHours $Context $end }
+        catch { $vm = [pscustomobject]@{Power=$null;PeakCPU=$null} }
+    }
+    $result = Test-SHIRHealth -Nodes $nodes -Metrics $metrics -VM $vm -CPUWarning $CPUWarning -QueueWarning $QueueWarning -ExpectedSamples ([math]::Ceiling(0.95*60*$LookbackHours))
+    [pscustomobject]@{Schema=1;Runtime=$IntegrationRuntimeName;EndUtc=$end;Hours=$LookbackHours;Nodes=$nodes;VM=$vm;Assessment=$result}
+}
+
+function Export-SHIRReport {
+    <#
+    .SYNOPSIS
+    Write a report to a caller-selected file.
+    .EXAMPLE
+    Export-SHIRReport -Report $report -Path report.md -Format Markdown
+    #>
+    param([Parameter(Mandatory)]$Report,[Parameter(Mandatory)][string]$Path,[ValidateSet('Json','Markdown')]$Format='Json')
+    $a = $Report.Assessment
+    $body = if ($Format -eq 'Json') { $Report | ConvertTo-Json -Depth 16 }
+    else {
+        "## SHIR $($Report.Runtime) - $($a.Health)"
+        "Last $($Report.Hours) hours ending $($Report.EndUtc.ToString('o'))"
+        foreach ($item in ($a.Critical + $a.Warnings)) { "- $item" }
+        foreach ($item in $a.Missing) { "- Insufficient data for $item" }
+        ''
+        '| Metric | Samples | Min | Mean | Max |'
+        '|---|---:|---:|---:|---:|'
+        foreach ($m in $a.Summary) { "| $($m.Name) | $($m.Samples) | $($m.Min) | $($m.Mean) | $($m.Max) |" }
+    }
+    Set-Content -LiteralPath $Path -Value $body -Encoding utf8 -ErrorAction Stop
+}
