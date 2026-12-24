@@ -49,3 +49,17 @@ See examples for opt-in scheduled GitHub Actions and Azure DevOps jobs. Provide 
 ## Export-SHIREvidence
 
 Create a minimal JSON support bundle from one report and optional UTC deployment timestamps. Compare 30-minute windows either side of each deployment (correlation only). Supply metrics from the same target and period. Configure CPUWarning and MemoryFloor for the built-in rules. Raw names, payloads and logs are excluded. Review operational statistics before sharing.
+
+## Import-SHIRConfiguration
+
+Load schema 1 from examples/health.json. Pass the resulting hashtable to Invoke-SHIRHealthReport with splatting and a separately authenticated Context. Unknown keys are rejected. Use PowerShell 7.4 or newer. During upgrades regenerate pre-0.4 daily snapshots lacking Target. Keep outputs in separate folders per target and restrict report access.
+
+### Verification and rollout
+
+The offline compatibility review used Az.Accounts 5.5.5, Az.DataFactory 1.20.2, Az.Monitor 8.1.0 and Az.Compute 11.12.0 for command metadata. Run examples/benchmark.ps1 for a synthetic 7,200-observation smoke benchmark. Azure SDK calls use their provider timeouts and paging. The adapter retries recognized throttling and transient HTTP responses up to three total attempts. Bound total execution with a runner deadline.
+
+Before enabling a schedule, compare a known sandbox runtime against ADF Studio and Azure Monitor for the same UTC window. Confirm the identity can read node status and metrics, check the job summary with an intentionally missing VM, and validate webhook delivery only in an authorised test channel. Leave continuous alerts enabled.
+
+Full JSON and HTML exports are intended for trusted module objects only. Use Export-SHIREvidence for a reduced support bundle. A daily report does not capture historical concurrency. Use the separate pipeline and incident commands for deeper investigation.
+
+VM IO totals cover observed minute samples for disk reads, writes, inbound and outbound traffic. These are host byte counts, not guest free space or network capacity. The default health gate treats low sample coverage as incomplete.

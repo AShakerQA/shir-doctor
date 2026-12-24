@@ -28,6 +28,9 @@ function Test-SHIRHealth {
         if ($null -eq $node.Jobs -or !$node.Limit) { $missing += 'Job snapshot' }
     }
     if ($VM) {
+        foreach ($key in $VM.IO.Keys) {
+            if ($VM.IO[$key].Samples -lt $ExpectedSamples) { $missing += $key }
+        }
         if (!$VM.Power -or $null -eq $VM.PeakCPU) { $missing += 'VM' }
         if ($VM.Power -and $VM.Power -ne 'PowerState/running') { $critical += 'VM not running' }
     }
@@ -76,7 +79,12 @@ function Export-SHIRReport {
     }
     else {
         "## SHIR $($Report.Runtime) - $($a.Health)"
-        "Last $($Report.Hours) hours ending $($Report.EndUtc.ToString('o'))"
+        "Last $($Report.Hours) hours ending $(([datetime]$Report.EndUtc).ToString('o'))"
+        if ($Report.VM) { "VM power $($Report.VM.Power), peak minute-average CPU $($Report.VM.PeakCPU)%" }
+        foreach ($key in $Report.VM.IO.Keys | Sort-Object) {
+            "- $key = $($Report.VM.IO[$key].Bytes) bytes ($($Report.VM.IO[$key].Samples) samples)"
+        }
+        foreach ($node in $Report.Nodes) { "- Node status $($node.Status), current jobs $($node.Jobs) of $($node.Limit)" }
         foreach ($item in ($a.Critical + $a.Warnings)) { "- $item" }
         foreach ($item in $a.Missing) { "- Insufficient data for $item" }
         ''

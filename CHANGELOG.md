@@ -1,4 +1,7 @@
 # Changelog
+## 1.0.0
+
+Validated request schema, VM disk and network byte totals, compatibility checks and offline benchmark.
 ## 0.9.0
 
 advanced diagnostics

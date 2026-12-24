@@ -16,6 +16,7 @@ $config.CodeCoverage.CoveragePercentTarget = 85
 $result = Invoke-Pester -Configuration $config
 if ($result.Result -ne 'Passed' -or !$result.PassedCount -or $result.CodeCoverage.CoveragePercent -lt 85) { throw 'Test or coverage gate failed' }
 $target = "./dist/SHIRDoctor/$($manifest.Version)"
+if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force }
 New-Item -ItemType Directory -Path $target -Force | Out-Null
 Copy-Item ./SHIRDoctor/* $target -Recurse -Force
 Import-Module "$target/SHIRDoctor.psd1" -Force
