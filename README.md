@@ -33,3 +33,7 @@ Supply 7 or 30 previous daily report objects for the same target. Compares daily
 ## Send-SHIRDigest
 
 Use Export-SHIRReport -Format Html for standalone output. Send-SHIRDigest takes an explicit HTTPS Teams Workflows webhook and trusted host name. Store the URL as a SecureString and use a private persistent state file per target and channel. Run with one writer. Repeated successful sends for one UTC report date and health are suppressed. No automatic delivery is enabled.
+
+## Invoke-SHIRFleetReport
+
+Pass an array of hashtables with Environment, Context, SubscriptionId, ResourceGroupName, DataFactoryName, IntegrationRuntimeName and optional VMName / VMResourceGroup. Each supplied Az context must match its subscription. ThrottleLimit defaults to 1, up to 8. Results include per-environment peak queue depth and status for comparison. Use ConvertTo-Json -Depth 16 on the combined output.
