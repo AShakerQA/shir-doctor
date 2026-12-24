@@ -29,3 +29,7 @@ Join CPU and memory observations to queue depth by exact timestamp. Evidence cou
 ## Compare-SHIRBaseline
 
 Supply 7 or 30 previous daily report objects for the same target. Compares daily means to the arithmetic mean of complete prior days. Relative change is undefined for a zero baseline. Use a separate report directory per resource.
+
+## Send-SHIRDigest
+
+Use Export-SHIRReport -Format Html for standalone output. Send-SHIRDigest takes an explicit HTTPS Teams Workflows webhook and trusted host name. Store the URL as a SecureString and use a private persistent state file per target and channel. Run with one writer. Repeated successful sends for one UTC report date and health are suppressed. No automatic delivery is enabled.

@@ -1,4 +1,7 @@
 # Changelog
+## 0.5.0
+
+reporting notifications
 ## 0.4.0
 
 historical baselines
