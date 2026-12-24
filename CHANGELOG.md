@@ -1,4 +1,7 @@
 # Changelog
+## 0.3.0
+
+bottleneck analysis
 ## 0.2.0
 
 pipeline analytics
