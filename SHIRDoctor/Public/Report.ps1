@@ -56,7 +56,7 @@ function Invoke-SHIRHealthReport {
         catch { $vm = [pscustomobject]@{Power=$null;PeakCPU=$null} }
     }
     $result = Test-SHIRHealth -Nodes $nodes -Metrics $metrics -VM $vm -CPUWarning $CPUWarning -QueueWarning $QueueWarning -ExpectedSamples ([math]::Ceiling(0.95*60*$LookbackHours))
-    [pscustomobject]@{Schema=1;Runtime=$IntegrationRuntimeName;EndUtc=$end;Hours=$LookbackHours;Nodes=$nodes;VM=$vm;Assessment=$result}
+    [pscustomobject]@{Schema=1;Target="$($Context.Subscription.Id)/$ResourceGroupName/$DataFactoryName";Runtime=$IntegrationRuntimeName;EndUtc=$end;Hours=$LookbackHours;Nodes=$nodes;VM=$vm;Assessment=$result}
 }
 
 function Export-SHIRReport {

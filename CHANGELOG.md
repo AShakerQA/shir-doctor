@@ -1,4 +1,7 @@
 # Changelog
+## 0.4.0
+
+historical baselines
 ## 0.3.0
 
 bottleneck analysis
