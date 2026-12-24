@@ -1,0 +1,29 @@
+function Send-SHIRDigest {
+    <#
+    .SYNOPSIS
+    Post a minimal Adaptive Card once per UTC report day and health state.
+    .EXAMPLE
+    Send-SHIRDigest $report $secret 'example.environment.api.powerplatform.com' ./receipt.local.json -WhatIf
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param([Parameter(Mandatory)]$Report,[Parameter(Mandatory)][securestring]$Webhook,
+        [Parameter(Mandatory)][string]$AllowedHost,[Parameter(Mandatory)][string]$StatePath)
+    $uri = [uri]([pscredential]::new('url',$Webhook).GetNetworkCredential().Password)
+    if ($uri.Scheme -ne 'https' -or $uri.Host -ne $AllowedHost -or $uri.UserInfo -or $uri.Port -ne 443) { throw 'Webhook origin rejected.' }
+    $a = $Report.Assessment
+    $day = ([datetime]$Report.EndUtc).ToUniversalTime().ToString('yyyy-MM-dd')
+    $key = "$day/$($Report.Target)/$($Report.Runtime)/$($a.Health)"
+    if ((Test-Path -LiteralPath $StatePath) -and (Get-Content -LiteralPath $StatePath -Raw).Trim() -eq $key) { return 'Duplicate' }
+    $card = @{type='AdaptiveCard';version='1.4';body=@(
+        @{type='TextBlock';weight='Bolder';text="SHIR $($Report.Runtime) - $($a.Health)"}
+        @{type='TextBlock';wrap=$true;text="$day UTC | Critical $($a.Critical.Count) | Warnings $($a.Warnings.Count) | Gaps $($a.Missing.Count)"}
+    )}
+    $payload = @{type='message';attachments=@(@{contentType='application/vnd.microsoft.card.adaptive';content=$card})}
+    if ($PSCmdlet.ShouldProcess($AllowedHost,'Post SHIR digest')) {
+        try {
+            $null = Invoke-RestMethod -Method Post -Uri $uri -Body ($payload | ConvertTo-Json -Depth 10) -ContentType application/json -MaximumRedirection 0 -TimeoutSec 20 -Verbose:$false -ErrorAction Stop
+        } catch { throw 'Webhook delivery failed.' }
+        Set-Content -LiteralPath $StatePath -Value $key -ErrorAction Stop
+        'Sent'
+    }
+}
