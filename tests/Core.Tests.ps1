@@ -47,6 +47,7 @@ Describe 'Azure boundary' {
             $r.Assessment.Health | Should -Be Healthy
             $r.Nodes[0].Jobs | Should -Be 0
             $r.VM.PeakCPU | Should -Be 1
+            $r.VM.Power | Should -BeExactly "PowerState/running"
             $r.VM.IO["Network In Total"].Bytes | Should -Be 120
             $r.Assessment.Summary[3].Max | Should -Be 0
             Export-SHIRReport $r "$TestDrive/data.json"
@@ -93,5 +94,15 @@ Describe 'Operational edge cases' {
         $p.FactoryRuns | Should -Be 2
         $p.MeanKBps | Should -BeNullOrEmpty
         Should -Invoke Invoke-SHIRRead -ModuleName SHIRDoctor -ParameterFilter { $Arguments.PipelineRunId -eq 'y' } -Exactly -Times 1
+    }
+}
+Describe 'VM status cardinality' {
+    It 'retains a single stopped state and flags it as critical' {
+        Mock Invoke-SHIRRead -ModuleName SHIRDoctor {
+            if ($Command -eq 'Get-AzVM') { [pscustomobject]@{Statuses=@([pscustomobject]@{Code='PowerState/stopped'})} }
+        }
+        $vm = Get-SHIRVMHealth rg vm -Context @{Subscription=@{Id='sub'}}
+        $vm.Power | Should -BeExactly 'PowerState/stopped'
+        (Test-SHIRHealth -VM $vm).Health | Should -Be Critical
     }
 }

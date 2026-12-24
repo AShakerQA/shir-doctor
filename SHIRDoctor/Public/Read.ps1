@@ -84,5 +84,5 @@ function Get-SHIRVMHealth {
             }
         } catch { $io[$counter] = [pscustomobject]@{Samples=0;Bytes=$null} }
     }
-    [pscustomobject]@{IO=$io;Power=($vm.Statuses.Code -like 'PowerState/*' | Select-Object -First 1);PeakCPU=($metrics.Data | Measure-Object Average -Maximum).Maximum}
+    [pscustomobject]@{IO=$io;Power=($vm.Statuses.Code | Where-Object { $_ -like 'PowerState/*' } | Select-Object -First 1);PeakCPU=($metrics.Data | Measure-Object Average -Maximum).Maximum}
 }
