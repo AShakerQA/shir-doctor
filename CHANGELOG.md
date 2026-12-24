@@ -1,4 +1,7 @@
 # Changelog
+## 0.7.0
+
+configuration auditing
 ## 0.6.0
 
 multi environment
