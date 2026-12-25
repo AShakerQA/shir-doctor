@@ -99,3 +99,7 @@ For another repository, replace the local action in examples/daily.yml with `ASh
 ### Historical trends
 
 Pass previously saved daily JSON reports (deserialised objects) via -History and optionally -BaselineDays 30 to Invoke-SHIRDailyReport. Alternatively use `Get-SHIRTrend $today $history -Days 7`. Supply 24-hour reports with matching UTC end times, factory and runtime. Set -EndUtc explicitly to prevent schedule jitter. VM CPU comparisons additionally require the same VM and group. Incomplete pipeline results cannot form a transfer baseline. Changes are relative to the arithmetic mean of prior daily values. No historical data is uploaded or retained automatically.
+
+### Capacity
+
+Use -IncludeCapacityAnalysis or the include-capacity action input. The collector reuses the same runtime observations. Five consecutive minutes with queued work and CPU at the warning threshold or memory below 1 GiB trigger a review. Missing minutes break streaks. Flat CPU, invalid values or insufficient aligned coverage prevent sizing conclusions. Slot availability is a snapshot of online nodes only. Review failover when only one node is online. This analysis does not change infrastructure.
