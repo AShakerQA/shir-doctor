@@ -1,8 +1,10 @@
 Describe 'Send-SHIRDigest' {
     It 'encodes HTML and sends only the summary once' {
-        $r = [pscustomobject]@{Runtime='demo';EndUtc=[datetime]::UtcNow;Assessment=(Test-SHIRHealth);Private='<secret>'}
+        $r = [pscustomobject]@{Runtime='<demo>';EndUtc=[datetime]::UtcNow;Assessment=(Test-SHIRHealth);Private='<secret>'}
         Export-SHIRReport $r "$TestDrive/r.html" Html
-        Get-Content "$TestDrive/r.html" -Raw | Should -Match '&lt;secret&gt;'
+        $html = Get-Content "$TestDrive/r.html" -Raw
+        $html | Should -Match '&lt;demo&gt;'
+        $html | Should -Not -Match 'secret'
         Mock Invoke-RestMethod -ModuleName SHIRDoctor {}
         $url = ConvertTo-SecureString 'https://example.invalid/path' -AsPlainText -Force
         $path = "$TestDrive/state"

@@ -91,9 +91,7 @@ function Export-SHIRReport {
     $a = $Report.Assessment
     $body = if ($Format -eq 'Json') { $Report | ConvertTo-Json -Depth 16 }
     elseif ($Format -eq 'Html') {
-        $safe = [Net.WebUtility]::HtmlEncode(($Report | ConvertTo-Json -Depth 16))
-        $table = $a.Summary | ConvertTo-Html -Fragment
-        "<!doctype html><meta charset=utf-8><title>SHIRDoctor</title><style>body{font:16px system-ui;margin:3em}td,th{padding:.6em;border-bottom:1px solid #aaa}</style><h1>SHIRDoctor - $([Net.WebUtility]::HtmlEncode($a.Health))</h1>$table<details><summary>Report evidence</summary><pre>$safe</pre></details>"
+        ConvertTo-SHIRHtml $Report
     }
     else {
         "## SHIR $($Report.Runtime) - $($a.Health)"

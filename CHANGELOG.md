@@ -1,4 +1,8 @@
 # Changelog
+## 1.6.0
+
+Render a standalone HTML report with operational status, evidence gaps and compact tables.
+
 ## 1.5.0
 
 Collect runtime, mapped VM, optional pipeline and guest evidence in one minute-aligned report.

@@ -89,3 +89,5 @@ Test-SHIRGate $report
 ~~~
 
 VMName enables VM reads. Specify VMResourceGroup for a separate group. Add -IncludeGuestMetrics with -WorkspaceId for guest counters. EndUtc defaults to the latest complete minute boundary. Assessment.Health describes runtime and VM conditions. Complete and Gaps cover all requested evidence, including pipeline truncation. Test-SHIRGate rejects gaps unless -AllowPartial is explicit. Factory failures are reported separately from runtime severity.
+
+Use `Export-SHIRReport $report ./daily.html Html` for a standalone report with no external assets or scripts. It may contain resource and pipeline names. Keep reports in an approved private location.
