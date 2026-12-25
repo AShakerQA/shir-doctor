@@ -1,6 +1,9 @@
 name: SHIRDoctor
 description: Generate Azure Data Factory SHIR health reports with optional VM, pipeline, guest and capacity data using Azure PowerShell.
 author: AShakerQA
+branding:
+  icon: activity
+  color: blue
 inputs:
   group: { description: Factory resource group, required: true }
   factory: { description: Data Factory, required: true }
