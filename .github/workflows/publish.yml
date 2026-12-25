@@ -1,5 +1,11 @@
-name: Publish SHIRDoctor 1.0.0
-on: workflow_dispatch
+name: Publish SHIRDoctor
+on:
+  workflow_dispatch:
+    inputs:
+      expected_version:
+        description: Version already set in the module manifest
+        required: true
+        type: string
 permissions:
   contents: read
 concurrency: gallery-shirdoctor
@@ -11,12 +17,17 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          # Immutable source for v1.0.0
-          ref: 4279f5e8d4d8bafff0a27a4d0b18e4f4c4eb8e47
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Verify and package
         shell: pwsh
+        env:
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
         run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Test-ModuleManifest ./SHIRDoctor/SHIRDoctor.psd1).Version
+          if ($version.ToString() -ne $env:EXPECTED_VERSION) { throw 'Expected version does not match the module manifest.' }
+          if ($version -le [version]'1.0.0') { throw 'Update the module version before publishing.' }
           $root = Join-Path $env:RUNNER_TEMP modules
           $env:PSModulePath = "$root$([IO.Path]::PathSeparator)$env:PSModulePath"
           $pins = @{
@@ -30,18 +41,19 @@ jobs:
             [IO.Compression.ZipFile]::ExtractToDirectory($zip, (Join-Path $root $id))
           }
           ./verify.ps1
-          $ErrorActionPreference = 'Stop'
-          $package = './dist/SHIRDoctor/1.0.0'
+          $package = "./dist/SHIRDoctor/$version"
           Copy-Item ./LICENSE $package
           $manifest = "$package/SHIRDoctor.psd1"
           $uri = 'https://github.com/AShakerQA/shir-doctor'
-          Update-ModuleManifest -Path $manifest -ProjectUri $uri -LicenseUri "$uri/blob/v1.0.0/LICENSE" -Tags Azure,DataFactory,SHIR,Monitoring -ReleaseNotes 'Offline tests passed. Live Azure validation is pending. See the project README for Az prerequisites.'
-          if ((Test-ModuleManifest $manifest).Version -ne [version]'1.0.0') { throw 'Unexpected version' }
+          Update-ModuleManifest -Path $manifest -ProjectUri $uri -LicenseUri "$uri/blob/$env:GITHUB_SHA/LICENSE" -Tags Azure,DataFactory,SHIR,Monitoring -ReleaseNotes 'See the project README and changelog for prerequisites and release details.'
+          if ((Test-ModuleManifest $manifest).Version -ne $version) { throw 'Unexpected package version.' }
           Compress-PSResource -Path $package -DestinationPath ./dist
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "SHIRDOCTOR_RELEASE_VERSION=$version"
       - name: Publish to PowerShell Gallery
         shell: pwsh
         env:
           GALLERY_KEY: ${{ secrets.PSGALLERY_API_KEY }}
         run: |
           if (!$env:GALLERY_KEY) { throw 'Missing Gallery credential' }
-          Publish-PSResource -NupkgPath ./dist/SHIRDoctor.1.0.0.nupkg -Repository PSGallery -ApiKey $env:GALLERY_KEY -ErrorAction Stop
+          if ($env:SHIRDOCTOR_RELEASE_VERSION -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') { throw 'Invalid package version.' }
+          Publish-PSResource -NupkgPath "./dist/SHIRDoctor.$env:SHIRDOCTOR_RELEASE_VERSION.nupkg" -Repository PSGallery -ApiKey $env:GALLERY_KEY -ErrorAction Stop
