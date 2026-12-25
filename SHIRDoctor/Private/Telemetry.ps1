@@ -35,3 +35,9 @@ function Get-SHIRValidatedSeries {
     }
     [pscustomobject]@{Minutes=$minutes; Invalid=$invalid; NonPositiveMemory=$badMemory}
 }
+
+function Get-SHIRPercentile95 {
+    param($Values)
+    $sorted = @($Values | Where-Object { $null -ne $_ } | Sort-Object)
+    if ($sorted.Count) { $sorted[[math]::Ceiling(0.95 * $sorted.Count) - 1] }
+}

@@ -26,6 +26,14 @@ function Test-SHIRHealth {
         if ($key -eq 'QueueLength' -and $stats.Maximum -ge $QueueWarning) { $warnings += 'Queue threshold reached' }
         [pscustomobject]@{Name = $key; Invalid = $series.Invalid; Definition = "minute-v1"; Verified = (!$series.Invalid -and $values.Count -ge $ExpectedSamples); Samples = $values.Count; Min = $stats.Minimum; Mean = $stats.Average; Max = $stats.Maximum }
     }
+    $cautions = @()
+    $cpu = $summary[0]
+    if ($cpu.Samples -ge 60 -and $cpu.Min -eq $cpu.Max) {
+        $cautions += 'Constant runtime CPU. Compare with VM telemetry.'
+        if ($null -ne $VM.PeakCPU -and $VM.PeakCPU -lt $cpu.Min) {
+            $cautions += 'Constant runtime CPU exceeds the observed VM peak.'
+        }
+    }
     if (!$Nodes) { $missing += 'Nodes' }
     foreach ($node in $Nodes) {
         if ($node.Status -eq 'Offline') { $critical += 'Offline node' }
@@ -34,7 +42,7 @@ function Test-SHIRHealth {
         if ($null -eq $node.Jobs -or !$node.Limit) { $missing += 'Job snapshot' }
     }
     if ($VM) {
-        foreach ($errorItem in $VM.CollectionErrors) { $missing += $errorItem.Metric }
+        foreach ($errorItem in $VM.CollectionErrors) { if ($errorItem.Metric -ne 'Available Memory Bytes') { $missing += $errorItem.Metric } }
         foreach ($key in 'Disk Read Bytes', 'Disk Write Bytes', 'Network In Total', 'Network Out Total') {
             if ($null -eq $VM.IO -or $null -eq $VM.IO[$key] -or $VM.IO[$key].Samples -lt $ExpectedSamples) { $missing += $key }
         }
@@ -44,7 +52,7 @@ function Test-SHIRHealth {
         if ($VM.Power -and $VM.Power -ne 'PowerState/running') { $critical += 'VM not running' }
     }
     $state = if ($critical) { 'Critical' } elseif ($warnings) { 'Warning' } elseif ($missing) { 'Unknown' } else { 'Healthy' }
-    [pscustomobject]@{Health = $state; Critical = $critical; Warnings = $warnings; Missing = $missing; Summary = @($summary) }
+    [pscustomobject]@{Health = $state; Cautions = $cautions; Critical = $critical; Warnings = $warnings; Missing = $missing; Summary = @($summary) }
 }
 
 function Invoke-SHIRHealthReport {

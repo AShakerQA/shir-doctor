@@ -1,6 +1,6 @@
 @{
     RootModule        = 'SHIRDoctor.psm1'
-    ModuleVersion = '1.1.1'
+    ModuleVersion = '1.2.0'
     GUID              = '427d4911-98c2-41ce-8042-4146dde19a62'
     Author            = 'AShakerQA'
     Description       = 'Read-only health reports for Azure Data Factory self-hosted integration runtimes.'
