@@ -37,9 +37,37 @@ function Get-SHIRPipelinePerformance {
             }
         }
     }
+    $failed = @($runs | Where-Object Status -EQ Failed)
+    $success = @($runs | Where-Object Status -EQ Succeeded).Count
+    $finished = $success + $failed.Count
+    $durations = @(foreach ($run in $runs) {
+        if ($run.RunStart -and $run.RunEnd -and $run.Status -in 'Succeeded','Failed','Cancelled') {
+            $seconds = ([datetimeoffset]$run.RunEnd - [datetimeoffset]$run.RunStart).TotalSeconds
+            if ($seconds -ge 0) { [pscustomobject]@{Pipeline=$run.PipelineName; Seconds=$seconds} }
+        }
+    })
+    $written = @($copies | Where-Object { $null -ne $_.Bytes -and $_.Status -eq 'Succeeded' })
+    $timed = @($written | Where-Object { $_.Seconds -gt 0 })
+    $copyTime = ($timed | Measure-Object Seconds -Sum).Sum
     [pscustomobject]@{
+        WindowBasis = 'LastUpdated'
+        FactorySucceeded = $success
+        FactoryCancelled = @($runs | Where-Object Status -EQ Cancelled).Count
+        FactoryInProgress = @($runs | Where-Object Status -EQ InProgress).Count
+        SuccessPercent = $(if ($finished) { [math]::Round(100 * $success / $finished, 2) })
+        MeanRunSeconds = ($durations | Measure-Object Seconds -Average).Average
+        P95RunSeconds = Get-SHIRPercentile95 $durations.Seconds
+        LongestRuns = @($durations | Sort-Object Seconds -Descending | Select-Object -First 5)
+        FailuresByPipeline = @($failed | Group-Object PipelineName | Sort-Object Count -Descending | Select-Object Name, Count)
+        SuccessfulCopyBytes = $(if ($written.Count) { ($written | Measure-Object Bytes -Sum).Sum })
+        CopiesWithBytes = $written.Count
+        TimedCopies = $timed.Count
+        WeightedBytesPerSecond = $(if ($copyTime) { ($timed | Measure-Object Bytes -Sum).Sum / $copyTime })
+        P95CopySeconds = Get-SHIRPercentile95 $copies.Seconds
+        P95QueueSeconds = Get-SHIRPercentile95 $copies.QueueSeconds
+        SlowestCopies = @($copies | Where-Object { $null -ne $_.Seconds } | Sort-Object Seconds -Descending | Select-Object -First 5)
         WindowStart = $start; WindowEnd = $End; MaxRuns = $MaxRuns
-        FactoryRuns = $runs.Count; FactoryFailures = @($runs | Where-Object Status -EQ Failed).Count; RunsInspected = $selected - $failures
+        FactoryRuns = $runs.Count; FactoryFailures = $failed.Count; RunsInspected = $selected - $failures
         RunsSelected = $selected; RunsFailedToInspect = $failures; RunsNotSelected = $runs.Count - $selected
         Incomplete = $incomplete; Copies = @($copies)
         MeanKBps = ($copies | Where-Object { $null -ne $_.KBps } | Measure-Object KBps -Average).Average

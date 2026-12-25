@@ -76,3 +76,36 @@ Describe 'Get-SHIRPipelinePerformance' {
         $result.Copies[0].FailureType | Should -Be UserError
     }
 }
+Describe 'Factory analytics' {
+    It 'separates outcomes, optional fields and timed transfers' {
+        Mock Invoke-SHIRRead -ModuleName SHIRDoctor {
+            if ($Command -like '*PipelineRun') {
+                foreach ($s in 'Succeeded','Failed','Cancelled','InProgress') {
+                    [pscustomobject]@{Status=$s;RunId=$s;PipelineName='pipe';RunStart=$Arguments.LastUpdatedAfter;RunEnd=$Arguments.LastUpdatedAfter.AddSeconds(12)}
+                }
+            } elseif ($Arguments.PipelineRunId -eq 'Succeeded') {
+                foreach ($n in 0,1,3) {
+                    [pscustomobject]@{ActivityType='Copy';Status='Succeeded';Output=@{effectiveIntegrationRuntime='ir';dataWritten=100;copyDuration=$n;durationInQueue=@{integrationRuntimeQueue=0}}}
+                }
+            }
+        }
+        $p=Get-SHIRPipelinePerformance rg adf ir -Context @{}
+        $p.SuccessPercent | Should -Be 50
+        $p.FactoryInProgress | Should -Be 1
+        $p.FactoryCancelled | Should -Be 1
+        $p.FailuresByPipeline[0].Count | Should -Be 1
+        $p.MeanRunSeconds | Should -Be 12
+        $p.P95RunSeconds | Should -Be 12
+        $p.SuccessfulCopyBytes | Should -Be 300
+        $p.WeightedBytesPerSecond | Should -Be 50
+        $p.P95CopySeconds | Should -Be 3
+        $p.P95QueueSeconds | Should -Be 0
+    }
+    It 'has no success percentage or throughput for an empty factory' {
+        Mock Invoke-SHIRRead -ModuleName SHIRDoctor {}
+        $p=Get-SHIRPipelinePerformance rg adf ir -Context @{}
+        $p.SuccessPercent | Should -BeNullOrEmpty
+        $p.WeightedBytesPerSecond | Should -BeNullOrEmpty
+        $p.RunsInspected | Should -Be 0
+    }
+}
