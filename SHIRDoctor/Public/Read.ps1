@@ -78,18 +78,34 @@ function Get-SHIRVMHealth {
     $query = Get-SHIRWindow $End $LookbackHours
     $query.ResourceId = "/subscriptions/$($Context.Subscription.Id)/resourceGroups/$ResourceGroupName/providers/Microsoft.Compute/virtualMachines/$VMName"
     $io = @{}
-    foreach ($counter in 'Percentage CPU', 'Disk Read Bytes', 'Disk Write Bytes', 'Network In Total', 'Network Out Total') {
+    $counters = 'Disk Read Bytes', 'Disk Write Bytes', 'Network In Total', 'Network Out Total'
+    $batch = @{}
+    try {
+        $query.MetricName = $counters
+        $query.AggregationType = 'Total'
+        foreach ($result in Invoke-SHIRRead Get-AzMetric $query $Context) {
+            $name = $result.Name.Value ?? $result.Name
+            if ($name -in $counters -and $result.Data) { $batch[$name] = $result.Data }
+        }
+    }
+    catch { $batch = @{} }
+    foreach ($counter in (@('Percentage CPU', 'Available Memory Bytes') + $counters)) {
         $query.MetricName = $counter
-        $query.AggregationType = if ($counter -eq 'Percentage CPU') { 'Average' } else { 'Total' }
+        $query.AggregationType = if ($counter -notin $counters) { 'Average' } else { 'Total' }
         $values = @()
         try {
-            $data = (Invoke-SHIRRead Get-AzMetric $query $Context).Data
+            $data = $batch[$counter]
+            if (!$data) { $data = (Invoke-SHIRRead Get-AzMetric $query $Context).Data }
             $series = Get-SHIRValidatedSeries $counter $data $query.StartTime $End $query.AggregationType
             $values = @($series.Minutes.Values)
             if ($series.Invalid) { $errors += @{Metric=$counter;Code='InvalidSamples'} }
         }
         catch { $errors += @{Metric=$counter;Code='CollectionFailed'} }
         if ($counter -eq 'Percentage CPU') { $cpu = $values }
+        elseif ($counter -eq 'Available Memory Bytes') {
+            $stats = $values | Measure-Object -Minimum -Average
+            $memory = [pscustomobject]@{Samples=$values.Count; MinBytes=$stats.Minimum; MeanBytes=$stats.Average}
+        }
         else {
             $io[$counter] = [pscustomobject]@{
                 Samples = $values.Count
@@ -97,5 +113,10 @@ function Get-SHIRVMHealth {
             }
         }
     }
-    [pscustomobject]@{IO=$io; Power=$power; PeakCPU=($cpu | Measure-Object -Maximum).Maximum; CPUSamples=$cpu.Count; CollectionErrors=$errors}
+    $stats = $cpu | Measure-Object -Maximum -Average
+    [pscustomobject]@{
+        IO=$io; Power=$power; PeakCPU=$stats.Maximum; AverageCPU=$stats.Average
+        P95CPU=Get-SHIRPercentile95 $cpu
+        CPUSamples=$cpu.Count; AvailableMemory=$memory; CollectionErrors=$errors
+    }
 }

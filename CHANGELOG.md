@@ -1,4 +1,8 @@
 # Changelog
+## 1.2.0
+
+Add average and P95 VM CPU, independent VM memory, batched I/O with fallback and flat CPU cautions.
+
 ## 1.1.1
 
 Validate unique UTC minutes, retain partial VM evidence, isolate unverified baselines and account for unsuccessful activity reads.
