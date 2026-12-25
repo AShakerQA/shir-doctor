@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SHIRDoctor daily report v2",
+  "type": "object",
+  "required": ["Schema","ModuleVersion","Target","Runtime","StartUtc","EndUtc","Hours","Requested","Nodes","VM","Assessment","Pipeline","Guest","Gaps","Complete"],
+  "properties": {
+    "Schema": {"const": 2},
+    "ModuleVersion": {"type":"string","pattern":"^2[.]"},
+    "Target": {"type":"string","minLength":1},
+    "Runtime": {"type":"string","minLength":1},
+    "Hours": {"type":"integer","minimum":1,"maximum":168},
+    "StartUtc": {"type":"string","format":"date-time"},
+    "EndUtc": {"type":"string","format":"date-time"},
+    "Requested": {
+      "type":"object","required":["VM","Pipeline","Guest","Capacity","History"],
+      "additionalProperties":{"type":"boolean"}
+    },
+    "Nodes": {"type":"array","items":{"type":"object"}},
+    "VM": {"type":["object","null"]},
+    "Assessment": {
+      "type":"object","required":["Health","Missing","Cautions","Warnings","Critical","Summary"],
+      "properties": {
+        "Health":{"enum":["Healthy","Warning","Critical","Unknown"]},
+        "Missing":{"type":"array"},"Warnings":{"type":"array"},"Critical":{"type":"array"},"Cautions":{"type":"array"},
+        "Summary":{"type":"array","items":{"type":"object","required":["Name","Definition","Verified","Samples","Invalid","Min","Mean","Max"]}}
+      }
+    },
+    "Pipeline": {
+      "type":["object","null"],
+      "required":["WindowBasis","FactoryRuns","FactoryFailures","RunsSelected","RunsInspected","RunsNotSelected","RunsFailedToInspect","Copies","Incomplete"],
+      "properties":{"Copies":{"type":"array"},"WindowBasis":{"const":"LastUpdated"},"Incomplete":{"type":"boolean"}}
+    },
+    "Guest": {"type":["object","null"],"required":["Sources","Counters"]},
+    "Capacity": {"type":"object","required":["State","OnlineNodes","AvailableSlots","Pressure","Recommendations"]},
+    "Trends": {"type":"array"},
+    "Gaps": {"type":"array","items":{"type":"string"}},
+    "Complete": {"type":"boolean"}
+  },
+  "if":{"properties":{"Complete":{"const":true}}},
+  "then":{"properties":{"Gaps":{"maxItems":0}}},
+  "else":{"properties":{"Gaps":{"minItems":1}}}
+}

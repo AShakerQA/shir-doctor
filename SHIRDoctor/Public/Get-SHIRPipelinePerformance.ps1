@@ -13,11 +13,12 @@ function Get-SHIRPipelinePerformance {
     $runs = @(Invoke-SHIRRead Get-AzDataFactoryV2PipelineRun ($scope + @{LastUpdatedAfter = $start; LastUpdatedBefore = $End }) $Context)
     $incomplete = $runs.Count -gt $MaxRuns
     $failures = 0
+    $codes = @{}
     $selected = [math]::Min($runs.Count, $MaxRuns)
     $copies = foreach ($run in $runs | Sort-Object LastUpdated -Descending | Select-Object -First $MaxRuns) {
         $argsForRun = $scope + @{PipelineRunId = $run.RunId; RunStartedAfter = $start; RunStartedBefore = $End }
         try { $activities = Invoke-SHIRRead Get-AzDataFactoryV2ActivityRun $argsForRun $Context }
-        catch { $failures++; $incomplete = $true; continue }
+        catch { $code = Get-SHIRFailureCode $_; $codes[$code]++; $failures++; $incomplete = $true; continue }
         foreach ($activity in $activities) {
             if ($activity.ActivityType -ne 'Copy') { continue }
             $details = $activity.Output
@@ -32,6 +33,7 @@ function Get-SHIRPipelinePerformance {
             if (([string]$details.effectiveIntegrationRuntime -split ' \(')[0] -ne $IntegrationRuntimeName) { continue }
             [pscustomobject]@{
                 Pipeline = $run.PipelineName; Status = $activity.Status; FailureType = $activity.Error.failureType
+                BytesRead = $details.dataRead; FilesRead = $details.filesRead; FilesWritten = $details.filesWritten
                 KBps = $details.throughput; Bytes = $details.dataWritten; Seconds = $details.copyDuration
                 QueueSeconds = $details.durationInQueue.integrationRuntimeQueue
             }
@@ -46,10 +48,24 @@ function Get-SHIRPipelinePerformance {
             if ($seconds -ge 0) { [pscustomobject]@{Pipeline=$run.PipelineName; Seconds=$seconds} }
         }
     })
+    $successfulCopies = @($copies | Where-Object Status -EQ Succeeded)
+    $totals = @{}
+    foreach ($field in 'BytesRead','FilesRead','FilesWritten') {
+        $observed = @($successfulCopies | Where-Object { $null -ne $_.$field })
+        $totals[$field] = [pscustomobject]@{
+            Observed=$observed.Count
+            Total=$(if ($observed.Count) { ($observed | Measure-Object -Property $field -Sum).Sum })
+        }
+    }
     $written = @($copies | Where-Object { $null -ne $_.Bytes -and $_.Status -eq 'Succeeded' })
     $timed = @($written | Where-Object { $_.Seconds -gt 0 })
     $copyTime = ($timed | Measure-Object Seconds -Sum).Sum
     [pscustomobject]@{
+        InspectionErrors = $codes
+        TransferTotals = $totals
+        SuccessfulCopies = $successfulCopies.Count
+        FailedCopies = @($copies | Where-Object Status -EQ Failed).Count
+        LargestCopies = @($written | Sort-Object Bytes -Descending | Select-Object -First 5)
         WindowBasis = 'LastUpdated'
         FactorySucceeded = $success
         FactoryCancelled = @($runs | Where-Object Status -EQ Cancelled).Count

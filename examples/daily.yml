@@ -28,6 +28,7 @@ jobs:
           runtime: ${{ vars.RUNTIME }}
           vm: ${{ vars.VM }}
           include-pipelines: "true"
+          include-capacity: "true"
           mode: Report
           format: All
         id: daily

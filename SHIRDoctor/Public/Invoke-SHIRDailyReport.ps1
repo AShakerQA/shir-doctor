@@ -34,7 +34,7 @@ function Invoke-SHIRDailyReport {
             $pipeline = Get-SHIRPipelinePerformance @target -MaxRuns $MaxRuns -End $end
             if ($pipeline.Incomplete) { $gaps += 'Pipeline detail incomplete' }
         }
-        catch { $gaps += 'Pipeline query failed' }
+        catch { $gaps += "Pipeline query failed ($(Get-SHIRFailureCode $_))" }
     }
     if ($IncludeGuestMetrics) {
         try {
@@ -44,13 +44,14 @@ function Invoke-SHIRDailyReport {
                 if (!$rows -or $rows.Sufficient -contains $false) { $gaps += "Guest $signal" }
             }
         }
-        catch { $gaps += 'Guest query failed' }
+        catch { $gaps += "Guest query failed ($(Get-SHIRFailureCode $_))" }
     }
+    $report | Add-Member -NotePropertyName Schema -NotePropertyValue 2 -Force
     $report | Add-Member -NotePropertyMembers @{
         ModuleVersion=$ExecutionContext.SessionState.Module.Version.ToString()
         StartUtc=$end.AddHours(-$LookbackHours); VMName=$VMName; VMResourceGroup=$VMResourceGroup
         Pipeline=$pipeline; Guest=$guest; Gaps=$gaps; Complete=(!$gaps)
-        Requested=@{VM=[bool]$VMName;Pipeline=[bool]$IncludePipeline;Guest=[bool]$IncludeGuestMetrics}
+        Requested=@{Capacity=[bool]$IncludeCapacityAnalysis;History=$PSBoundParameters.ContainsKey("History");VM=[bool]$VMName;Pipeline=[bool]$IncludePipeline;Guest=[bool]$IncludeGuestMetrics}
     }
     if ($PSBoundParameters.ContainsKey('History')) {
         $trend = @(Get-SHIRTrend $report $History -Days $BaselineDays)
