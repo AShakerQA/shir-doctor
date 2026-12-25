@@ -66,8 +66,8 @@ function Invoke-SHIRHealthReport {
         [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9-]+$')][string]$IntegrationRuntimeName,
         [ValidateRange(1, 168)][int]$LookbackHours = 24, [string]$VMName, [string]$VMResourceGroup = $ResourceGroupName,
         $Context = (Get-AzContext), [int]$CPUWarning = 85, [int]$QueueWarning = 10,
-        [ValidateRange(1, 100)][int]$VMCPUWarning = 85)
-    $end = Get-SHIRMinute ([datetime]::UtcNow)
+        [ValidateRange(1, 100)][int]$VMCPUWarning = 85, [datetime]$EndUtc = [datetime]::UtcNow)
+    $end = Get-SHIRMinute $EndUtc
     $target = @{ResourceGroupName = $ResourceGroupName; DataFactoryName = $DataFactoryName; IntegrationRuntimeName = $IntegrationRuntimeName; Context = $Context }
     try { $nodes = @(Get-SHIRNode @target) } catch { $nodes = @() }
     $metrics = @(Get-SHIRMetric @target -LookbackHours $LookbackHours -End $end)

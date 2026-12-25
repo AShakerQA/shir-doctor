@@ -79,3 +79,13 @@ Factory outcome counts and duration statistics use runs updated in the window. S
 ### Optional guest monitoring
 
 Run `Get-SHIRGuestHealth rg-demo vm-demo` to inspect Azure Monitor Agent extension provisioning via Az.Compute. Add `-WorkspaceId $workspaceGuid` with Az.OperationalInsights and workspace query access to read existing Perf and InsightsMetrics series. The two sources are shown separately. QueryFailed may indicate a missing table, unavailable cmdlet or denied query. NoData means the query returned no matching rows. Neither proves a permissions fault. Extension presence alone does not establish data collection. Queries can incur workspace costs. No agents, rules or permissions are changed. Guest counters report minimum MB by volume or memory signal and distinct observed minutes.
+
+### Daily collection
+
+~~~powershell
+$report = Invoke-SHIRDailyReport rg-demo adf-demo ir-demo -VMName vm-demo -IncludePipeline
+Export-SHIRReport $report ./daily.json
+Test-SHIRGate $report
+~~~
+
+VMName enables VM reads. Specify VMResourceGroup for a separate group. Add -IncludeGuestMetrics with -WorkspaceId for guest counters. EndUtc defaults to the latest complete minute boundary. Assessment.Health describes runtime and VM conditions. Complete and Gaps cover all requested evidence, including pipeline truncation. Test-SHIRGate rejects gaps unless -AllowPartial is explicit. Factory failures are reported separately from runtime severity.
