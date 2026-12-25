@@ -1,0 +1,47 @@
+name: Publish SHIRDoctor 1.0.0
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency: gallery-shirdoctor
+jobs:
+  publish:
+    if: github.repository == 'AShakerQA/shir-doctor' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          # Immutable source for v1.0.0
+          ref: 4279f5e8d4d8bafff0a27a4d0b18e4f4c4eb8e47
+          persist-credentials: false
+      - name: Verify and package
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP modules
+          $env:PSModulePath = "$root$([IO.Path]::PathSeparator)$env:PSModulePath"
+          $pins = @{
+            'Pester/5.7.1' = '4a27904c6814a5fbe4758f8e49861f6a1994aee77b71165a5c43c0371ba6c580'
+            'PSScriptAnalyzer/1.24.0' = 'e86c97d44bb1bc8a1de35e753b85ea1d938f6f9f881639a181507e079bca4556'
+          }
+          foreach ($id in $pins.Keys) {
+            $zip = Join-Path $env:RUNNER_TEMP dependency.zip
+            Invoke-WebRequest "https://www.powershellgallery.com/api/v2/package/$id" -OutFile $zip -MaximumRetryCount 2
+            if ((Get-FileHash $zip).Hash -ne $pins[$id]) { throw "Unexpected package hash for $id" }
+            [IO.Compression.ZipFile]::ExtractToDirectory($zip, (Join-Path $root $id))
+          }
+          ./verify.ps1
+          $ErrorActionPreference = 'Stop'
+          $package = './dist/SHIRDoctor/1.0.0'
+          Copy-Item ./LICENSE $package
+          $manifest = "$package/SHIRDoctor.psd1"
+          $uri = 'https://github.com/AShakerQA/shir-doctor'
+          Update-ModuleManifest -Path $manifest -ProjectUri $uri -LicenseUri "$uri/blob/v1.0.0/LICENSE" -Tags Azure,DataFactory,SHIR,Monitoring -ReleaseNotes 'Offline tests passed. Live Azure validation is pending. See the project README for Az prerequisites.'
+          if ((Test-ModuleManifest $manifest).Version -ne [version]'1.0.0') { throw 'Unexpected version' }
+          Compress-PSResource -Path $package -DestinationPath ./dist
+      - name: Publish to PowerShell Gallery
+        shell: pwsh
+        env:
+          GALLERY_KEY: ${{ secrets.PSGALLERY_API_KEY }}
+        run: |
+          if (!$env:GALLERY_KEY) { throw 'Missing Gallery credential' }
+          Publish-PSResource -NupkgPath ./dist/SHIRDoctor.1.0.0.nupkg -Repository PSGallery -ApiKey $env:GALLERY_KEY -ErrorAction Stop
