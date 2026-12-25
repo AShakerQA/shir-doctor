@@ -27,3 +27,12 @@ jobs:
           factory: ${{ vars.FACTORY }}
           runtime: ${{ vars.RUNTIME }}
           vm: ${{ vars.VM }}
+          include-pipelines: "true"
+          mode: Report
+          format: All
+        id: daily
+      - name: List report files
+        shell: pwsh
+        env:
+          REPORT_DIR: ${{ steps.daily.outputs.directory }}
+        run: Get-ChildItem -LiteralPath $env:REPORT_DIR -Name

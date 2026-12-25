@@ -1,4 +1,8 @@
 # Changelog
+## 1.7.0
+
+Expose daily reports, local output paths and independent reporting and enforcement modes in the composite action.
+
 ## 1.6.0
 
 Render a standalone HTML report with operational status, evidence gaps and compact tables.
