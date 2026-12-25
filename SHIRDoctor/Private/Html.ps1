@@ -1,0 +1,70 @@
+function ConvertTo-SHIRHtml {
+    param($Report)
+    function Format-Cell($value) {
+        if ($null -eq $value -or "$value" -eq '') { return '&mdash;' }
+        if ($value -is [double] -or $value -is [decimal]) { return $value.ToString('#,0.######',[cultureinfo]::InvariantCulture) }
+        [Net.WebUtility]::HtmlEncode([string]$value)
+    }
+    function Format-ReportTable($title, $rows, $columns) {
+        "<section><h2>$title</h2><div class='scroll'><table><thead><tr>"
+        foreach ($field in $columns.Keys) { "<th>$($columns[$field])</th>" }
+        '</tr></thead><tbody>'
+        foreach ($row in $rows) {
+            '<tr>'
+            foreach ($field in $columns.Keys) { "<td>$(Format-Cell $row.$field)</td>" }
+            '</tr>'
+        }
+        '</tbody></table></div></section>'
+    }
+    $a = $Report.Assessment
+    $vm = $Report.VM
+    $p = $Report.Pipeline
+    $gaps = $Report.Gaps ?? $a.Missing
+    $tone = switch ($a.Health) { 'Healthy' {'ok'} 'Critical' {'bad'} default {'warn'} }
+    $coverage = if ($gaps) { 'Incomplete' } else { 'Complete' }
+    $parts = @(
+        @'
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>SHIRDoctor | Daily operations</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f8;color:#182f44;font:15px/1.5 system-ui,sans-serif}
+main{max-width:1100px;margin:auto;padding:clamp(12px,3vw,36px)}header{background:#112c42;color:white;border-radius:14px;padding:24px;overflow-wrap:anywhere}
+small{letter-spacing:.12em;font-weight:700;color:#85e3cf}h1{margin:8px 0;font-size:28px}h2{font-size:17px;margin:0 0 12px}
+section,article{background:white;padding:18px;border:1px solid #dce4eb;border-radius:12px;margin-top:16px;min-width:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:0 12px}strong{display:block;font-size:21px;overflow-wrap:anywhere}
+.ok{color:#00644a}.warn{color:#995000}.bad{color:#b91c1c}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+td,th{text-align:right;padding:9px;white-space:nowrap;border-bottom:1px solid #e1e8ed}th{background:#edf3f7;font-size:13px}td:first-child,th:first-child{text-align:left}
+footer{color:#465f72;padding:18px 0;font-size:13px}@media print{main{padding:0}.scroll{overflow:visible}td,th{font-size:10px;padding:3px;white-space:normal}section{break-inside:avoid}}
+</style></head><body><main>
+'@
+        "<header><small>SHIRDOCTOR / OPERATIONS</small><h1>$(Format-Cell $Report.Runtime)</h1>$(Format-Cell $Report.Hours) hours ending $(Format-Cell (([datetimeoffset]$Report.EndUtc).UtcDateTime.ToString('u')))</header>"
+        "<div class='grid'><article>Runtime and VM<strong class='$tone'>$(Format-Cell $a.Health)</strong></article><article>Evidence<strong>$coverage</strong></article>"
+        if ($vm) { "<article>Peak VM CPU (%)<strong>$(Format-Cell $vm.PeakCPU)</strong></article>" }
+        if ($p) { "<article>Factory failures<strong>$(Format-Cell $p.FactoryFailures) / $(Format-Cell $p.FactoryRuns)</strong></article>" }
+        '</div>'
+        if ($a.Critical -or $a.Warnings -or $a.Cautions -or $gaps) {
+            '<section><h2>Review first</h2><ul>'
+            foreach ($item in (@($a.Critical)+@($a.Warnings)+@($a.Cautions))) { if ($item) { "<li>$(Format-Cell $item)</li>" } }
+            foreach ($gap in $gaps) { "<li>Incomplete: $(Format-Cell $gap)</li>" }
+            '</ul></section>'
+        }
+        if ($Report.Nodes) { Format-ReportTable 'Current nodes' $Report.Nodes ([ordered]@{Name='Node';Status='Status';Version='Version';Jobs='Jobs';Limit='Limit'}) }
+        Format-ReportTable 'Runtime observations' $a.Summary ([ordered]@{Name='Metric';Samples='Minutes';Invalid='Rejected';Min='Min';Mean='Mean';Max='Max'})
+        if ($vm) {
+            Format-ReportTable 'Mapped VM' @($vm) ([ordered]@{Power='Power now';AverageCPU='Avg CPU %';P95CPU='P95 CPU %';PeakCPU='Peak CPU %';CPUSamples='Minutes'})
+            "<p>Minimum VM available memory (bytes): $(Format-Cell $vm.AvailableMemory.MinBytes) &middot; Minutes: $(Format-Cell $vm.AvailableMemory.Samples)</p>"
+            $io = foreach ($key in $vm.IO.Keys | Sort-Object) {
+                [pscustomobject]@{Metric=$key;Bytes=$vm.IO[$key].Bytes;Samples=$vm.IO[$key].Samples}
+            }
+            Format-ReportTable 'VM I/O' $io ([ordered]@{Metric='Metric';Bytes='Observed bytes';Samples='Minutes'})
+        }
+        if ($Report.Guest) { Format-ReportTable 'Guest counters' $Report.Guest.Counters ([ordered]@{Signal='Signal';Source='Source';Volume='Volume';MinimumMB='Minimum MB';Samples='Minutes'}) }
+        if ($p) {
+            Format-ReportTable 'Factory runs updated in window' @($p) ([ordered]@{FactoryRuns='Runs';FactorySucceeded='Succeeded';FactoryFailures='Failed';FactoryCancelled='Cancelled';FactoryInProgress='Active';P95RunSeconds='P95 seconds'})
+            "<p>Inspected $(Format-Cell $p.RunsInspected) runs &middot; Inaccessible $(Format-Cell $p.RunsFailedToInspect) &middot; Outside limit $(Format-Cell $p.RunsNotSelected)</p>"
+            Format-ReportTable 'Copies attributed to this runtime' $p.Copies ([ordered]@{Pipeline='Pipeline';Status='Status';Bytes='Bytes written';KBps='KB/s';Seconds='Copy seconds';QueueSeconds='Queue seconds'})
+        }
+        '<footer>Runtime memory is in bytes. Pickup delay is in seconds. CPU peaks are one-minute averages. A dash means unavailable. Power and job counts are snapshots. Factory failures are independent of runtime health.</footer></main></body></html>'
+    )
+    $parts -join [Environment]::NewLine
+}
