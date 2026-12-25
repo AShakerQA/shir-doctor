@@ -45,7 +45,7 @@ jobs:
           Copy-Item ./LICENSE $package
           $manifest = "$package/SHIRDoctor.psd1"
           $uri = 'https://github.com/AShakerQA/shir-doctor'
-          Update-ModuleManifest -Path $manifest -ProjectUri $uri -LicenseUri "$uri/blob/$env:GITHUB_SHA/LICENSE" -Tags Azure,DataFactory,SHIR,Monitoring -ReleaseNotes 'See the project README and changelog for prerequisites and release details.'
+          Update-ModuleManifest -Path $manifest -LicenseUri "$uri/blob/$env:GITHUB_SHA/LICENSE"
           if ((Test-ModuleManifest $manifest).Version -ne $version) { throw 'Unexpected package version.' }
           Compress-PSResource -Path $package -DestinationPath ./dist
           Add-Content -LiteralPath $env:GITHUB_ENV -Value "SHIRDOCTOR_RELEASE_VERSION=$version"
