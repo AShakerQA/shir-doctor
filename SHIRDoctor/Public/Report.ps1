@@ -66,7 +66,7 @@ function Invoke-SHIRHealthReport {
         [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9-]+$')][string]$IntegrationRuntimeName,
         [ValidateRange(1, 168)][int]$LookbackHours = 24, [string]$VMName, [string]$VMResourceGroup = $ResourceGroupName,
         $Context = (Get-AzContext), [int]$CPUWarning = 85, [int]$QueueWarning = 10,
-        [ValidateRange(1, 100)][int]$VMCPUWarning = 85, [datetime]$EndUtc = [datetime]::UtcNow)
+        [ValidateRange(1, 100)][int]$VMCPUWarning = 85, [datetime]$EndUtc = [datetime]::UtcNow, [switch]$IncludeCapacityAnalysis)
     $end = Get-SHIRMinute $EndUtc
     $target = @{ResourceGroupName = $ResourceGroupName; DataFactoryName = $DataFactoryName; IntegrationRuntimeName = $IntegrationRuntimeName; Context = $Context }
     try { $nodes = @(Get-SHIRNode @target) } catch { $nodes = @() }
@@ -77,7 +77,11 @@ function Invoke-SHIRHealthReport {
         catch { $vm = [pscustomobject]@{Power = $null; PeakCPU = $null } }
     }
     $result = Test-SHIRHealth -Nodes $nodes -Metrics $metrics -VM $vm -CPUWarning $CPUWarning -VMCPUWarning $VMCPUWarning -QueueWarning $QueueWarning -WindowStart $end.AddHours(-$LookbackHours) -WindowEnd $end -ExpectedSamples ([math]::Ceiling(0.95 * 60 * $LookbackHours))
-    [pscustomobject]@{Schema = 1; Target = "$($Context.Subscription.Id)/$ResourceGroupName/$DataFactoryName"; Runtime = $IntegrationRuntimeName; EndUtc = $end; Hours = $LookbackHours; Nodes = $nodes; VM = $vm; Assessment = $result }
+    $report = [pscustomobject]@{Schema = 1; Target = "$($Context.Subscription.Id)/$ResourceGroupName/$DataFactoryName"; Runtime = $IntegrationRuntimeName; EndUtc = $end; Hours = $LookbackHours; Nodes = $nodes; VM = $vm; Assessment = $result }
+    if ($IncludeCapacityAnalysis) {
+        $report | Add-Member -NotePropertyName Capacity -NotePropertyValue (Get-SHIRCapacity $report $metrics -CPUWarning $CPUWarning)
+    }
+    $report
 }
 
 function Export-SHIRReport {

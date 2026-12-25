@@ -10,7 +10,7 @@ function Invoke-SHIRDailyReport {
         [Parameter(Mandatory)][string]$DataFactoryName,
         [Parameter(Mandatory)][string]$IntegrationRuntimeName,
         [string]$VMName, [string]$VMResourceGroup=$ResourceGroupName,
-        [switch]$IncludeVM, [switch]$IncludePipeline, [switch]$IncludeGuestMetrics,
+        [switch]$IncludeVM, [switch]$IncludeCapacityAnalysis, [switch]$IncludePipeline, [switch]$IncludeGuestMetrics,
         [guid]$WorkspaceId, [ValidateRange(1,500)][int]$MaxRuns=100,
         [ValidateRange(1,168)][int]$LookbackHours=24, [datetime]$EndUtc=[datetime]::UtcNow,
         [ValidateRange(1,100)][int]$CPUWarning=85, [ValidateRange(1,100)][int]$VMCPUWarning=85,
@@ -25,7 +25,7 @@ function Invoke-SHIRDailyReport {
         ResourceGroupName=$ResourceGroupName; DataFactoryName=$DataFactoryName
         IntegrationRuntimeName=$IntegrationRuntimeName; LookbackHours=$LookbackHours; Context=$Context
     }
-    $report = Invoke-SHIRHealthReport @target -EndUtc $end -VMName $VMName -VMResourceGroup $VMResourceGroup -CPUWarning $CPUWarning -VMCPUWarning $VMCPUWarning -QueueWarning $QueueWarning
+    $report = Invoke-SHIRHealthReport @target -IncludeCapacityAnalysis:$IncludeCapacityAnalysis -EndUtc $end -VMName $VMName -VMResourceGroup $VMResourceGroup -CPUWarning $CPUWarning -VMCPUWarning $VMCPUWarning -QueueWarning $QueueWarning
     $pipeline = $null
     $guest = $null
     $gaps = @($report.Assessment.Missing)

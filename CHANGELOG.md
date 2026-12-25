@@ -1,4 +1,8 @@
 # Changelog
+## 1.9.0
+
+Assess sustained queued pressure, job slot headroom and node redundancy without sizing from unreliable evidence.
+
 ## 1.8.0
 
 Compare matched daily reports with 7 or 30 prior UTC windows, including VM and copy performance.

@@ -20,6 +20,7 @@ $params = @{
     MaxRuns=[int]$env:SHIR_MAX_RUNS
 }
 if ($env:SHIR_WORKSPACE_ID) { $params.WorkspaceId=[guid]$env:SHIR_WORKSPACE_ID }
+if ($env:SHIR_INCLUDE_CAPACITY) { $params.IncludeCapacityAnalysis=[bool]::Parse($env:SHIR_INCLUDE_CAPACITY) }
 if ($env:SHIR_VM_GROUP) { $params.VMResourceGroup=$env:SHIR_VM_GROUP }
 $report = Invoke-SHIRDailyReport @params
 $null = New-Item -ItemType Directory -Path $directory
