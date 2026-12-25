@@ -67,25 +67,35 @@ function Get-SHIRVMHealth {
     Get-SHIRVMHealth rg-demo vm-demo
     #>
     param([string]$ResourceGroupName, [string]$VMName, [ValidateRange(1, 168)][int]$LookbackHours = 24, $Context = (Get-AzContext), [datetime]$End = [datetime]::UtcNow)
-    $vm = Invoke-SHIRRead Get-AzVM @{ResourceGroupName = $ResourceGroupName; Name = $VMName; Status = $true } $Context
+    $End = Get-SHIRMinute $End
+    $errors = @()
+    $power = $null
+    try {
+        $vm = Invoke-SHIRRead Get-AzVM @{ResourceGroupName = $ResourceGroupName; Name = $VMName; Status = $true } $Context
+        $power = $vm.Statuses.Code | Where-Object { $_ -like 'PowerState/*' } | Select-Object -First 1
+    }
+    catch { $errors += @{Metric='Power';Code='CollectionFailed'} }
     $query = Get-SHIRWindow $End $LookbackHours
     $query.ResourceId = "/subscriptions/$($Context.Subscription.Id)/resourceGroups/$ResourceGroupName/providers/Microsoft.Compute/virtualMachines/$VMName"
-    $query.MetricName = 'Percentage CPU'
-    $metrics = Invoke-SHIRRead Get-AzMetric $query $Context
-    $cpu = @($metrics.Data | Where-Object { $null -ne $_.Average } | ForEach-Object { $_.Average })
     $io = @{}
-    $query.AggregationType = 'Total'
-    foreach ($counter in 'Disk Read Bytes', 'Disk Write Bytes', 'Network In Total', 'Network Out Total') {
+    foreach ($counter in 'Percentage CPU', 'Disk Read Bytes', 'Disk Write Bytes', 'Network In Total', 'Network Out Total') {
         $query.MetricName = $counter
+        $query.AggregationType = if ($counter -eq 'Percentage CPU') { 'Average' } else { 'Total' }
+        $values = @()
         try {
-            $series = (Invoke-SHIRRead Get-AzMetric $query $Context).Data
-            $valid = @($series | Where-Object { $null -ne $_.Total })
+            $data = (Invoke-SHIRRead Get-AzMetric $query $Context).Data
+            $series = Get-SHIRValidatedSeries $counter $data $query.StartTime $End $query.AggregationType
+            $values = @($series.Minutes.Values)
+            if ($series.Invalid) { $errors += @{Metric=$counter;Code='InvalidSamples'} }
+        }
+        catch { $errors += @{Metric=$counter;Code='CollectionFailed'} }
+        if ($counter -eq 'Percentage CPU') { $cpu = $values }
+        else {
             $io[$counter] = [pscustomobject]@{
-                Samples = $valid.Count
-                Bytes   = $(if ($valid.Count) { ($valid | Measure-Object Total -Sum).Sum })
+                Samples = $values.Count
+                Bytes = $(if ($values.Count) { ($values | Measure-Object -Sum).Sum })
             }
         }
-        catch { $io[$counter] = [pscustomobject]@{Samples = 0; Bytes = $null } }
     }
-    [pscustomobject]@{IO = $io; Power = ($vm.Statuses.Code | Where-Object { $_ -like 'PowerState/*' } | Select-Object -First 1); PeakCPU = ($cpu | Measure-Object -Maximum).Maximum; CPUSamples = $cpu.Count }
+    [pscustomobject]@{IO=$io; Power=$power; PeakCPU=($cpu | Measure-Object -Maximum).Maximum; CPUSamples=$cpu.Count; CollectionErrors=$errors}
 }

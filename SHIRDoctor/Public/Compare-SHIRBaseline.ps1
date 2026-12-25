@@ -9,6 +9,13 @@ function Compare-SHIRBaseline {
         [ValidateRange(1,1000)][int]$ChangePercent=20)
     if ($Report.Hours -ne 24) { throw 'Daily reports required.' }
     $daysByDate = @{}
+    function Test-Summary($row, $assessment) {
+        $row.Verified -eq $true -and $row.Definition -eq 'minute-v1' -and
+            $row.Samples -ge 1368 -and $row.Samples -le 1440 -and $null -ne $row.Mean -and
+            [double]::IsFinite($row.Mean) -and $row.Mean -ge 0 -and
+            ($row.Name -ne 'AvailableMemory' -or ($row.Min -gt 0 -and $row.Mean -gt 0)) -and
+            $assessment.Missing -notcontains "$($row.Name) validity"
+    }
     foreach ($old in $History) {
         if ($old.Runtime -ne $Report.Runtime -or $old.Hours -ne 24 -or $old.Target -ne $Report.Target) { continue }
         $age = (([datetime]$Report.EndUtc).Date - ([datetime]$old.EndUtc).Date).Days
@@ -18,12 +25,13 @@ function Compare-SHIRBaseline {
     }
     foreach ($metric in $Report.Assessment.Summary) {
         $means = @(foreach ($old in $daysByDate.Values) {
-            $old.Assessment.Summary | Where-Object { $_.Name -eq $metric.Name -and $_.Samples -ge 1368 -and $null -ne $_.Mean } | ForEach-Object Mean
+            $rows = @($old.Assessment.Summary | Where-Object Name -EQ $metric.Name)
+            if ($rows.Count -eq 1 -and (Test-Summary $rows[0] $old.Assessment)) { $rows[0].Mean }
         })
         $baseline = $null
         $change = $null
         $state = 'Unknown'
-        if ($means.Count -eq $Days -and $metric.Samples -ge 1368 -and $null -ne $metric.Mean) {
+        if ($means.Count -eq $Days -and (Test-Summary $metric $Report.Assessment)) {
             $baseline = ($means | Measure-Object -Average).Average
             if ($baseline -gt 0) {
                 $change = [math]::Round(100 * ($metric.Mean - $baseline) / $baseline,2)

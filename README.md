@@ -28,7 +28,7 @@ Pipeline and activity queries can require additional Data Factory query-action p
 
 ## Get-SHIRBottleneck
 
-Join CPU and memory observations to queue depth by exact timestamp. Evidence counts describe concurrent symptoms. Current job saturation is reported separately. Pass memory thresholds in bytes.
+Join CPU and memory observations to queue depth by UTC minute. Evidence counts describe concurrent symptoms. Current job saturation is reported separately. Pass memory thresholds in bytes.
 
 ## Compare-SHIRBaseline
 
@@ -67,3 +67,7 @@ Before enabling a schedule, compare a known sandbox runtime against ADF Studio a
 Full JSON and HTML exports are intended for trusted module objects only. Use Export-SHIREvidence for a reduced support bundle. A daily report does not capture historical concurrency. Use the separate pipeline and incident commands for deeper investigation.
 
 VM IO totals cover observed minute samples for disk reads, writes, inbound and outbound traffic. These are host byte counts, not guest free space or network capacity. The default health gate treats low sample coverage as incomplete.
+
+### Evidence rules from 1.1.1
+
+Health queries use complete UTC minutes in [start, end). Identical duplicates count once, conflicting duplicates invalidate their minute, and missing values never count as zero. A 24-hour report needs 1,368 distinct valid minutes per required metric. Invalid memory is excluded from statistics and remains a warning. Legacy summaries without verified minute coverage cannot establish a baseline. VM queries preserve successful signals when a separate read fails. RunsInspected counts successful detail requests, including empty results. RunsFailedToInspect counts inaccessible runs and RunsNotSelected counts runs beyond MaxRuns.

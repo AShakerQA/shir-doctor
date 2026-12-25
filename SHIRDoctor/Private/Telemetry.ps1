@@ -1,0 +1,37 @@
+function Get-SHIRMinute {
+    param([datetimeoffset]$Time)
+    $Time.UtcDateTime.AddTicks(-($Time.UtcTicks % [timespan]::TicksPerMinute))
+}
+
+function Get-SHIRValidatedSeries {
+    # An identical retry is harmless. Conflicting observations invalidate the bucket.
+    param($Name, $Points, $Start, $End, [string]$Field = 'Average', [switch]$Snapshot)
+    $minutes = @{}
+    $conflicts = @{}
+    $invalid = 0
+    $badMemory = $false
+    foreach ($point in $Points) {
+        $value = $point.$Field
+        if ($null -eq $value) { continue }
+        if ($null -eq $point.TimeStamp -and $Snapshot) { $time = [datetime]::UnixEpoch }
+        else {
+            if (!$point.TimeStamp) { $invalid++; continue }
+            try { $time = Get-SHIRMinute $point.TimeStamp }
+            catch { $invalid++; continue }
+        }
+        if (($Start -and $time -lt $Start) -or ($End -and $time -ge $End)) { continue }
+        if ($value -isnot [ValueType] -or $value -is [bool] -or $value -is [datetime]) { $invalid++; continue }
+        try { $number = [double]$value } catch { $invalid++; continue }
+        if (![double]::IsFinite($number)) { $invalid++; continue }
+        if ($Name -eq 'AvailableMemory' -and $number -le 0) { $badMemory = $true; $invalid++; continue }
+        if ($number -lt 0 -or ($Name -in 'CpuPercentage','Percentage CPU' -and $number -gt 100)) { $invalid++; continue }
+        if ($conflicts.ContainsKey($time)) { continue }
+        if ($minutes.ContainsKey($time) -and $minutes[$time] -ne $number) {
+            $conflicts[$time] = $true
+            $minutes.Remove($time)
+            $invalid++
+        }
+        else { $minutes[$time] = $number }
+    }
+    [pscustomobject]@{Minutes=$minutes; Invalid=$invalid; NonPositiveMemory=$badMemory}
+}

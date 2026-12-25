@@ -8,12 +8,12 @@ function Get-SHIRBottleneck {
     param([array]$Metrics,[array]$Nodes,[ValidateRange(1,100)][int]$CPUWarning=85,
         [ValidateRange(1,1099511627776)][long]$MemoryFloor=1GB)
     $samples = @{}
-    foreach ($series in $Metrics) {
-        foreach ($point in $series.Points) {
-            if ($null -eq $point.Average -or !$point.TimeStamp) { continue }
-            $key = ([datetimeoffset]$point.TimeStamp).UtcTicks
+    foreach ($name in 'CpuPercentage','AvailableMemory','QueueLength') {
+        $points = @($Metrics | Where-Object Name -EQ $name | ForEach-Object { $_.Points })
+        $series = Get-SHIRValidatedSeries $name $points
+        foreach ($key in $series.Minutes.Keys) {
             if (!$samples.ContainsKey($key)) { $samples[$key] = @{} }
-            $samples[$key][$series.Name] = $point.Average
+            $samples[$key][$name] = $series.Minutes[$key]
         }
     }
     foreach ($signal in 'CpuPercentage','AvailableMemory') {
