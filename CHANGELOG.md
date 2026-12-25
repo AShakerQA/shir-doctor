@@ -1,4 +1,8 @@
 # Changelog
+## 1.4.0
+
+Discover Azure Monitor Agent and query optional workspace guest memory and disk series for a specific VM.
+
 ## 1.3.0
 
 Summarise updated factory runs, outcomes, durations, failure groups and runtime copy statistics with explicit denominators.

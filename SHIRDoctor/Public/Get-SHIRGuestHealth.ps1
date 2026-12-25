@@ -1,0 +1,68 @@
+function Get-SHIRGuestHealth {
+    <#
+    .SYNOPSIS
+    Discover the VM monitoring extension and read memory and disk counters from an optional workspace.
+    .EXAMPLE
+    Get-SHIRGuestHealth rg-demo vm-demo -WorkspaceId $workspaceId
+    #>
+    param(
+        [Parameter(Mandatory)][ValidatePattern('^[a-zA-Z0-9_.()-]+$')][string]$ResourceGroupName,
+        [Parameter(Mandatory)][ValidatePattern('^[a-zA-Z0-9_.-]+$')][string]$VMName,
+        [guid]$WorkspaceId, [ValidateRange(1,168)][int]$LookbackHours=24,
+        [datetime]$End=[datetime]::UtcNow, $Context=(Get-AzContext)
+    )
+    $endTime = Get-SHIRMinute $End
+    $startTime = $endTime.AddHours(-$LookbackHours)
+    $subscription = [guid]$Context.Subscription.Id
+    $resource = "/subscriptions/$subscription/resourceGroups/$ResourceGroupName/providers/Microsoft.Compute/virtualMachines/$VMName"
+    $agent = 'NotDetected'
+    try {
+        $extensions = Invoke-SHIRRead Get-AzVMExtension @{ResourceGroupName=$ResourceGroupName;VMName=$VMName} $Context
+        foreach ($ext in $extensions) {
+            if ($ext.ExtensionType -in 'AzureMonitorWindowsAgent','AzureMonitorLinuxAgent') {
+                $agent = $ext.ProvisioningState
+            }
+        }
+    }
+    catch { $agent = 'Unknown' }
+    $sources = [ordered]@{
+        Perf = @'
+| where (ObjectName == "Memory" and CounterName == "Available MBytes")
+    or (ObjectName in ("LogicalDisk","Logical Disk") and CounterName == "Free Megabytes" and InstanceName != "_Total")
+| project TimeGenerated, Signal=iff(ObjectName=="Memory","Memory","Disk"), Volume=iff(ObjectName=="Memory","",InstanceName), Reading=CounterValue
+'@
+        InsightsMetrics = @'
+| where (Namespace == "Memory" and Name == "AvailableMB") or (Namespace == "LogicalDisk" and Name == "FreeSpaceMB")
+| project TimeGenerated, Signal=iff(Namespace=="Memory","Memory","Disk"), Volume=tostring(todynamic(Tags)["vm.azm.ms/mountId"]), Reading=Val
+'@
+    }
+    $status = @{}
+    $rows = @(foreach ($source in $sources.Keys) {
+        $status[$source] = 'NotRequested'
+        if (!$WorkspaceId -or $WorkspaceId -eq [guid]::Empty) { continue }
+        $query = @"
+$source
+| where _ResourceId =~ '$resource'
+| where TimeGenerated >= datetime($($startTime.ToString('o'))) and TimeGenerated < datetime($($endTime.ToString('o')))
+$($sources[$source])
+| where isfinite(Reading) and Reading >= 0
+| summarize MinimumMB=min(Reading) by Signal, Volume, Minute=bin(TimeGenerated,1m)
+| summarize MinimumMB=min(MinimumMB), Samples=count(), Latest=max(Minute) by Signal, Volume
+"@
+        try {
+            $answer = Invoke-SHIRRead Invoke-AzOperationalInsightsQuery @{WorkspaceId=$WorkspaceId.ToString();Query=$query} $Context
+            if ($answer.Error) { throw 'Partial query result' }
+            $status[$source] = 'NoData'
+            foreach ($row in $answer.Results) {
+                $status[$source] = 'Available'
+                [pscustomobject]@{
+                    Source=$source; Signal=$row.Signal; Volume=$row.Volume; MinimumMB=$row.MinimumMB
+                    Samples=[int]$row.Samples; Latest=$row.Latest
+                    Sufficient=([int]$row.Samples -ge 57*$LookbackHours)
+                }
+            }
+        }
+        catch { $status[$source] = 'QueryFailed' }
+    })
+    [pscustomobject]@{Agent=$agent; Sources=$status; Counters=$rows; StartUtc=$startTime; EndUtc=$endTime}
+}
