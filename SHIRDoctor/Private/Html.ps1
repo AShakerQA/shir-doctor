@@ -64,6 +64,7 @@ footer{color:#465f72;padding:18px 0;font-size:13px}@media print{main{padding:0}.
             "<p>Inspected $(Format-Cell $p.RunsInspected) runs &middot; Inaccessible $(Format-Cell $p.RunsFailedToInspect) &middot; Outside limit $(Format-Cell $p.RunsNotSelected)</p>"
             Format-ReportTable 'Copies attributed to this runtime' $p.Copies ([ordered]@{Pipeline='Pipeline';Status='Status';Bytes='Bytes written';KBps='KB/s';Seconds='Copy seconds';QueueSeconds='Queue seconds'})
         }
+        if ($Report.Trends) { Format-ReportTable 'Daily comparisons' $Report.Trends ([ordered]@{Name='Metric';Current='Current';Days='Prior days';Baseline='Mean';ChangePercent='Change %';State='State'}) }
         '<footer>Runtime memory is in bytes. Pickup delay is in seconds. CPU peaks are one-minute averages. A dash means unavailable. Power and job counts are snapshots. Factory failures are independent of runtime health.</footer></main></body></html>'
     )
     $parts -join [Environment]::NewLine

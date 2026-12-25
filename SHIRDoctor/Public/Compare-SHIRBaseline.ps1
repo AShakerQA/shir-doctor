@@ -10,15 +10,19 @@ function Compare-SHIRBaseline {
     if ($Report.Hours -ne 24) { throw 'Daily reports required.' }
     $daysByDate = @{}
     function Test-Summary($row, $assessment) {
-        $row.Verified -eq $true -and $row.Definition -eq 'minute-v1' -and
-            $row.Samples -ge 1368 -and $row.Samples -le 1440 -and $null -ne $row.Mean -and
+        $compatible = if ($row.Name -in 'VMMeanCPU','P95CopySeconds','FactoryFailures','WeightedBytesPerSecond') {
+            $row.Definition -eq 'daily-v1'
+        } else {
+            $row.Definition -eq 'minute-v1' -and $row.Samples -ge 1368 -and $row.Samples -le 1440
+        }
+        $row.Verified -eq $true -and $compatible -and $null -ne $row.Mean -and
             [double]::IsFinite($row.Mean) -and $row.Mean -ge 0 -and
             ($row.Name -ne 'AvailableMemory' -or ($row.Min -gt 0 -and $row.Mean -gt 0)) -and
             $assessment.Missing -notcontains "$($row.Name) validity"
     }
     foreach ($old in $History) {
         if ($old.Runtime -ne $Report.Runtime -or $old.Hours -ne 24 -or $old.Target -ne $Report.Target) { continue }
-        $age = (([datetime]$Report.EndUtc).Date - ([datetime]$old.EndUtc).Date).Days
+        $age = (([datetimeoffset]$Report.EndUtc).UtcDateTime.Date - ([datetimeoffset]$old.EndUtc).UtcDateTime.Date).Days
         if ($age -lt 1 -or $age -gt $Days) { continue }
         if ($daysByDate.ContainsKey($age)) { throw 'Duplicate daily report.' }
         $daysByDate[$age] = $old
@@ -35,10 +39,10 @@ function Compare-SHIRBaseline {
             $baseline = ($means | Measure-Object -Average).Average
             if ($baseline -gt 0) {
                 $change = [math]::Round(100 * ($metric.Mean - $baseline) / $baseline,2)
-                $direction = if ($metric.Name -in 'AvailableMemory','AvailableNodeNumber') {-1} else {1}
+                $direction = if ($metric.Name -in 'AvailableMemory','AvailableNodeNumber','WeightedBytesPerSecond') {-1} else {1}
                 $state = if ($direction*$change -ge $ChangePercent) {'Regression'} else {'Stable'}
             } else { $state = 'ZeroBaseline' }
         }
-        [pscustomobject]@{Name=$metric.Name;Days=$means.Count;Baseline=$baseline;ChangePercent=$change;State=$state}
+        [pscustomobject]@{Name=$metric.Name;Current=$metric.Mean;Days=$means.Count;Baseline=$baseline;ChangePercent=$change;State=$state}
     }
 }

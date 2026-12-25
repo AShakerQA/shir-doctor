@@ -95,3 +95,7 @@ Use `Export-SHIRReport $report ./daily.html Html` for a standalone report with n
 ### Consuming the composite action
 
 For another repository, replace the local action in examples/daily.yml with `AShakerQA/shir-doctor@<reviewed-commit-sha>`. No Python or separate Gallery installation is needed. The action loads its bundled module. Report mode produces evidence even when the assessment fails. Invalid settings, authentication mismatch and file failures still fail the job. Gate mode (default) enforces Test-SHIRGate after export. Outputs are directory, health and complete. Files default to a fresh temporary directory. Use output-directory for a new simple folder name in the workspace. The action does not upload files. Restrict access and retention if you archive them, especially on self-hosted runners.
+
+### Historical trends
+
+Pass previously saved daily JSON reports (deserialised objects) via -History and optionally -BaselineDays 30 to Invoke-SHIRDailyReport. Alternatively use `Get-SHIRTrend $today $history -Days 7`. Supply 24-hour reports with matching UTC end times, factory and runtime. Set -EndUtc explicitly to prevent schedule jitter. VM CPU comparisons additionally require the same VM and group. Incomplete pipeline results cannot form a transfer baseline. Changes are relative to the arithmetic mean of prior daily values. No historical data is uploaded or retained automatically.

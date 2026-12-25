@@ -1,4 +1,8 @@
 # Changelog
+## 1.8.0
+
+Compare matched daily reports with 7 or 30 prior UTC windows, including VM and copy performance.
+
 ## 1.7.0
 
 Expose daily reports, local output paths and independent reporting and enforcement modes in the composite action.

@@ -14,7 +14,8 @@ function Invoke-SHIRDailyReport {
         [guid]$WorkspaceId, [ValidateRange(1,500)][int]$MaxRuns=100,
         [ValidateRange(1,168)][int]$LookbackHours=24, [datetime]$EndUtc=[datetime]::UtcNow,
         [ValidateRange(1,100)][int]$CPUWarning=85, [ValidateRange(1,100)][int]$VMCPUWarning=85,
-        [ValidateRange(1,100000)][int]$QueueWarning=10, $Context=(Get-AzContext)
+        [ValidateRange(1,100000)][int]$QueueWarning=10, $Context=(Get-AzContext),
+        [array]$History, [ValidateSet(7,30)][int]$BaselineDays=7
     )
     if (!$Context.Subscription.Id) { throw 'An Azure subscription context is required.' }
     if (($IncludeVM -or $IncludeGuestMetrics) -and !$VMName) { throw 'VMName is required for VM collection.' }
@@ -50,6 +51,10 @@ function Invoke-SHIRDailyReport {
         StartUtc=$end.AddHours(-$LookbackHours); VMName=$VMName; VMResourceGroup=$VMResourceGroup
         Pipeline=$pipeline; Guest=$guest; Gaps=$gaps; Complete=(!$gaps)
         Requested=@{VM=[bool]$VMName;Pipeline=[bool]$IncludePipeline;Guest=[bool]$IncludeGuestMetrics}
+    }
+    if ($PSBoundParameters.ContainsKey('History')) {
+        $trend = @(Get-SHIRTrend $report $History -Days $BaselineDays)
+        $report | Add-Member -NotePropertyName Trends -NotePropertyValue $trend
     }
     $report
 }
