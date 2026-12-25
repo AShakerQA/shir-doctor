@@ -1,0 +1,44 @@
+$ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $env:GITHUB_ACTION_PATH 'SHIRDoctor/SHIRDoctor.psd1') -Force
+$ctx = Get-AzContext
+if (!$env:SHIR_SUB -or $ctx.Subscription.Id -ne $env:SHIR_SUB) { throw 'Check Azure login and subscription' }
+if ($env:SHIR_MODE -notin 'Gate','Report') { throw 'Invalid mode' }
+if ($env:SHIR_GATE -notin 'Critical','Warning') { throw 'Invalid severity' }
+$extensions = @{Html='html'; Json='json'; Markdown='md'}
+if ($env:SHIR_FORMAT -ne 'All' -and !$extensions.ContainsKey($env:SHIR_FORMAT)) { throw 'Invalid format' }
+if ($env:SHIR_OUTPUT_DIRECTORY) {
+    if ($env:SHIR_OUTPUT_DIRECTORY -cnotmatch '\A[a-zA-Z0-9_-]{1,80}\z') { throw 'Invalid directory name' }
+    $directory = Join-Path $env:GITHUB_WORKSPACE $env:SHIR_OUTPUT_DIRECTORY
+}
+else { $directory = Join-Path $env:RUNNER_TEMP (New-Guid).ToString() }
+$params = @{
+    ResourceGroupName=$env:SHIR_GROUP; DataFactoryName=$env:SHIR_FACTORY
+    IntegrationRuntimeName=$env:SHIR_NAME; Context=$ctx; VMName=$env:SHIR_VM
+    VMCPUWarning=[int]$env:SHIR_VM_CPU_WARNING; LookbackHours=[int]$env:SHIR_LOOKBACK_HOURS
+    IncludePipeline=[bool]::Parse($env:SHIR_INCLUDE_PIPELINES)
+    IncludeGuestMetrics=[bool]::Parse($env:SHIR_INCLUDE_GUEST_METRICS)
+    MaxRuns=[int]$env:SHIR_MAX_RUNS
+}
+if ($env:SHIR_WORKSPACE_ID) { $params.WorkspaceId=[guid]$env:SHIR_WORKSPACE_ID }
+if ($env:SHIR_VM_GROUP) { $params.VMResourceGroup=$env:SHIR_VM_GROUP }
+$report = Invoke-SHIRDailyReport @params
+$null = New-Item -ItemType Directory -Path $directory
+foreach ($format in $extensions.Keys) {
+    if ($env:SHIR_FORMAT -in 'All',$format) {
+        Export-SHIRReport $report (Join-Path $directory "shir-doctor.$($extensions[$format])") $format
+    }
+}
+$health = $report.Assessment.Health
+$complete = $report.Complete.ToString().ToLowerInvariant()
+@("directory=$directory","health=$health","complete=$complete") | Add-Content -LiteralPath $env:GITHUB_OUTPUT
+@(
+    "## SHIRDoctor $($report.ModuleVersion)"
+    "Runtime and VM **$health** | Complete evidence **$complete**"
+    ''
+    "Nodes online: $(@($report.Nodes | Where-Object Status -EQ Online).Count) / $($report.Nodes.Count)"
+    if ($report.VM) { "Peak VM CPU (%): $($report.VM.PeakCPU)" }
+    if ($report.Pipeline) { "Factory failures: $($report.Pipeline.FactoryFailures) / $($report.Pipeline.FactoryRuns)" }
+    foreach ($gap in $report.Gaps) { "- Missing: $gap" }
+    foreach ($note in ($report.Assessment.Critical + $report.Assessment.Warnings + $report.Assessment.Cautions)) { "- $note" }
+) | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+if ($env:SHIR_MODE -eq 'Gate' -and !(Test-SHIRGate $report -FailOn $env:SHIR_GATE)) { throw 'Review health summary' }

@@ -24,7 +24,7 @@ Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer
 
 Query factory runs updated in a UTC window. FactoryRuns and FactoryFailures cover the whole factory, not only the specified runtime. Copy details are filtered by effective runtime; unattributed output is excluded and marks the result incomplete. Activity details are inspected for at most MaxRuns (default 100) most recently updated pipeline runs. WindowStart, WindowEnd, MaxRuns and RunsInspected expose that scope. Results flag truncated or inaccessible detail. A successful activity does not independently verify delivery at the destination.
 
-Pipeline and activity queries can require additional Data Factory query-action permissions beyond Reader. The health report and composite action do not run the pipeline-performance command; invoke it separately when transfer evidence is needed.
+Pipeline and activity queries can require additional Data Factory query-action permissions beyond Reader. Enable include-pipelines in the composite action to request transfer evidence.
 
 ## Get-SHIRBottleneck
 
@@ -91,3 +91,7 @@ Test-SHIRGate $report
 VMName enables VM reads. Specify VMResourceGroup for a separate group. Add -IncludeGuestMetrics with -WorkspaceId for guest counters. EndUtc defaults to the latest complete minute boundary. Assessment.Health describes runtime and VM conditions. Complete and Gaps cover all requested evidence, including pipeline truncation. Test-SHIRGate rejects gaps unless -AllowPartial is explicit. Factory failures are reported separately from runtime severity.
 
 Use `Export-SHIRReport $report ./daily.html Html` for a standalone report with no external assets or scripts. It may contain resource and pipeline names. Keep reports in an approved private location.
+
+### Consuming the composite action
+
+For another repository, replace the local action in examples/daily.yml with `AShakerQA/shir-doctor@<reviewed-commit-sha>`. No Python or separate Gallery installation is needed. The action loads its bundled module. Report mode produces evidence even when the assessment fails. Invalid settings, authentication mismatch and file failures still fail the job. Gate mode (default) enforces Test-SHIRGate after export. Outputs are directory, health and complete. Files default to a fresh temporary directory. Use output-directory for a new simple folder name in the workspace. The action does not upload files. Restrict access and retention if you archive them, especially on self-hosted runners.
