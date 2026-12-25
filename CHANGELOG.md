@@ -1,4 +1,8 @@
 # Changelog
+## 1.5.0
+
+Collect runtime, mapped VM, optional pipeline and guest evidence in one minute-aligned report.
+
 ## 1.4.0
 
 Discover Azure Monitor Agent and query optional workspace guest memory and disk series for a specific VM.

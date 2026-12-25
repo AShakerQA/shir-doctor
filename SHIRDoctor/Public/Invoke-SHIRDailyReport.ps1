@@ -1,0 +1,55 @@
+function Invoke-SHIRDailyReport {
+    <#
+    .SYNOPSIS
+    Produce a combined report for one runtime and its explicitly mapped VM.
+    .EXAMPLE
+    Invoke-SHIRDailyReport rg-demo adf-demo ir-demo -VMName vm-demo -IncludePipeline
+    #>
+    param(
+        [Parameter(Mandatory)][string]$ResourceGroupName,
+        [Parameter(Mandatory)][string]$DataFactoryName,
+        [Parameter(Mandatory)][string]$IntegrationRuntimeName,
+        [string]$VMName, [string]$VMResourceGroup=$ResourceGroupName,
+        [switch]$IncludeVM, [switch]$IncludePipeline, [switch]$IncludeGuestMetrics,
+        [guid]$WorkspaceId, [ValidateRange(1,500)][int]$MaxRuns=100,
+        [ValidateRange(1,168)][int]$LookbackHours=24, [datetime]$EndUtc=[datetime]::UtcNow,
+        [ValidateRange(1,100)][int]$CPUWarning=85, [ValidateRange(1,100)][int]$VMCPUWarning=85,
+        [ValidateRange(1,100000)][int]$QueueWarning=10, $Context=(Get-AzContext)
+    )
+    if (!$Context.Subscription.Id) { throw 'An Azure subscription context is required.' }
+    if (($IncludeVM -or $IncludeGuestMetrics) -and !$VMName) { throw 'VMName is required for VM collection.' }
+    if ($IncludeGuestMetrics -and (!$WorkspaceId -or $WorkspaceId -eq [guid]::Empty)) { throw 'Supply WorkspaceId for guest metrics.' }
+    $end = Get-SHIRMinute $EndUtc
+    $target = @{
+        ResourceGroupName=$ResourceGroupName; DataFactoryName=$DataFactoryName
+        IntegrationRuntimeName=$IntegrationRuntimeName; LookbackHours=$LookbackHours; Context=$Context
+    }
+    $report = Invoke-SHIRHealthReport @target -EndUtc $end -VMName $VMName -VMResourceGroup $VMResourceGroup -CPUWarning $CPUWarning -VMCPUWarning $VMCPUWarning -QueueWarning $QueueWarning
+    $pipeline = $null
+    $guest = $null
+    $gaps = @($report.Assessment.Missing)
+    if ($IncludePipeline) {
+        try {
+            $pipeline = Get-SHIRPipelinePerformance @target -MaxRuns $MaxRuns -End $end
+            if ($pipeline.Incomplete) { $gaps += 'Pipeline detail incomplete' }
+        }
+        catch { $gaps += 'Pipeline query failed' }
+    }
+    if ($IncludeGuestMetrics) {
+        try {
+            $guest = Get-SHIRGuestHealth $VMResourceGroup $VMName -WorkspaceId $WorkspaceId -LookbackHours $LookbackHours -End $end -Context $Context
+            foreach ($signal in 'Disk','Memory') {
+                $rows = @($guest.Counters | Where-Object Signal -EQ $signal)
+                if (!$rows -or $rows.Sufficient -contains $false) { $gaps += "Guest $signal" }
+            }
+        }
+        catch { $gaps += 'Guest query failed' }
+    }
+    $report | Add-Member -NotePropertyMembers @{
+        ModuleVersion=$ExecutionContext.SessionState.Module.Version.ToString()
+        StartUtc=$end.AddHours(-$LookbackHours); VMName=$VMName; VMResourceGroup=$VMResourceGroup
+        Pipeline=$pipeline; Guest=$guest; Gaps=$gaps; Complete=(!$gaps)
+        Requested=@{VM=[bool]$VMName;Pipeline=[bool]$IncludePipeline;Guest=[bool]$IncludeGuestMetrics}
+    }
+    $report
+}
