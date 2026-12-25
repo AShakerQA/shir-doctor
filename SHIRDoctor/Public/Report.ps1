@@ -7,23 +7,24 @@ function Test-SHIRHealth {
     #>
     param([array]$Metrics, [array]$Nodes, [ValidateRange(1, 100)][int]$CPUWarning = 85,
         [ValidateRange(1, 100000)][int]$QueueWarning = 10, [int]$ExpectedSamples = 1, $VM,
-        [ValidateRange(1, 100)][int]$VMCPUWarning = 85)
+        [ValidateRange(1, 100)][int]$VMCPUWarning = 85, $WindowStart, $WindowEnd)
     $missing = @()
     $warnings = @()
     $critical = @()
     $summary = foreach ($key in 'CpuPercentage', 'AvailableMemory', 'AvailableNodeNumber', 'QueueLength', 'AverageTaskPickupDelay') {
-        $values = @($Metrics | Where-Object Name -EQ $key | ForEach-Object { $_.Points } |
-            Where-Object { $null -ne $_.Average } | ForEach-Object { $_.Average })
+        $points = @($Metrics | Where-Object Name -EQ $key | ForEach-Object { $_.Points })
+        $series = Get-SHIRValidatedSeries $key $points $WindowStart $WindowEnd -Snapshot:(!$WindowEnd -and $points.Count -eq 1)
+        $values = @($series.Minutes.Values)
+        if ($series.Invalid) { $missing += "$key validity" }
         if ($values.Count -lt $ExpectedSamples) { $missing += $key }
         $stats = $values | Measure-Object -Maximum -Minimum -Average
         if ($key -eq 'AvailableNodeNumber' -and $values.Count -and $stats.Minimum -lt 1) { $critical += 'No available nodes observed' }
-        if ($key -eq 'AvailableMemory' -and $values.Count -and $stats.Minimum -le 0) {
+        if ($series.NonPositiveMemory) {
             $warnings += 'Available memory is zero or negative; verify runtime telemetry'
-            $missing += 'AvailableMemory validity'
         }
         if ($key -eq 'CpuPercentage' -and $stats.Maximum -ge $CPUWarning) { $warnings += 'CPU threshold reached' }
         if ($key -eq 'QueueLength' -and $stats.Maximum -ge $QueueWarning) { $warnings += 'Queue threshold reached' }
-        [pscustomobject]@{Name = $key; Samples = $values.Count; Min = $stats.Minimum; Mean = $stats.Average; Max = $stats.Maximum }
+        [pscustomobject]@{Name = $key; Invalid = $series.Invalid; Definition = "minute-v1"; Verified = (!$series.Invalid -and $values.Count -ge $ExpectedSamples); Samples = $values.Count; Min = $stats.Minimum; Mean = $stats.Average; Max = $stats.Maximum }
     }
     if (!$Nodes) { $missing += 'Nodes' }
     foreach ($node in $Nodes) {
@@ -33,6 +34,7 @@ function Test-SHIRHealth {
         if ($null -eq $node.Jobs -or !$node.Limit) { $missing += 'Job snapshot' }
     }
     if ($VM) {
+        foreach ($errorItem in $VM.CollectionErrors) { $missing += $errorItem.Metric }
         foreach ($key in 'Disk Read Bytes', 'Disk Write Bytes', 'Network In Total', 'Network Out Total') {
             if ($null -eq $VM.IO -or $null -eq $VM.IO[$key] -or $VM.IO[$key].Samples -lt $ExpectedSamples) { $missing += $key }
         }
@@ -57,7 +59,7 @@ function Invoke-SHIRHealthReport {
         [ValidateRange(1, 168)][int]$LookbackHours = 24, [string]$VMName, [string]$VMResourceGroup = $ResourceGroupName,
         $Context = (Get-AzContext), [int]$CPUWarning = 85, [int]$QueueWarning = 10,
         [ValidateRange(1, 100)][int]$VMCPUWarning = 85)
-    $end = [datetime]::UtcNow
+    $end = Get-SHIRMinute ([datetime]::UtcNow)
     $target = @{ResourceGroupName = $ResourceGroupName; DataFactoryName = $DataFactoryName; IntegrationRuntimeName = $IntegrationRuntimeName; Context = $Context }
     try { $nodes = @(Get-SHIRNode @target) } catch { $nodes = @() }
     $metrics = @(Get-SHIRMetric @target -LookbackHours $LookbackHours -End $end)
@@ -66,7 +68,7 @@ function Invoke-SHIRHealthReport {
         try { $vm = Get-SHIRVMHealth $VMResourceGroup $VMName $LookbackHours $Context $end }
         catch { $vm = [pscustomobject]@{Power = $null; PeakCPU = $null } }
     }
-    $result = Test-SHIRHealth -Nodes $nodes -Metrics $metrics -VM $vm -CPUWarning $CPUWarning -VMCPUWarning $VMCPUWarning -QueueWarning $QueueWarning -ExpectedSamples ([math]::Ceiling(0.95 * 60 * $LookbackHours))
+    $result = Test-SHIRHealth -Nodes $nodes -Metrics $metrics -VM $vm -CPUWarning $CPUWarning -VMCPUWarning $VMCPUWarning -QueueWarning $QueueWarning -WindowStart $end.AddHours(-$LookbackHours) -WindowEnd $end -ExpectedSamples ([math]::Ceiling(0.95 * 60 * $LookbackHours))
     [pscustomobject]@{Schema = 1; Target = "$($Context.Subscription.Id)/$ResourceGroupName/$DataFactoryName"; Runtime = $IntegrationRuntimeName; EndUtc = $end; Hours = $LookbackHours; Nodes = $nodes; VM = $vm; Assessment = $result }
 }
 

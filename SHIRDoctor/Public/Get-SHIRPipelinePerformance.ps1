@@ -12,10 +12,12 @@ function Get-SHIRPipelinePerformance {
     $start = $End.AddHours(-$LookbackHours)
     $runs = @(Invoke-SHIRRead Get-AzDataFactoryV2PipelineRun ($scope + @{LastUpdatedAfter = $start; LastUpdatedBefore = $End }) $Context)
     $incomplete = $runs.Count -gt $MaxRuns
+    $failures = 0
+    $selected = [math]::Min($runs.Count, $MaxRuns)
     $copies = foreach ($run in $runs | Sort-Object LastUpdated -Descending | Select-Object -First $MaxRuns) {
         $argsForRun = $scope + @{PipelineRunId = $run.RunId; RunStartedAfter = $start; RunStartedBefore = $End }
         try { $activities = Invoke-SHIRRead Get-AzDataFactoryV2ActivityRun $argsForRun $Context }
-        catch { $incomplete = $true; continue }
+        catch { $failures++; $incomplete = $true; continue }
         foreach ($activity in $activities) {
             if ($activity.ActivityType -ne 'Copy') { continue }
             $details = $activity.Output
@@ -37,7 +39,8 @@ function Get-SHIRPipelinePerformance {
     }
     [pscustomobject]@{
         WindowStart = $start; WindowEnd = $End; MaxRuns = $MaxRuns
-        FactoryRuns = $runs.Count; FactoryFailures = @($runs | Where-Object Status -EQ Failed).Count; RunsInspected = [math]::Min($runs.Count, $MaxRuns)
+        FactoryRuns = $runs.Count; FactoryFailures = @($runs | Where-Object Status -EQ Failed).Count; RunsInspected = $selected - $failures
+        RunsSelected = $selected; RunsFailedToInspect = $failures; RunsNotSelected = $runs.Count - $selected
         Incomplete = $incomplete; Copies = @($copies)
         MeanKBps = ($copies | Where-Object { $null -ne $_.KBps } | Measure-Object KBps -Average).Average
     }

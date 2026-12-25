@@ -13,9 +13,11 @@ function Export-SHIREvidence {
             if ($series.Name -notin 'CpuPercentage','QueueLength','AverageTaskPickupDelay') { continue }
             $before = @()
             $after = @()
-            foreach ($p in $series.Points) {
+            $valid = Get-SHIRValidatedSeries $series.Name $series.Points
+            foreach ($bucket in $valid.Minutes.Keys) {
+                $p = @{TimeStamp=$bucket;Average=$valid.Minutes[$bucket]}
                 if (!$p.TimeStamp -or $null -eq $p.Average) { continue }
-                $delta = (([datetimeoffset]$p.TimeStamp) - $date).TotalMinutes
+                $delta = (([datetimeoffset]$p.TimeStamp) - (Get-SHIRMinute $date)).TotalMinutes
                 if ($delta -ge -30 -and $delta -lt 0) { $before += [double]$p.Average }
                 if ($delta -ge 0 -and $delta -lt 30) { $after += [double]$p.Average }
             }

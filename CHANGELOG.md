@@ -1,4 +1,8 @@
 # Changelog
+## 1.1.1
+
+Validate unique UTC minutes, retain partial VM evidence, isolate unverified baselines and account for unsuccessful activity reads.
+
 ## 1.1.0
 
 - Handle Newtonsoft JSON output from Azure Data Factory copy activities.

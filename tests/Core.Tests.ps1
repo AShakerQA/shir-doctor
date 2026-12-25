@@ -38,7 +38,7 @@ Describe 'Azure boundary' {
                     Get-AzVM { [pscustomobject]@{Statuses = @([pscustomobject]@{Code = 'PowerState/running' }) } }
                     Get-AzMetric {
                         $value = if ($Arguments.MetricName -like '*QueueLength') { 0 } else { 1 }
-                        @{Data = @([pscustomobject]@{Total = 2; Average = $value; TimeStamp = [datetime]::UtcNow }) * 60 }
+                        @{Data = @(1..60 | ForEach-Object { [pscustomobject]@{Total=2; Average=$value; TimeStamp=$Arguments.EndTime.AddMinutes(-$_)} }) }
                     }
                 }
             }
@@ -105,7 +105,10 @@ Describe 'Operational edge cases' {
         $p = Get-SHIRPipelinePerformance rg adf ir -Context @{} -MaxRuns 1
         $p.Incomplete | Should -BeTrue
         $p.FactoryRuns | Should -Be 2
-        $p.RunsInspected | Should -Be 1
+        $p.RunsInspected | Should -Be 0
+        $p.RunsFailedToInspect | Should -Be 1
+        $p.RunsSelected | Should -Be 1
+        $p.RunsNotSelected | Should -Be 1
         $p.MaxRuns | Should -Be 1
         $p.MeanKBps | Should -BeNullOrEmpty
         Should -Invoke Invoke-SHIRRead -ModuleName SHIRDoctor -ParameterFilter { $Arguments.PipelineRunId -eq 'y' } -Exactly -Times 1
