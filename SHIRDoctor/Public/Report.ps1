@@ -71,13 +71,17 @@ function Invoke-SHIRHealthReport {
     $target = @{ResourceGroupName = $ResourceGroupName; DataFactoryName = $DataFactoryName; IntegrationRuntimeName = $IntegrationRuntimeName; Context = $Context }
     try { $nodes = @(Get-SHIRNode @target) } catch { $nodes = @() }
     $metrics = @(Get-SHIRMetric @target -LookbackHours $LookbackHours -End $end)
+    $errors = @(foreach ($metric in $metrics) {
+        if ($metric.ErrorCode) { [pscustomobject]@{Metric=$metric.Name;Code=$metric.ErrorCode} }
+    })
     $vm = $null
     if ($VMName) {
         try { $vm = Get-SHIRVMHealth $VMResourceGroup $VMName $LookbackHours $Context $end }
         catch { $vm = [pscustomobject]@{Power = $null; PeakCPU = $null } }
     }
+    if ($vm.CollectionErrors) { $errors += $vm.CollectionErrors }
     $result = Test-SHIRHealth -Nodes $nodes -Metrics $metrics -VM $vm -CPUWarning $CPUWarning -VMCPUWarning $VMCPUWarning -QueueWarning $QueueWarning -WindowStart $end.AddHours(-$LookbackHours) -WindowEnd $end -ExpectedSamples ([math]::Ceiling(0.95 * 60 * $LookbackHours))
-    $report = [pscustomobject]@{Schema = 1; Target = "$($Context.Subscription.Id)/$ResourceGroupName/$DataFactoryName"; Runtime = $IntegrationRuntimeName; EndUtc = $end; Hours = $LookbackHours; Nodes = $nodes; VM = $vm; Assessment = $result }
+    $report = [pscustomobject]@{Schema = 1; CollectionErrors=$errors; Target = "$($Context.Subscription.Id)/$ResourceGroupName/$DataFactoryName"; Runtime = $IntegrationRuntimeName; EndUtc = $end; Hours = $LookbackHours; Nodes = $nodes; VM = $vm; Assessment = $result }
     if ($IncludeCapacityAnalysis) {
         $report | Add-Member -NotePropertyName Capacity -NotePropertyValue (Get-SHIRCapacity $report $metrics -CPUWarning $CPUWarning)
     }
@@ -106,11 +110,34 @@ function Export-SHIRReport {
         }
         foreach ($node in $Report.Nodes) { "- Node status $($node.Status), current jobs $($node.Jobs) of $($node.Limit)" }
         foreach ($item in ($a.Critical + $a.Warnings)) { "- $item" }
-        foreach ($item in $a.Missing) { "- Insufficient data for $item" }
+        foreach ($issue in $Report.CollectionErrors) { "- $($issue.Metric) collection: $($issue.Code)" }
+        foreach ($note in $a.Cautions) { "- Check: $note" }
+        foreach ($item in ($Report.Gaps ?? $a.Missing)) { "- Insufficient data for $item" }
         ''
         '| Metric | Samples | Min | Mean | Max |'
         '|---|---:|---:|---:|---:|'
         foreach ($m in $a.Summary) { "| $($m.Name) | $($m.Samples) | $($m.Min) | $($m.Mean) | $($m.Max) |" }
+        if ($Report.Schema -eq 2) {
+            ''
+            "Evidence complete: $($Report.Complete)"
+            if ($Report.VM) {
+                "- Mean CPU (%): $($Report.VM.AverageCPU), P95 (%): $($Report.VM.P95CPU)"
+                "- Minimum VM memory (bytes): $($Report.VM.AvailableMemory.MinBytes)"
+            }
+            if ($Report.Pipeline) {
+                $p = $Report.Pipeline
+                "### Factory activity"
+                "- Updated: $($p.FactoryRuns), succeeded: $($p.FactorySucceeded), failed: $($p.FactoryFailures), cancelled: $($p.FactoryCancelled), active: $($p.FactoryInProgress)"
+                "- Inspected: $($p.RunsInspected), inaccessible: $($p.RunsFailedToInspect), outside limit: $($p.RunsNotSelected)"
+                "- Successful runtime copies: $($p.SuccessfulCopies), observed bytes written: $($p.SuccessfulCopyBytes)"
+            }
+            foreach ($row in $Report.Guest.Counters) { "- Guest $($row.Signal) minimum MB: $($row.MinimumMB), minutes: $($row.Samples)" }
+            if ($Report.Capacity) {
+                "### Capacity: $($Report.Capacity.State)"
+                foreach ($tip in $Report.Capacity.Recommendations) { "- $tip" }
+            }
+            foreach ($trend in $Report.Trends) { "- $($trend.Name): $($trend.State) ($($trend.Days) historical days)" }
+        }
     }
     Set-Content -LiteralPath $Path -Value $body -Encoding utf8 -ErrorAction Stop
 }

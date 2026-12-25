@@ -49,13 +49,14 @@ function Get-SHIRMetric {
     $query.ResourceId = "/subscriptions/$($Context.Subscription.Id)/resourceGroups/$ResourceGroupName/providers/Microsoft.DataFactory/factories/$DataFactoryName"
     $query.MetricFilter = "IntegrationRuntimeName eq '$IntegrationRuntimeName'"
     foreach ($key in 'CpuPercentage', 'AvailableMemory', 'AvailableNodeNumber', 'QueueLength', 'AverageTaskPickupDelay') {
+        $code = $null
         $query.MetricName = "IntegrationRuntime$key"
         try {
             $data = (Invoke-SHIRRead Get-AzMetric $query $Context).Data
             $points = @($data | Where-Object { $null -ne $_.Average } | Select-Object TimeStamp, Average)
         }
-        catch { $points = @() }
-        [pscustomobject]@{Name = $key; Points = $points }
+        catch { $code = Get-SHIRFailureCode $_; $points = @() }
+        [pscustomobject]@{Name = $key; Points = $points; ErrorCode=$code }
     }
 }
 
@@ -74,7 +75,7 @@ function Get-SHIRVMHealth {
         $vm = Invoke-SHIRRead Get-AzVM @{ResourceGroupName = $ResourceGroupName; Name = $VMName; Status = $true } $Context
         $power = $vm.Statuses.Code | Where-Object { $_ -like 'PowerState/*' } | Select-Object -First 1
     }
-    catch { $errors += @{Metric='Power';Code='CollectionFailed'} }
+    catch { $errors += @{Metric='Power';Code=(Get-SHIRFailureCode $_)} }
     $query = Get-SHIRWindow $End $LookbackHours
     $query.ResourceId = "/subscriptions/$($Context.Subscription.Id)/resourceGroups/$ResourceGroupName/providers/Microsoft.Compute/virtualMachines/$VMName"
     $io = @{}
@@ -100,7 +101,7 @@ function Get-SHIRVMHealth {
             $values = @($series.Minutes.Values)
             if ($series.Invalid) { $errors += @{Metric=$counter;Code='InvalidSamples'} }
         }
-        catch { $errors += @{Metric=$counter;Code='CollectionFailed'} }
+        catch { $errors += @{Metric=$counter;Code=(Get-SHIRFailureCode $_)} }
         if ($counter -eq 'Percentage CPU') { $cpu = $values }
         elseif ($counter -eq 'Available Memory Bytes') {
             $stats = $values | Measure-Object -Minimum -Average

@@ -1,4 +1,8 @@
 # Changelog
+## 2.0.0
+
+Stabilise daily report schema 2, validate packaged output, enrich transfer summaries and enforce 95% command coverage.
+
 ## 1.9.0
 
 Assess sustained queued pressure, job slot headroom and node redundancy without sizing from unreliable evidence.

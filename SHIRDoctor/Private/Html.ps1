@@ -37,7 +37,8 @@ td,th{text-align:right;padding:9px;white-space:nowrap;border-bottom:1px solid #e
 footer{color:#465f72;padding:18px 0;font-size:13px}@media print{main{padding:0}.scroll{overflow:visible}td,th{font-size:10px;padding:3px;white-space:normal}section{break-inside:avoid}}
 </style></head><body><main>
 '@
-        "<header><small>SHIRDOCTOR / OPERATIONS</small><h1>$(Format-Cell $Report.Runtime)</h1>$(Format-Cell $Report.Hours) hours ending $(Format-Cell (([datetimeoffset]$Report.EndUtc).UtcDateTime.ToString('u')))</header>"
+        $unit = if ($Report.Hours -eq 1) { 'hour' } else { 'hours' }
+        "<header><small>SHIRDOCTOR / OPERATIONS</small><h1>$(Format-Cell $Report.Runtime)</h1>$(Format-Cell $Report.Hours) $unit ending $(Format-Cell (([datetimeoffset]$Report.EndUtc).UtcDateTime.ToString('u')))</header>"
         "<div class='grid'><article>Runtime and VM<strong class='$tone'>$(Format-Cell $a.Health)</strong></article><article>Evidence<strong>$coverage</strong></article>"
         if ($vm) { "<article>Peak VM CPU (%)<strong>$(Format-Cell $vm.PeakCPU)</strong></article>" }
         if ($p) { "<article>Factory failures<strong>$(Format-Cell $p.FactoryFailures) / $(Format-Cell $p.FactoryRuns)</strong></article>" }
@@ -48,6 +49,7 @@ footer{color:#465f72;padding:18px 0;font-size:13px}@media print{main{padding:0}.
             foreach ($gap in $gaps) { "<li>Incomplete: $(Format-Cell $gap)</li>" }
             '</ul></section>'
         }
+        if ($Report.CollectionErrors) { Format-ReportTable 'Collection issues' $Report.CollectionErrors ([ordered]@{Metric='Signal';Code='Reason'}) }
         if ($Report.Nodes) { Format-ReportTable 'Current nodes' $Report.Nodes ([ordered]@{Name='Node';Status='Status';Version='Version';Jobs='Jobs';Limit='Limit'}) }
         Format-ReportTable 'Runtime observations' $a.Summary ([ordered]@{Name='Metric';Samples='Minutes';Invalid='Rejected';Min='Min';Mean='Mean';Max='Max'})
         if ($vm) {
@@ -58,11 +60,17 @@ footer{color:#465f72;padding:18px 0;font-size:13px}@media print{main{padding:0}.
             }
             Format-ReportTable 'VM I/O' $io ([ordered]@{Metric='Metric';Bytes='Observed bytes';Samples='Minutes'})
         }
-        if ($Report.Guest) { Format-ReportTable 'Guest counters' $Report.Guest.Counters ([ordered]@{Signal='Signal';Source='Source';Volume='Volume';MinimumMB='Minimum MB';Samples='Minutes'}) }
+        if ($Report.Guest) {
+            $guest = $Report.Guest
+            "<p>Agent: $(Format-Cell $guest.Agent) / Perf: $(Format-Cell $guest.Sources.Perf) / InsightsMetrics: $(Format-Cell $guest.Sources.InsightsMetrics)</p>"
+            foreach ($source in $guest.QueryErrors.Keys) { "<p>$(Format-Cell $source): $(Format-Cell $guest.QueryErrors[$source])</p>" }
+            Format-ReportTable 'Guest counters' $Report.Guest.Counters ([ordered]@{Signal='Signal';Source='Source';Volume='Volume';MinimumMB='Minimum MB';Samples='Minutes'}) }
         if ($p) {
             Format-ReportTable 'Factory runs updated in window' @($p) ([ordered]@{FactoryRuns='Runs';FactorySucceeded='Succeeded';FactoryFailures='Failed';FactoryCancelled='Cancelled';FactoryInProgress='Active';P95RunSeconds='P95 seconds'})
             "<p>Inspected $(Format-Cell $p.RunsInspected) runs &middot; Inaccessible $(Format-Cell $p.RunsFailedToInspect) &middot; Outside limit $(Format-Cell $p.RunsNotSelected)</p>"
-            Format-ReportTable 'Copies attributed to this runtime' $p.Copies ([ordered]@{Pipeline='Pipeline';Status='Status';Bytes='Bytes written';KBps='KB/s';Seconds='Copy seconds';QueueSeconds='Queue seconds'})
+            foreach ($reason in $p.InspectionErrors.Keys) { "<p>$(Format-Cell $reason): $(Format-Cell $p.InspectionErrors[$reason])</p>" }
+            Format-ReportTable 'Successful transfers on this runtime' @($p) ([ordered]@{SuccessfulCopies='Copies';SuccessfulCopyBytes='Bytes written';WeightedBytesPerSecond='Bytes/s';P95CopySeconds='P95 seconds';P95QueueSeconds='P95 queue seconds'})
+            Format-ReportTable 'Copies attributed to this runtime' $p.Copies ([ordered]@{Pipeline='Pipeline';Status='Status';Bytes='Bytes written';FilesWritten='Files written';KBps='KB/s';Seconds='Copy seconds';QueueSeconds='Queue seconds'})
         }
         if ($Report.Capacity) {
             Format-ReportTable 'Capacity' @($Report.Capacity) ([ordered]@{State='Assessment';OnlineNodes='Online nodes';AvailableSlots='Free slots now'})

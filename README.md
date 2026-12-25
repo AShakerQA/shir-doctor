@@ -2,6 +2,39 @@
 
 Assess Azure Data Factory self-hosted integration runtimes from PowerShell 7.4+. No VM login required. Limited live checks have been performed; broader validation, including failed pipeline runs, remains outstanding. Use an authorised sandbox for initial testing.
 
+## Daily operations quick start
+
+Use PowerShell 7.4+ with Az.Accounts, Az.DataFactory, Az.Monitor and Az.Compute on an authorised runner. Start with a sandbox. The scheduled example is inert in examples/. For the first dry run use only workflow_dispatch and mode Report. Authenticate through an approved federated identity with Azure PowerShell enabled. Keep the production report inside your private workflow.
+
+~~~powershell
+Import-Module ./SHIRDoctor/SHIRDoctor.psd1
+$ctx = Get-AzContext
+if (!$env:SUBSCRIPTION_ID -or $ctx.Subscription.Id -ne $env:SUBSCRIPTION_ID) { throw 'Unexpected subscription' }
+$report = Invoke-SHIRDailyReport -ResourceGroupName rg-demo -DataFactoryName adf-demo -IntegrationRuntimeName ir-demo -VMName vm-demo -Context $ctx -IncludePipeline -IncludeCapacityAnalysis
+Export-SHIRReport $report ./daily.html Html
+Export-SHIRReport $report ./daily.json Json
+Export-SHIRReport $report ./daily.md Markdown
+~~~
+
+### Daily output contract
+
+Invoke-SHIRDailyReport produces schema 2. Validate daily.json with SHIRDoctor/daily.schema.json. The input configuration and Invoke-SHIRHealthReport remain schema 1. Read fields by name and accept additive fields. For consumers of a Python envelope, Assessment, VM and Nodes now live directly on the daily report alongside Pipeline and Guest. The raw Azure context is never part of the report.
+
+| Question | Field |
+| --- | --- |
+| What ran? | ModuleVersion, Target, Runtime, Requested, StartUtc and EndUtc |
+| Is a fault known? | Assessment.Health, Critical and Warnings |
+| Is required evidence complete? | Complete and Gaps |
+| Are readings suspicious? | Assessment.Cautions and Summary |
+| Did factory jobs fail? | Pipeline.FactoryFailures and FailuresByPipeline |
+| Can we attribute transfers? | Pipeline.Copies, RunsInspected and Incomplete |
+| Which totals were reported? | Pipeline.TransferTotals includes observed counts for file and byte fields |
+| Are we constrained? | Optional Capacity and Trends |
+
+Complete refers to required observations and requested queries. A complete report can contain a critical fault. Optional fields can still be missing. A null source with Requested set to false means it was skipped. A failed requested query adds a gap. Empty arrays represent no returned entries. Never treat absent counters as zeros. Test-SHIRGate evaluates operational severity and required evidence, not business delivery or individual pipeline outcomes.
+
+For rollout, compare a known successful and failed copy with ADF Studio, verify monitoring identity and workspace scope, then simulate incomplete access in a sandbox. Validate totals against a fixed UTC window. Check both report and gate modes before enabling a schedule. The module neither remediates a VM nor changes Windows group membership.
+
 Install Az.Accounts, Az.DataFactory and Az.Monitor from your approved source. Add Az.Compute for optional VM reads. Authenticate separately with Connect-AzAccount or an existing federated or managed identity session. Verify the selected subscription before running.
 
 ~~~powershell
@@ -18,7 +51,7 @@ One-minute runtime averages cover the last 24 hours by default. Memory is in byt
 
 CPUWarning (85 percent) applies to peak runtime CPU; VMCPUWarning (85 percent) separately applies to peak VM platform CPU when a VM is supplied. QueueWarning (10 tasks) applies to peak queue depth. Set either CPU threshold independently; fleet targets may include VMCPUWarning and the composite action accepts vm-cpu-warning. These are review cues, not sizing recommendations. A constant CPU value can also indicate suspect data, but the default assessment does not establish whether a constant value is genuine.
 
-Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer 1.24.0. Offline tests use synthetic fixtures. CI checks the manifest, changelog, static analysis, 85% command coverage and packaged module import. Packaging writes dist/SHIRDoctor. Publication is a manual, main-branch workflow; set the manifest version and changelog first, and supply the matching version when dispatching it.
+Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer 1.24.0. Offline tests use synthetic fixtures. CI checks the manifest, changelog, static analysis, 95% command coverage and packaged module import. Packaging writes dist/SHIRDoctor. Publication is a manual, main-branch workflow; set the manifest version and changelog first, and supply the matching version when dispatching it.
 
 ## Get-SHIRPipelinePerformance
 
@@ -103,3 +136,5 @@ Pass previously saved daily JSON reports (deserialised objects) via -History and
 ### Capacity
 
 Use -IncludeCapacityAnalysis or the include-capacity action input. The collector reuses the same runtime observations. Five consecutive minutes with queued work and CPU at the warning threshold or memory below 1 GiB trigger a review. Missing minutes break streaks. Flat CPU, invalid values or insufficient aligned coverage prevent sizing conclusions. Slot availability is a snapshot of online nodes only. Review failover when only one node is online. This analysis does not change infrastructure.
+
+CollectionErrors, Guest.QueryErrors and Pipeline.InspectionErrors expose fixed categories when the Azure client provides a status code. AccessDenied describes the attempted Azure query only. It provides no evidence about the Windows service account. CollectionFailed means the cause could not be categorised. Raw exception messages are excluded from these fields.

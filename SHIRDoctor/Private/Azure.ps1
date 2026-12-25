@@ -10,7 +10,21 @@ function Invoke-SHIRRead {
             return $response
         } catch {
             if ($attempt -eq 3 -or $_.Exception.Response.StatusCode -notin 429,500,502,503,504) {
-                throw "Azure read failed ($Command). Check modules, permissions and resource configuration."
+                $code = switch ([int]$_.Exception.Response.StatusCode) {
+                    401 { 'Unauthenticated' }
+                    403 { 'AccessDenied' }
+                    404 { 'NotFound' }
+                    429 { 'Throttled' }
+                    500 { 'ServiceError' }
+                    502 { 'ServiceError' }
+                    503 { 'ServiceError' }
+                    504 { 'Timeout' }
+                    default { 'CollectionFailed' }
+                }
+                if ($_.Exception -is [System.Management.Automation.CommandNotFoundException]) { $code = 'MissingCommand' }
+                $failure = [InvalidOperationException]::new("Azure read failed ($Command). $code")
+                $failure.Data['SHIRCode'] = $code
+                throw $failure
             }
             Start-Sleep -Seconds $attempt
         }
@@ -20,4 +34,11 @@ function Invoke-SHIRRead {
 function Get-SHIRWindow {
     param($End, $Hours)
     @{ StartTime = $End.AddHours(-$Hours); EndTime = $End; TimeGrain = [timespan]::FromMinutes(1); AggregationType = 'Average' }
+}
+
+function Get-SHIRFailureCode {
+    param($Failure)
+    $code = $Failure.Exception.Data['SHIRCode']
+    if ($code -in 'Unauthenticated','AccessDenied','NotFound','Throttled','ServiceError','Timeout','MissingCommand') { return $code }
+    'CollectionFailed'
 }

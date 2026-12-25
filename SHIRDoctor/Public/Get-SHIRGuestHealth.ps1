@@ -37,6 +37,7 @@ function Get-SHIRGuestHealth {
 '@
     }
     $status = @{}
+    $codes = @{}
     $rows = @(foreach ($source in $sources.Keys) {
         $status[$source] = 'NotRequested'
         if (!$WorkspaceId -or $WorkspaceId -eq [guid]::Empty) { continue }
@@ -62,7 +63,7 @@ $($sources[$source])
                 }
             }
         }
-        catch { $status[$source] = 'QueryFailed' }
+        catch { $status[$source] = 'QueryFailed'; $codes[$source] = Get-SHIRFailureCode $_ }
     })
-    [pscustomobject]@{Agent=$agent; Sources=$status; Counters=$rows; StartUtc=$startTime; EndUtc=$endTime}
+    [pscustomobject]@{Agent=$agent; QueryErrors=$codes; Sources=$status; Counters=$rows; StartUtc=$startTime; EndUtc=$endTime}
 }
