@@ -1,4 +1,8 @@
 # Changelog
+## 1.3.0
+
+Summarise updated factory runs, outcomes, durations, failure groups and runtime copy statistics with explicit denominators.
+
 ## 1.2.0
 
 Add average and P95 VM CPU, independent VM memory, batched I/O with fallback and flat CPU cautions.
