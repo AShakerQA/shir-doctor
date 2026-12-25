@@ -1,4 +1,12 @@
 # Changelog
+## 1.1.0
+
+- Handle Newtonsoft JSON output from Azure Data Factory copy activities.
+- Flag zero or negative runtime available memory as unverified. The default health gate now fails when this evidence is unverified.
+- Add a separate configurable VM CPU warning threshold and require sufficient VM CPU and I/O samples.
+- Include the query window and inspected-run limits in pipeline performance results.
+- Update the manual publishing workflow to verify the selected commit and manifest version.
+
 ## 1.0.0
 
 Validated request schema, VM disk and network byte totals, compatibility checks and offline benchmark.
