@@ -5,20 +5,25 @@ function Test-SHIRHealth {
     .EXAMPLE
     Test-SHIRHealth -Metrics $metrics -Nodes $nodes
     #>
-    param([array]$Metrics,[array]$Nodes,[ValidateRange(1,100)][int]$CPUWarning=85,
-        [ValidateRange(1,100000)][int]$QueueWarning=10,[int]$ExpectedSamples=1,$VM)
+    param([array]$Metrics, [array]$Nodes, [ValidateRange(1, 100)][int]$CPUWarning = 85,
+        [ValidateRange(1, 100000)][int]$QueueWarning = 10, [int]$ExpectedSamples = 1, $VM,
+        [ValidateRange(1, 100)][int]$VMCPUWarning = 85)
     $missing = @()
     $warnings = @()
     $critical = @()
-    $summary = foreach ($key in 'CpuPercentage','AvailableMemory','AvailableNodeNumber','QueueLength','AverageTaskPickupDelay') {
+    $summary = foreach ($key in 'CpuPercentage', 'AvailableMemory', 'AvailableNodeNumber', 'QueueLength', 'AverageTaskPickupDelay') {
         $values = @($Metrics | Where-Object Name -EQ $key | ForEach-Object { $_.Points } |
             Where-Object { $null -ne $_.Average } | ForEach-Object { $_.Average })
         if ($values.Count -lt $ExpectedSamples) { $missing += $key }
         $stats = $values | Measure-Object -Maximum -Minimum -Average
         if ($key -eq 'AvailableNodeNumber' -and $values.Count -and $stats.Minimum -lt 1) { $critical += 'No available nodes observed' }
+        if ($key -eq 'AvailableMemory' -and $values.Count -and $stats.Minimum -le 0) {
+            $warnings += 'Available memory is zero or negative; verify runtime telemetry'
+            $missing += 'AvailableMemory validity'
+        }
         if ($key -eq 'CpuPercentage' -and $stats.Maximum -ge $CPUWarning) { $warnings += 'CPU threshold reached' }
         if ($key -eq 'QueueLength' -and $stats.Maximum -ge $QueueWarning) { $warnings += 'Queue threshold reached' }
-        [pscustomobject]@{Name=$key;Samples=$values.Count;Min=$stats.Minimum;Mean=$stats.Average;Max=$stats.Maximum}
+        [pscustomobject]@{Name = $key; Samples = $values.Count; Min = $stats.Minimum; Mean = $stats.Average; Max = $stats.Maximum }
     }
     if (!$Nodes) { $missing += 'Nodes' }
     foreach ($node in $Nodes) {
@@ -28,14 +33,16 @@ function Test-SHIRHealth {
         if ($null -eq $node.Jobs -or !$node.Limit) { $missing += 'Job snapshot' }
     }
     if ($VM) {
-        foreach ($key in $VM.IO.Keys) {
-            if ($VM.IO[$key].Samples -lt $ExpectedSamples) { $missing += $key }
+        foreach ($key in 'Disk Read Bytes', 'Disk Write Bytes', 'Network In Total', 'Network Out Total') {
+            if ($null -eq $VM.IO -or $null -eq $VM.IO[$key] -or $VM.IO[$key].Samples -lt $ExpectedSamples) { $missing += $key }
         }
         if (!$VM.Power -or $null -eq $VM.PeakCPU) { $missing += 'VM' }
+        if ($null -eq $VM.CPUSamples -or $VM.CPUSamples -lt $ExpectedSamples) { $missing += 'VM CPU' }
+        if ($null -ne $VM.PeakCPU -and $VM.PeakCPU -ge $VMCPUWarning) { $warnings += 'VM CPU threshold reached' }
         if ($VM.Power -and $VM.Power -ne 'PowerState/running') { $critical += 'VM not running' }
     }
-    $state = if ($critical) {'Critical'} elseif ($warnings) {'Warning'} elseif ($missing) {'Unknown'} else {'Healthy'}
-    [pscustomobject]@{Health=$state;Critical=$critical;Warnings=$warnings;Missing=$missing;Summary=@($summary)}
+    $state = if ($critical) { 'Critical' } elseif ($warnings) { 'Warning' } elseif ($missing) { 'Unknown' } else { 'Healthy' }
+    [pscustomobject]@{Health = $state; Critical = $critical; Warnings = $warnings; Missing = $missing; Summary = @($summary) }
 }
 
 function Invoke-SHIRHealthReport {
@@ -45,21 +52,22 @@ function Invoke-SHIRHealthReport {
     .EXAMPLE
     Invoke-SHIRHealthReport rg-demo adf-demo ir-demo -VMName vm-demo
     #>
-    param([Parameter(Mandatory)][string]$ResourceGroupName,[Parameter(Mandatory)][string]$DataFactoryName,
+    param([Parameter(Mandatory)][string]$ResourceGroupName, [Parameter(Mandatory)][string]$DataFactoryName,
         [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9-]+$')][string]$IntegrationRuntimeName,
-        [ValidateRange(1,168)][int]$LookbackHours=24,[string]$VMName,[string]$VMResourceGroup=$ResourceGroupName,
-        $Context=(Get-AzContext),[int]$CPUWarning=85,[int]$QueueWarning=10)
+        [ValidateRange(1, 168)][int]$LookbackHours = 24, [string]$VMName, [string]$VMResourceGroup = $ResourceGroupName,
+        $Context = (Get-AzContext), [int]$CPUWarning = 85, [int]$QueueWarning = 10,
+        [ValidateRange(1, 100)][int]$VMCPUWarning = 85)
     $end = [datetime]::UtcNow
-    $target = @{ResourceGroupName=$ResourceGroupName;DataFactoryName=$DataFactoryName;IntegrationRuntimeName=$IntegrationRuntimeName;Context=$Context}
+    $target = @{ResourceGroupName = $ResourceGroupName; DataFactoryName = $DataFactoryName; IntegrationRuntimeName = $IntegrationRuntimeName; Context = $Context }
     try { $nodes = @(Get-SHIRNode @target) } catch { $nodes = @() }
     $metrics = @(Get-SHIRMetric @target -LookbackHours $LookbackHours -End $end)
     $vm = $null
     if ($VMName) {
         try { $vm = Get-SHIRVMHealth $VMResourceGroup $VMName $LookbackHours $Context $end }
-        catch { $vm = [pscustomobject]@{Power=$null;PeakCPU=$null} }
+        catch { $vm = [pscustomobject]@{Power = $null; PeakCPU = $null } }
     }
-    $result = Test-SHIRHealth -Nodes $nodes -Metrics $metrics -VM $vm -CPUWarning $CPUWarning -QueueWarning $QueueWarning -ExpectedSamples ([math]::Ceiling(0.95*60*$LookbackHours))
-    [pscustomobject]@{Schema=1;Target="$($Context.Subscription.Id)/$ResourceGroupName/$DataFactoryName";Runtime=$IntegrationRuntimeName;EndUtc=$end;Hours=$LookbackHours;Nodes=$nodes;VM=$vm;Assessment=$result}
+    $result = Test-SHIRHealth -Nodes $nodes -Metrics $metrics -VM $vm -CPUWarning $CPUWarning -VMCPUWarning $VMCPUWarning -QueueWarning $QueueWarning -ExpectedSamples ([math]::Ceiling(0.95 * 60 * $LookbackHours))
+    [pscustomobject]@{Schema = 1; Target = "$($Context.Subscription.Id)/$ResourceGroupName/$DataFactoryName"; Runtime = $IntegrationRuntimeName; EndUtc = $end; Hours = $LookbackHours; Nodes = $nodes; VM = $vm; Assessment = $result }
 }
 
 function Export-SHIRReport {
@@ -69,7 +77,7 @@ function Export-SHIRReport {
     .EXAMPLE
     Export-SHIRReport -Report $report -Path report.md -Format Markdown
     #>
-    param([Parameter(Mandatory)]$Report,[Parameter(Mandatory)][string]$Path,[ValidateSet('Json','Markdown','Html')]$Format='Json')
+    param([Parameter(Mandatory)]$Report, [Parameter(Mandatory)][string]$Path, [ValidateSet('Json', 'Markdown', 'Html')]$Format = 'Json')
     $a = $Report.Assessment
     $body = if ($Format -eq 'Json') { $Report | ConvertTo-Json -Depth 16 }
     elseif ($Format -eq 'Html') {
@@ -80,7 +88,7 @@ function Export-SHIRReport {
     else {
         "## SHIR $($Report.Runtime) - $($a.Health)"
         "Last $($Report.Hours) hours ending $(([datetime]$Report.EndUtc).ToString('o'))"
-        if ($Report.VM) { "VM power $($Report.VM.Power), peak minute-average CPU $($Report.VM.PeakCPU)%" }
+        if ($Report.VM) { "VM power $($Report.VM.Power), peak minute-average CPU $($Report.VM.PeakCPU)% ($($Report.VM.CPUSamples) samples)" }
         foreach ($key in $Report.VM.IO.Keys | Sort-Object) {
             "- $key = $($Report.VM.IO[$key].Bytes) bytes ($($Report.VM.IO[$key].Samples) samples)"
         }

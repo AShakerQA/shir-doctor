@@ -1,12 +1,14 @@
 name: SHIRDoctor
 description: Assess a SHIR using an authenticated Azure PowerShell context
 inputs:
-  group: {description: Factory resource group, required: true}
-  factory: {description: Data Factory, required: true}
-  runtime: {description: Runtime name, required: true}
-  subscription: {description: Expected subscription ID, required: true}
-  vm: {description: Optional VM in the same group, default: ''}
-  fail-on: {description: Critical or Warning, default: Critical}
+  group: { description: Factory resource group, required: true }
+  factory: { description: Data Factory, required: true }
+  runtime: { description: Runtime name, required: true }
+  subscription: { description: Expected subscription ID, required: true }
+  vm: { description: Optional VM in the same group, default: "" }
+  vm-cpu-warning:
+    { description: VM peak CPU warning threshold percent, default: "85" }
+  fail-on: { description: Critical or Warning, default: Critical }
 runs:
   using: composite
   steps:
@@ -17,13 +19,14 @@ runs:
         SHIR_NAME: ${{ inputs.runtime }}
         SHIR_SUB: ${{ inputs.subscription }}
         SHIR_VM: ${{ inputs.vm }}
+        SHIR_VM_CPU_WARNING: ${{ inputs.vm-cpu-warning }}
         SHIR_GATE: ${{ inputs.fail-on }}
       run: |
         $ErrorActionPreference = 'Stop'
         Import-Module "$env:GITHUB_ACTION_PATH/SHIRDoctor/SHIRDoctor.psd1"
         $ctx = Get-AzContext
         if (!$env:SHIR_SUB -or $ctx.Subscription.Id -ne $env:SHIR_SUB) { throw 'Check Azure login and subscription' }
-        $report = Invoke-SHIRHealthReport $env:SHIR_GROUP $env:SHIR_FACTORY $env:SHIR_NAME -Context $ctx -VMName $env:SHIR_VM
+        $report = Invoke-SHIRHealthReport $env:SHIR_GROUP $env:SHIR_FACTORY $env:SHIR_NAME -Context $ctx -VMName $env:SHIR_VM -VMCPUWarning ([int]$env:SHIR_VM_CPU_WARNING)
         $file = Join-Path $env:RUNNER_TEMP "$(New-Guid).md"
         try {
           Export-SHIRReport $report $file Markdown

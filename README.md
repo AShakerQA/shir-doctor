@@ -1,6 +1,6 @@
 # SHIRDoctor
 
-Assess Azure Data Factory self-hosted integration runtimes from PowerShell 7.4+. No VM login required. Live Azure validation is pending. Use an authorised sandbox for initial testing.
+Assess Azure Data Factory self-hosted integration runtimes from PowerShell 7.4+. No VM login required. Limited live checks have been performed; broader validation, including failed pipeline runs, remains outstanding. Use an authorised sandbox for initial testing.
 
 Install Az.Accounts, Az.DataFactory and Az.Monitor from your approved source. Add Az.Compute for optional VM reads. Authenticate separately with Connect-AzAccount or an existing federated or managed identity session. Verify the selected subscription before running.
 
@@ -14,13 +14,17 @@ Export-SHIRReport $report ./health.json
 Export-SHIRReport $report ./health.md Markdown
 ~~~
 
-One-minute runtime averages cover the last 24 hours by default. Memory is in bytes and pickup delay in seconds. Node job counts and VM power are current snapshots. Specify VMResourceGroup for a VM in another group. Missing snapshots or less than 95% sample coverage flag incomplete data. Known critical findings and warnings take precedence over Unknown. CPUWarning (85 percent) and QueueWarning (10 tasks) apply to peak one-minute averages. These are review cues, not sizing recommendations.
+One-minute runtime averages cover the last 24 hours by default. Memory is in bytes and pickup delay in seconds. Node job counts and VM power are current snapshots. Specify VMResourceGroup for a VM in another group. Missing snapshots or less than 95% sample coverage, including VM CPU and I/O samples when a VM is supplied, flag incomplete data. Zero or negative runtime available-memory readings trigger a warning and mark telemetry as unverified: the reading may indicate pressure or a reporting problem. The default gate fails on unverified data. Known critical findings and warnings take precedence over Unknown.
 
-Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer 1.24.0. Offline tests use synthetic fixtures. CI checks the manifest, changelog, static analysis, 85% command coverage and packaged module import. Packaging writes dist/SHIRDoctor. No publication is configured.
+CPUWarning (85 percent) applies to peak runtime CPU; VMCPUWarning (85 percent) separately applies to peak VM platform CPU when a VM is supplied. QueueWarning (10 tasks) applies to peak queue depth. Set either CPU threshold independently; fleet targets may include VMCPUWarning and the composite action accepts vm-cpu-warning. These are review cues, not sizing recommendations. A constant CPU value can also indicate suspect data, but the default assessment does not establish whether a constant value is genuine.
+
+Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer 1.24.0. Offline tests use synthetic fixtures. CI checks the manifest, changelog, static analysis, 85% command coverage and packaged module import. Packaging writes dist/SHIRDoctor. Publication is a manual, main-branch workflow; set the manifest version and changelog first, and supply the matching version when dispatching it.
 
 ## Get-SHIRPipelinePerformance
 
-Query factory runs updated in a UTC window. Filter copy activity by effective runtime, excluding unattributed output. Failed pipeline totals cover the whole factory. Limit activity fan-out with MaxRuns (default 100). Results flag truncated or inaccessible detail.
+Query factory runs updated in a UTC window. FactoryRuns and FactoryFailures cover the whole factory, not only the specified runtime. Copy details are filtered by effective runtime; unattributed output is excluded and marks the result incomplete. Activity details are inspected for at most MaxRuns (default 100) most recently updated pipeline runs. WindowStart, WindowEnd, MaxRuns and RunsInspected expose that scope. Results flag truncated or inaccessible detail. A successful activity does not independently verify delivery at the destination.
+
+Pipeline and activity queries can require additional Data Factory query-action permissions beyond Reader. The health report and composite action do not run the pipeline-performance command; invoke it separately when transfer evidence is needed.
 
 ## Get-SHIRBottleneck
 
@@ -36,7 +40,7 @@ Use Export-SHIRReport -Format Html for standalone output. Send-SHIRDigest takes 
 
 ## Invoke-SHIRFleetReport
 
-Pass an array of hashtables with Environment, Context, SubscriptionId, ResourceGroupName, DataFactoryName, IntegrationRuntimeName and optional VMName / VMResourceGroup. Each supplied Az context must match its subscription. ThrottleLimit defaults to 1, up to 8. Results include per-environment peak queue depth and status for comparison. Use ConvertTo-Json -Depth 16 on the combined output.
+Pass an array of hashtables with Environment, Context, SubscriptionId, ResourceGroupName, DataFactoryName, IntegrationRuntimeName and optional VMName / VMResourceGroup / VMCPUWarning. Each supplied Az context must match its subscription. ThrottleLimit defaults to 1, up to 8. Results include per-environment peak queue depth and status for comparison. Use ConvertTo-Json -Depth 16 on the combined output.
 
 ## Test-SHIRConfiguration
 
@@ -56,7 +60,7 @@ Load schema 1 from examples/health.json. Pass the resulting hashtable to Invoke-
 
 ### Verification and rollout
 
-The offline compatibility review used Az.Accounts 5.5.5, Az.DataFactory 1.20.2, Az.Monitor 8.1.0 and Az.Compute 11.12.0 for command metadata. Run examples/benchmark.ps1 for a synthetic 7,200-observation smoke benchmark. Azure SDK calls use their provider timeouts and paging. The adapter retries recognized throttling and transient HTTP responses up to three total attempts. Bound total execution with a runner deadline.
+The compatibility review used Az.Accounts 5.5.5, Az.DataFactory 1.20.2, Az.Monitor 8.1.0 and Az.Compute 11.12.0. Limited live tests covered runtime and VM reads and successful copy activities; failed-copy and incomplete-detail scenarios still require live validation. Run examples/benchmark.ps1 for a synthetic 7,200-observation smoke benchmark. Azure SDK calls use their provider timeouts and paging. The adapter retries recognized throttling and transient HTTP responses up to three total attempts. Bound total execution with a runner deadline.
 
 Before enabling a schedule, compare a known sandbox runtime against ADF Studio and Azure Monitor for the same UTC window. Confirm the identity can read node status and metrics, check the job summary with an intentionally missing VM, and validate webhook delivery only in an authorised test channel. Leave continuous alerts enabled.
 
