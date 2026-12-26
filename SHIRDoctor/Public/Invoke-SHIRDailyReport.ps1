@@ -11,7 +11,7 @@ function Invoke-SHIRDailyReport {
         [Parameter(Mandatory)][string]$IntegrationRuntimeName,
         [string]$VMName, [string]$VMResourceGroup=$ResourceGroupName,
         [switch]$IncludeVM, [switch]$IncludeCapacityAnalysis, [switch]$IncludePipeline, [switch]$IncludeGuestMetrics,
-        [guid]$WorkspaceId, [ValidateRange(1,500)][int]$MaxRuns=100,
+        [guid]$WorkspaceId, [ValidateRange(1,5000)][int]$MaxRuns=100,
         [ValidateRange(1,168)][int]$LookbackHours=24, [datetime]$EndUtc=[datetime]::UtcNow,
         [ValidateRange(1,100)][int]$CPUWarning=85, [ValidateRange(1,100)][int]$VMCPUWarning=85,
         [ValidateRange(1,100000)][int]$QueueWarning=10, $Context=(Get-AzContext),
@@ -26,6 +26,14 @@ function Invoke-SHIRDailyReport {
     if ($GuestDiskFloorMB -and (!$GuestVolumes -or @($GuestVolumes | Where-Object { $_ -cnotmatch "\A[A-Za-z]:\z" }).Count)) { throw "Specify Windows drive labels such as C:." }
     if ($ActivityRoles.psbase.Count -and !$IncludePipeline) { throw "Activity roles require pipeline collection" }
     Assert-SHIRRoleMap $ActivityRoles
+    $clock=[diagnostics.stopwatch]::StartNew()
+    if ($PSBoundParameters.ContainsKey('History') -and $LookbackHours -ne 24) { throw 'Daily history requires 24 hours.' }
+    $options=@{}
+    foreach ($key in $CostScenario.psbase.Keys) {
+        if ($key -notin 'CurrentHourlyRate','AlternativeHourlyRate','Currency','MonthlyHours') { throw 'Unexpected scenario field' }
+        $options[$key]=$CostScenario[$key]
+    }
+    if ($CostScenario) { $null=Get-SHIRCost @options }
     $end = Get-SHIRMinute $EndUtc
     $target = @{
         ResourceGroupName=$ResourceGroupName; DataFactoryName=$DataFactoryName
@@ -74,19 +82,18 @@ function Invoke-SHIRDailyReport {
         $report.Complete=!$report.Gaps
     }
     Add-SHIRComponentHealth $report $GuestMemoryFloorMB $GuestDiskFloorMB $GuestVolumes
+    $comparisonKey=@($CPUWarning,$VMCPUWarning,$QueueWarning,$GuestMemoryFloorMB,$GuestDiskFloorMB,$VMResourceGroup,$VMName,($GuestVolumes -join ','),@($report.Nodes | Sort-Object Name | ForEach-Object { "$($_.Name):$($_.Limit)" })) | ConvertTo-Json -Compress
+    $report | Add-Member -NotePropertyName ComparisonProfile -NotePropertyValue $comparisonKey
     if ($PSBoundParameters.ContainsKey('History')) {
+        $History=@($History | Where-Object { $_.ComparisonProfile -eq $comparisonKey })
         $trend = @(Get-SHIRTrend $report $History -Days $BaselineDays)
         $report | Add-Member -NotePropertyName Trends -NotePropertyValue $trend
     }
     if ($IncludeCapacityAnalysis -or $CostScenario) {
-        $options=@{}
-        foreach ($key in $CostScenario.Keys) {
-            if ($key -notin 'CurrentHourlyRate','AlternativeHourlyRate','Currency','MonthlyHours') { throw 'Unexpected scenario field' }
-            $options[$key]=$CostScenario[$key]
-        }
         $plan=Get-SHIRPlan -Report $report -History $History -Days $BaselineDays @options
         $report | Add-Member -NotePropertyName Plan -NotePropertyValue $plan
     }
     $report | Add-Member -NotePropertyName Findings -NotePropertyValue @(Get-SHIRFinding $report)
+    $report | Add-Member -NotePropertyName CollectionMilliseconds -NotePropertyValue $clock.ElapsedMilliseconds
     $report
 }

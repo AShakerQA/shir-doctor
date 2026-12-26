@@ -1,4 +1,8 @@
 # Changelog
+## 2.11.0
+
+Preserve matching snapshots on action retries, isolate incompatible baselines and extend bounded inspection to 5000 runs.
+
 ## 2.10.0
 
 Verify packaged exports, schemas and the action with offline Azure fixtures. Reject invalid activity roles before collection and match VM mappings irrespective of node name case.

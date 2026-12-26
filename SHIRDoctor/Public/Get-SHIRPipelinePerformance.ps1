@@ -6,7 +6,7 @@ function Get-SHIRPipelinePerformance {
     Get-SHIRPipelinePerformance rg-demo adf-demo ir-demo
     #>
     param([string]$ResourceGroupName, [string]$DataFactoryName, [string]$IntegrationRuntimeName,
-        [ValidateRange(1, 168)][int]$LookbackHours = 24, [ValidateRange(1, 500)][int]$MaxRuns = 100,
+        [ValidateRange(1, 168)][int]$LookbackHours = 24, [ValidateRange(1, 5000)][int]$MaxRuns = 100,
         $Context = (Get-AzContext), [datetime]$End = [datetime]::UtcNow, [hashtable]$ActivityRoles=@{})
     Assert-SHIRRoleMap $ActivityRoles
     $breakdowns=[Collections.Generic.List[object]]::new()
