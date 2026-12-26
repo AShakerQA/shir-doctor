@@ -48,9 +48,10 @@ function Format-SHIREmailMetricTable($Report, $Header) {
 
 function Format-SHIREmailReview($Report) {
     $items = @(Get-SHIRReviewItem $Report @(Get-SHIRReportGap $Report))
+    Format-SHIRBriefHtml $Report.Brief
     if (!$items) { return }
     '<h2 style="font-size:18px;margin:0 0 12px">Attention required</h2>'
-    foreach ($item in $items | Select-Object -First 4) {
+    foreach ($item in $items | Select-Object -First 3) {
         $badge = switch ($item.Level) {
             Critical { 'background-color:#fce0e4;color:#8d1731' }
             Advisory { 'background-color:#e2edf8;color:#214d70' }
@@ -60,7 +61,7 @@ function Format-SHIREmailReview($Report) {
         "<strong>$(Format-SHIREmailText $item.Title 160)</strong></p>"
         "<p style='margin:0 0 12px;color:#40586b'>$(Format-SHIREmailText $item.Action 280)</p>"
     }
-    if ($items.Count -gt 4) { "<p>Showing 4 of $($items.Count) findings by severity.</p>" }
+    if ($items.Count -gt 3) { "<p>Showing 3 of $($items.Count) findings by severity.</p>" }
 }
 
 function Format-SHIREmailTransferTable($Report) {

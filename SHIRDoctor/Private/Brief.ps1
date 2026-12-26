@@ -1,0 +1,164 @@
+function Test-SHIRBriefCapacity($Day, $CPUWarning) {
+    $capacity = $Day.Capacity
+    $threshold = $capacity.SustainedMinutes
+    $minutes = $Day.Hours * 60
+    if (!(Test-SHIRMeasurement $threshold -Whole) -or $threshold -lt 1 -or $threshold -gt $minutes -or
+        $capacity.Pressure -isnot [array] -or $capacity.Pressure.Count -ne 2) { return $false }
+
+    # Check both intersections against the verified minute counts. Missing rows
+    # or impossible durations cannot establish that a pressure episode ended.
+    $queue = $Day.Assessment.Summary | Where-Object Name -EQ QueueLength
+    $minimum = Get-SHIRMinimumSampleCount $Day.Hours
+    $state = 'NoSustainedPressure'
+    foreach ($name in 'CpuPercentage', 'AvailableMemory') {
+        $rows = @($capacity.Pressure | Where-Object { $_.Metric -is [string] -and $name.Equals($_.Metric) })
+        if ($rows.Count -ne 1) { return $false }
+        $signal = $Day.Assessment.Summary | Where-Object Name -EQ $name
+        $matched = $rows[0].MatchedMinutes
+        $duration = $rows[0].LongestQueuedPressureMinutes
+        if (!(Test-SHIRMeasurement $matched -Whole) -or $matched -lt $minimum -or
+            $matched -gt $queue.Samples -or $matched -gt $signal.Samples -or
+            $matched -lt $queue.Samples + $signal.Samples - $minutes -or
+            !(Test-SHIRMeasurement $duration -Whole) -or $duration -gt $matched) { return $false }
+        $pressurePossible = if ($name -eq 'CpuPercentage') { $signal.Max -ge $CPUWarning } else { $signal.Min -lt 1GB }
+        if ($duration -and (!$queue.Max -or !$pressurePossible)) { return $false }
+        if ($duration -ge $threshold) { $state = 'SustainedPressure' }
+    }
+    return $state.Equals($capacity.State)
+}
+
+function Get-SHIRBriefEvidence($Day) {
+    # The operating review can include warnings. Never infer recovery from an outage,
+    # missing observation or a report that would fail evidence validation.
+    if ($Day.Hours -ne 24 -or !$Day.Complete -or $Day.Assessment.Cautions -or $Day.Assessment.Critical -or
+        $Day.Assessment.Health -cnotmatch '\A(?:Healthy|Warning)\z' -or $Day.Findings -isnot [array] -or
+        $Day.Assessment.Summary.Count -ne 5 -or !(Test-SHIRDailyEvidence $Day)) { return }
+
+    $settings = ConvertFrom-Json -InputObject $Day.ComparisonProfile -NoEnumerate -Depth 4 -ErrorAction Stop
+    $nodes = @($Day.Nodes | Sort-Object Name | ForEach-Object { "$($_.Name):$($_.Limit)" })
+    if ($settings.Count -ne 9 -or $settings[8] -isnot [array] -or $settings[8].Count -ne $nodes.Count) { return }
+    for ($i = 0; $i -lt $nodes.Count; $i++) {
+        if (!$nodes[$i].Equals($settings[8][$i])) { return }
+    }
+    if ($Day.Requested.VM -and (!$Day.VMName -or !$Day.VMName.Equals($settings[6]) -or
+        !$Day.VMResourceGroup.Equals($settings[5]))) { return }
+
+    $rules = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($finding in $Day.Findings) {
+        if ($finding.RuleId -isnot [string] -or $finding.RuleId -cnotmatch '\A(?:SHIR00[1-6]|VM00[12]|ADF00[12]|DATA001|OPS001)\z') { return }
+        $null = $rules.Add($finding.RuleId)
+    }
+    # Do not copy historical messages into the brief or take a stored classification on trust.
+    $observed = @(Get-SHIRFinding $Day | ForEach-Object RuleId)
+    if (!$rules.SetEquals([string[]]$observed)) { return }
+    if ($Day.Requested.Capacity -and !(Test-SHIRBriefCapacity $Day $settings[0])) { return }
+    if ($Day.Requested.Guest) {
+        $limits = Get-SHIRGateLimit $Day
+        $guest = Get-SHIRGuestThresholdResult $Day.Guest.Counters $limits.MemoryMB $limits.DiskMB $limits.GuestVolumes
+        $memory = @($guest.Violations | Where-Object Signal -EQ Memory).Count
+        if ($rules.Contains('VM001') -ne ($memory -gt 0) -or $rules.Contains('VM002') -ne ($guest.Violations.Count -gt $memory)) { return }
+    }
+    $finished = 0
+    if ($Day.Requested.Pipeline) {
+        $p = $Day.Pipeline
+        if ($null -eq $p.FactorySucceeded) { return }
+        $finished = $p.FactorySucceeded + $p.FactoryFailures
+        if ($finished -and (!(Test-SHIRMeasurement $p.SuccessPercent) -or
+            [math]::Round(100.0 * $p.FactorySucceeded / $finished, 2) -ne $p.SuccessPercent)) { return }
+    }
+    $summary = @{}
+    foreach ($row in $Day.Assessment.Summary) { $summary[$row.Name] = $row.Max }
+    @{
+        Rules = $rules
+        RuntimeCPU = $summary.CpuPercentage
+        Queue = $summary.QueueLength
+        VMCPU = $Day.VM.PeakCPU
+        Online = @($Day.Nodes | Where-Object Status -EQ Online).Count
+        Failures = $Day.Pipeline.FactoryFailures
+        Finished = $finished
+    }
+}
+
+function Get-SHIRBriefChange($Today, $Previous) {
+    # Report absolute differences, including changes to or from zero.
+    $metrics = @(
+        ,@('RuntimeCPU', 'Runtime peak CPU', 5, ' pp')
+        ,@('VMCPU', 'VM peak CPU', 5, ' pp')
+        ,@('Queue', 'Peak queue', 1, '')
+        ,@('Online', 'Online nodes', 1, '')
+        ,@('Failures', 'Factory failures', 1, '')
+    )
+    foreach ($metric in $metrics) {
+        $key, $name, $minimum, $unit = $metric
+        if ($null -eq $Today[$key] -or $null -eq $Previous[$key]) { continue }
+        $delta = [double]$Today[$key] - [double]$Previous[$key]
+        if ([math]::Abs($delta) -ge $minimum) {
+            $number = $delta.ToString('+0.##;-0.##;0', [cultureinfo]::InvariantCulture)
+            "$name $number$unit"
+        }
+    }
+}
+
+function Get-SHIRBrief($Report, $History) {
+    $gaps = @(Get-SHIRReportGap $Report)
+    $confidence = if (!$Report.Complete -or $gaps) { 'Incomplete' }
+    elseif ($Report.Assessment.Cautions -or $Report.Assessment.Summary.Verified -contains $false) { 'Caution' }
+    else { 'Complete' }
+    $brief = [pscustomobject]@{
+        Confidence = $confidence
+        Comparison = 'Unavailable'
+        New = @()
+        Recurring = @()
+        Resolved = @()
+        Changes = @()
+        Priorities = @(Get-SHIRReviewItem $Report $gaps | Select-Object -First 3)
+    }
+    if (!$History -or $confidence -ne 'Complete' -or $Report.Hours -ne 24) { return $brief }
+
+    # History is already filtered by Add-SHIRHistoryEvidence. Require an unambiguous
+    # adjacent window and an exact profile, including the mapped VM and node limits.
+    try {
+        $ErrorActionPreference = 'Stop'
+        $prior = @($History | Where-Object { [datetimeoffset]$_.EndUtc -eq [datetimeoffset]$Report.StartUtc })
+        if ($prior.Count -ne 1) { return $brief }
+        $old = $prior[0]
+        foreach ($key in 'Target', 'Runtime', 'ComparisonProfile') {
+            if ($Report.$key -isnot [string] -or !$Report.$key -or !$Report.$key.Equals($old.$key)) { return $brief }
+        }
+        foreach ($key in 'Pipeline', 'VM', 'Guest', 'Capacity', 'NodeWorkload') {
+            if ([bool]$Report.Requested.$key -ne [bool]$old.Requested.$key) { return $brief }
+        }
+        $today = Get-SHIRBriefEvidence $Report
+        $yesterday = Get-SHIRBriefEvidence $old
+        if (!$today -or !$yesterday) { return $brief }
+
+        # Only compare rules with evidence on both days. Multi-day trends, incomplete
+        # telemetry and critical incidents need a separate review.
+        $rules = @()
+        if ($today.Online -and $yesterday.Online) { $rules += 'SHIR004' }
+        if (!(@($Report.Nodes) + @($old.Nodes) | Where-Object { [string]::IsNullOrWhiteSpace($_.Version) })) {
+            $rules += 'SHIR006'
+        }
+        if ($Report.Requested.Capacity) {
+            if ($Report.Capacity.SustainedMinutes -ne $old.Capacity.SustainedMinutes) { return $brief }
+            $rules += 'SHIR005'
+        }
+        if ($today.Finished -and $yesterday.Finished) { $rules += 'ADF001' }
+        if ($Report.Requested.Guest) { $rules += 'VM001', 'VM002' }
+        $changes = @(Get-SHIRBriefChange $today $yesterday)
+        foreach ($id in $rules) {
+            if ($today.Rules.Contains($id)) {
+                if ($yesterday.Rules.Contains($id)) { $brief.Recurring += $id }
+                else { $brief.New += $id }
+            }
+            elseif ($yesterday.Rules.Contains($id)) { $brief.Resolved += $id }
+        }
+        $brief.Changes = $changes
+        $brief.Comparison = 'Comparable'
+    }
+    catch {
+        # Unusable history must not prevent today's priorities from being reported.
+        return $brief
+    }
+    return $brief
+}

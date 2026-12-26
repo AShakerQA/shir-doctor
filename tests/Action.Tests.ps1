@@ -14,7 +14,9 @@ function Invoke-SHIRDailyReport {param([switch]$IncludePipeline)
     if (!$IncludePipeline) {throw 'Missing pipeline request'}
     if ($script:collected) {throw 'Repeated collection'}
     $script:collected = $true
-    @{Complete=$true;Assessment=@{Health='Critical';Critical=@('Offline');Warnings=@();Cautions=@()}}
+    $brief = @{Confidence='Complete'; Comparison='Comparable'; Recurring=@('SHIR004'); Changes=@('Peak queue +2')
+        Priorities=@(@{Level='Critical';Title="title`n</details><img>"; Action='[link](url) @everyone'})}
+    @{Brief=$brief;Complete=$true;Assessment=@{Health='Critical';Critical=@('Offline');Warnings=@();Cautions=@()}}
 }
 function Export-SHIRReport($report, $path, $format, [switch]$RedactIdentifiers, $View, $PrintStyle) {
     $value = if ($format -eq 'Html') { "$format $View $PrintStyle" } else { $format }
@@ -78,6 +80,9 @@ if ($Email) { $env:SHIR_INCLUDE_EMAIL_REPORT=$Email }
         Get-Content "$sandbox/blocked/shir-doctor.html" | Should -Be 'Html Compact Branded'
         Get-Content "$sandbox/blocked/shir-doctor-email.html" | Should -Be 'Email'
         Get-Content "$sandbox/out.txt" | Should -Contain 'health=Critical'
+        $summary = Get-Content "$sandbox/summary.md" -Raw
+        $summary | Should -Match '(?s)Recurring.*SHIR004.*Peak queue.*title &lt;/details&gt;&lt;img&gt;'
+        $summary | Should -Not -Match '<img>|\[link\]|@everyone'
     }
 
     It 'keeps plain print and three files by default' {

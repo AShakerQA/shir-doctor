@@ -8,7 +8,7 @@
 2. Set SHIR_ACTIVITY_ROLES to a JSON object such as `{"Export/Send":"Delivery","Export/Archive":"Archive"}`. Enable pipelines and map the VM. Verify a known run against ADF Studio. The job summary includes evidence gaps and observed reliability. Expand a run in the HTML to inspect its activity durations and VM observations.
 3. To compare additional targets set SHIR_FLEET_TARGETS. Use SHIR_OBJECTIVES for optional percentage targets. The example does not enable extra reads of definitions, Azure Activity Logs or audit settings.
 4. For multi-day comparisons restore a trusted, private snapshot directory before the action and persist it afterwards. Set history-directory to that folder name. A new hosted runner starts without those snapshots. History switches to completed UTC days. Collect eight comparable windows before relying on the first forecast.
-5. Consume `steps.daily.outputs.directory` in the same job. Reports stay on the runner. The GitHub job summary contains aggregate counts, findings and evidence gaps. The example does not upload report artifacts.
+5. Consume `steps.daily.outputs.directory` in the same job. Reports stay on the runner. The GitHub job summary starts with the [daily brief](reports.md#daily-brief). Expand Collected evidence for counts, rule IDs and gaps. The example does not upload report artifacts.
 
 ## Choose a report view
 
@@ -24,7 +24,7 @@ include-email-report: "true"
 print-style: Branded
 ~~~
 
-**Email** adds `shir-doctor-email.html` alongside any selected format. Even `format: All` leaves it off by default. The file summarises the primary runtime and includes up to four findings by severity and five observed copy stages, failures first. Activity names and UTC start times help distinguish repeated stages. Counts include all observed stages. Full diagnostics stay in the dashboard.
+**Email** adds `shir-doctor-email.html` alongside any selected format. Even `format: All` leaves it off by default. The file summarises the primary runtime and includes up to three priorities by severity and five observed copy stages, failures first. Activity names and UTC start times help distinguish repeated stages. Counts include all observed stages. Full diagnostics stay in the dashboard.
 
 Use a separate, approved mail step in the same job. Set its environment variable `REPORT_DIR` to `${{ steps.daily.outputs.directory }}`. For an existing Python `EmailMessage` with a plain-text body, add the HTML alternative before sending.
 

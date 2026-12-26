@@ -128,6 +128,7 @@ function Invoke-SHIRDailyReport {
         $fleet = @(Get-SHIRFleetDashboard $report $FleetTargets $Context $MaxRuns $CPUWarning $VMCPUWarning $QueueWarning)
         $report | Add-Member -NotePropertyName Fleet -NotePropertyValue $fleet
     }
+    $report | Add-Member -NotePropertyName Brief -NotePropertyValue (Get-SHIRBrief $report $History)
     $report | Add-Member -NotePropertyName CollectionMilliseconds -NotePropertyValue $clock.ElapsedMilliseconds
     $report
 }
