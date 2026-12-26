@@ -1,4 +1,8 @@
 # Changelog
+## 2.1.0
+
+Add component assessments, strict telemetry gating and opt-in guest memory and named volume thresholds. Exclude flat CPU from trends.
+
 ## 2.0.1
 
 Separate successful copy timings, include daily gaps in Teams notifications and preserve sanitised node failures. Improve HTML units and sample context.

@@ -2,18 +2,18 @@
 
 Generate daily health reports for Azure Data Factory self-hosted integration runtimes (SHIR) with PowerShell 7.4+ or GitHub Actions. Check nodes, queues and telemetry quality alongside optional VM metrics, pipeline failures, copy throughput and capacity. Export HTML, Markdown or JSON without signing in to the VM.
 
-## Choose how to run 2.0.1
+## Choose how to run 2.1.0
 
 - **GitHub Actions** — Start with [the daily workflow](examples/daily.yml). In another repository replace `uses: ./` with `uses: AShakerQA/shir-doctor@<full-reviewed-commit-sha>`. The action includes the module. No Marketplace listing or Gallery installation is required.
 - **PowerShell from source** — Run the quick start below from the repository root.
-- **PowerShell Gallery** — Once [SHIRDoctor 2.0.1](https://www.powershellgallery.com/packages/SHIRDoctor) is published, use the following commands instead of the relative import.
+- **PowerShell Gallery** — Once [SHIRDoctor 2.1.0](https://www.powershellgallery.com/packages/SHIRDoctor) is published, use the following commands instead of the relative import.
 
 ~~~powershell
-Install-PSResource -Name SHIRDoctor -Version 2.0.1 -Repository PSGallery -Scope CurrentUser
-Import-Module SHIRDoctor -RequiredVersion 2.0.1
+Install-PSResource -Name SHIRDoctor -Version 2.1.0 -Repository PSGallery -Scope CurrentUser
+Import-Module SHIRDoctor -RequiredVersion 2.1.0
 ~~~
 
-Upgrading from 1.x? Existing health reports and configuration retain schema 1. Use `Invoke-SHIRDailyReport` for [schema 2](SHIRDoctor/daily.schema.json) and check both `Complete` and `Assessment.Health`. See the [changelog](CHANGELOG.md#201).
+Upgrading from 1.x? Existing health reports and configuration retain schema 1. Use `Invoke-SHIRDailyReport` for [schema 2](SHIRDoctor/daily.schema.json) and check both `Complete` and `Assessment.Health`. See the [changelog](CHANGELOG.md#210).
 
 ## Daily operations quick start
 
@@ -64,7 +64,7 @@ One-minute runtime averages cover the last 24 hours by default. Memory is in byt
 
 CPUWarning (85 percent) applies to peak runtime CPU; VMCPUWarning (85 percent) separately applies to peak VM platform CPU when a VM is supplied. QueueWarning (10 tasks) applies to peak queue depth. Set either CPU threshold independently; fleet targets may include VMCPUWarning and the composite action accepts vm-cpu-warning. These are review cues, not sizing recommendations. A constant CPU value can also indicate suspect data, but the default assessment does not establish whether a constant value is genuine.
 
-Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer 1.24.0. Offline tests use synthetic fixtures. CI checks the manifest, changelog, static analysis, 95% command coverage and packaged module import. Packaging writes dist/SHIRDoctor. The [Publish SHIRDoctor workflow](.github/workflows/publish.yml) runs manually on `main`. For 2.0.1 enter `2.0.1` in `expected_version`. The workflow verifies and publishes the package to PowerShell Gallery. A GitHub release and optional Marketplace listing are separate steps.
+Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer 1.24.0. Offline tests use synthetic fixtures. CI checks the manifest, changelog, static analysis, 95% command coverage and packaged module import. Packaging writes dist/SHIRDoctor. The [Publish SHIRDoctor workflow](.github/workflows/publish.yml) runs manually on `main`. For 2.1.0 enter `2.1.0` in `expected_version`. The workflow verifies and publishes the package to PowerShell Gallery. A GitHub release and optional Marketplace listing are separate steps.
 
 ## Get-SHIRPipelinePerformance
 
@@ -151,3 +151,7 @@ Pass previously saved daily JSON reports (deserialised objects) via -History and
 Use -IncludeCapacityAnalysis or the include-capacity action input. The collector reuses the same runtime observations. Five consecutive minutes with queued work and CPU at the warning threshold or memory below 1 GiB trigger a review. Missing minutes break streaks. Flat CPU, invalid values or insufficient aligned coverage prevent sizing conclusions. Slot availability is a snapshot of online nodes only. Review failover when only one node is online. This analysis does not change infrastructure.
 
 CollectionErrors, Guest.QueryErrors and Pipeline.InspectionErrors expose fixed categories when the Azure client provides a status code. AccessDenied describes the attempted Azure query only. It provides no evidence about the Windows service account. CollectionFailed means the cause could not be categorised. Raw exception messages are excluded from these fields.
+
+## Component health
+
+Daily reports separate node status, VM power, core telemetry confidence, guest observations and factory outcomes. Observed guest counters do not imply safe free space. To warn on low minimums use `-IncludeGuestMetrics -GuestMemoryFloorMB 512 -GuestDiskFloorMB 2048 -GuestVolumes C:,D:` with the workspace and VM. Zero disables each threshold. The action equivalents are guest-memory-floor-mb, guest-disk-floor-mb and guest-volumes (C:,D:). Use fail-on Warning to block warnings. Missing selected drive coverage creates a gap. Use Test-SHIRGate -StrictTelemetry or strict-telemetry: "true" in Gate mode to reject caution-only data. Flat CPU is excluded from new trend inputs.

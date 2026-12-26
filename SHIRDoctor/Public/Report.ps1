@@ -29,6 +29,7 @@ function Test-SHIRHealth {
     $cautions = @()
     $cpu = $summary[0]
     if ($cpu.Samples -ge 60 -and $cpu.Min -eq $cpu.Max) {
+        $cpu.Verified = $false
         $cautions += 'Constant runtime CPU. Compare with VM telemetry.'
         if ($null -ne $VM.PeakCPU -and $VM.PeakCPU -lt $cpu.Min) {
             $cautions += 'Constant runtime CPU exceeds the observed VM peak.'
