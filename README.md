@@ -2,18 +2,18 @@
 
 Generate daily health reports for Azure Data Factory self-hosted integration runtimes (SHIR) with PowerShell 7.4+ or GitHub Actions. Check nodes, queues and telemetry quality alongside optional VM metrics, pipeline failures, copy throughput and capacity. Export HTML, Markdown or JSON without signing in to the VM.
 
-## Choose how to run 2.1.0
+## Choose how to run 2.2.0
 
 - **GitHub Actions** — Start with [the daily workflow](examples/daily.yml). In another repository replace `uses: ./` with `uses: AShakerQA/shir-doctor@<full-reviewed-commit-sha>`. The action includes the module. No Marketplace listing or Gallery installation is required.
 - **PowerShell from source** — Run the quick start below from the repository root.
-- **PowerShell Gallery** — Once [SHIRDoctor 2.1.0](https://www.powershellgallery.com/packages/SHIRDoctor) is published, use the following commands instead of the relative import.
+- **PowerShell Gallery** — Once [SHIRDoctor 2.2.0](https://www.powershellgallery.com/packages/SHIRDoctor) is published, use the following commands instead of the relative import.
 
 ~~~powershell
-Install-PSResource -Name SHIRDoctor -Version 2.1.0 -Repository PSGallery -Scope CurrentUser
-Import-Module SHIRDoctor -RequiredVersion 2.1.0
+Install-PSResource -Name SHIRDoctor -Version 2.2.0 -Repository PSGallery -Scope CurrentUser
+Import-Module SHIRDoctor -RequiredVersion 2.2.0
 ~~~
 
-Upgrading from 1.x? Existing health reports and configuration retain schema 1. Use `Invoke-SHIRDailyReport` for [schema 2](SHIRDoctor/daily.schema.json) and check both `Complete` and `Assessment.Health`. See the [changelog](CHANGELOG.md#210).
+Upgrading from 1.x? Existing health reports and configuration retain schema 1. Use `Invoke-SHIRDailyReport` for [schema 2](SHIRDoctor/daily.schema.json) and check both `Complete` and `Assessment.Health`. See the [changelog](CHANGELOG.md#220).
 
 ## Daily operations quick start
 
@@ -64,7 +64,7 @@ One-minute runtime averages cover the last 24 hours by default. Memory is in byt
 
 CPUWarning (85 percent) applies to peak runtime CPU; VMCPUWarning (85 percent) separately applies to peak VM platform CPU when a VM is supplied. QueueWarning (10 tasks) applies to peak queue depth. Set either CPU threshold independently; fleet targets may include VMCPUWarning and the composite action accepts vm-cpu-warning. These are review cues, not sizing recommendations. A constant CPU value can also indicate suspect data, but the default assessment does not establish whether a constant value is genuine.
 
-Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer 1.24.0. Offline tests use synthetic fixtures. CI checks the manifest, changelog, static analysis, 95% command coverage and packaged module import. Packaging writes dist/SHIRDoctor. The [Publish SHIRDoctor workflow](.github/workflows/publish.yml) runs manually on `main`. For 2.1.0 enter `2.1.0` in `expected_version`. The workflow verifies and publishes the package to PowerShell Gallery. A GitHub release and optional Marketplace listing are separate steps.
+Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer 1.24.0. Offline tests use synthetic fixtures. CI checks the manifest, changelog, static analysis, 95% command coverage and packaged module import. Packaging writes dist/SHIRDoctor. The [Publish SHIRDoctor workflow](.github/workflows/publish.yml) runs manually on `main`. For 2.2.0 enter `2.2.0` in `expected_version`. The workflow verifies and publishes the package to PowerShell Gallery. A GitHub release and optional Marketplace listing are separate steps.
 
 ## Get-SHIRPipelinePerformance
 
@@ -155,3 +155,7 @@ CollectionErrors, Guest.QueryErrors and Pipeline.InspectionErrors expose fixed c
 ## Component health
 
 Daily reports separate node status, VM power, core telemetry confidence, guest observations and factory outcomes. Observed guest counters do not imply safe free space. To warn on low minimums use `-IncludeGuestMetrics -GuestMemoryFloorMB 512 -GuestDiskFloorMB 2048 -GuestVolumes C:,D:` with the workspace and VM. Zero disables each threshold. The action equivalents are guest-memory-floor-mb, guest-disk-floor-mb and guest-volumes (C:,D:). Use fail-on Warning to block warnings. Missing selected drive coverage creates a gap. Use Test-SHIRGate -StrictTelemetry or strict-telemetry: "true" in Gate mode to reject caution-only data. Flat CPU is excluded from new trend inputs.
+
+## Test-SHIRPrerequisite
+
+Run `Test-SHIRPrerequisite rg-demo adf-demo ir-demo -SubscriptionId $env:SUBSCRIPTION_ID -VMName vm-demo -IncludePipeline` after login. Add -WorkspaceId for guest reads. This queries an hour of metrics, factory runs updated in that hour and at most one run for activity access. Ready describes evidence collection only. NoRecentRun means activity permissions remain untested. Review Checks and Gaps for partial access. Optional fallback source failures can coexist with sufficient observations. Dependency versions are the highest installed versions discovered locally.
