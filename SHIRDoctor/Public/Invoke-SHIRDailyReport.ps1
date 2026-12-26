@@ -146,6 +146,7 @@ function Invoke-SHIRDailyReport {
     if ($pipeline) { $report | Add-Member -NotePropertyName Recovery -NotePropertyValue (Get-SHIRRecovery $pipeline) }
     if ($pipeline) { $report | Add-Member -NotePropertyName Contention -NotePropertyValue (Get-SHIRContention $report $cache) }
     $report | Add-Member -NotePropertyName Reliability -NotePropertyValue @(Get-SHIRScorecard $report $Objectives)
+    $report | Add-Member -NotePropertyName Coverage -NotePropertyValue @(Get-SHIRCoverage $report $IncludeActivityLog)
     $report | Add-Member -NotePropertyName CollectionMilliseconds -NotePropertyValue $clock.ElapsedMilliseconds
     $report
 }
