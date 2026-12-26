@@ -101,6 +101,7 @@ details{margin:12px 0}meter{width:min(300px,40vw)}li{overflow-wrap:anywhere}th{c
             foreach ($issue in $Report.Timeline.Errors) { "<p>$(Format-Cell $issue)</p>" }
             '</details>'
         }
+        if ($Report.Drift.Changes) { Format-ReportTable 'Changes since previous UTC window' $Report.Drift.Changes ([ordered]@{Setting='Observation';Previous='Previous';Current='Current'}) }
         if ($Report.Audit) { Format-ReportTable 'Monitoring audit (advisory)' $Report.Audit ([ordered]@{Check='Check';State='State';Detail='Evidence'}) }
         if ($Report.Availability) {
             Format-ReportTable 'Observed node availability' @($Report.Availability) ([ordered]@{ObservedPercent='Observed %';OnlineMinutes='Online min';ZeroMinutes='Zero min';MixedMinutes='Mixed min';UnobservedMinutes='Unknown min';Interruptions='Zero periods';LongestZeroMinutes='Longest zero min'})

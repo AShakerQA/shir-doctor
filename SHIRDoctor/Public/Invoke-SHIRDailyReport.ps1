@@ -136,6 +136,12 @@ function Invoke-SHIRDailyReport {
     if ($report.Requested.History -and $IncludeCapacityAnalysis) {
         $report | Add-Member -NotePropertyName Outlook -NotePropertyValue @(Get-SHIROutlook $report $History $VMCPUWarning $QueueWarning)
     }
+    if ($report.Requested.History) {
+        $previous=$priorDays | Where-Object { ([datetimeoffset]$_.EndUtc).UtcDateTime -eq $end.AddDays(-1) } | Select-Object -First 1
+        $report | Add-Member -NotePropertyName Drift -NotePropertyValue ([pscustomobject]@{
+            HasPrevious=[bool]$previous;Changes=@(Get-SHIRDrift $report $previous)
+        })
+    }
     $report | Add-Member -NotePropertyName CollectionMilliseconds -NotePropertyValue $clock.ElapsedMilliseconds
     $report
 }
