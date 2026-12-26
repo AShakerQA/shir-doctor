@@ -5,15 +5,26 @@ function Get-SHIRPipelinePerformance {
     .EXAMPLE
     Get-SHIRPipelinePerformance rg-demo adf-demo ir-demo
     #>
-    param([string]$ResourceGroupName, [string]$DataFactoryName, [string]$IntegrationRuntimeName,
-        [ValidateRange(1, 168)][int]$LookbackHours = 24, [ValidateRange(1, 5000)][int]$MaxRuns = 100,
-        $Context = (Get-AzContext), [datetime]$End = [datetime]::UtcNow, [hashtable]$ActivityRoles=@{})
+    param(
+        [string]$ResourceGroupName,
+        [string]$DataFactoryName,
+        [string]$IntegrationRuntimeName,
+        [ValidateRange(1, 168)][int]$LookbackHours = 24,
+        [ValidateRange(1, 5000)][int]$MaxRuns = 100,
+        $Context = (Get-AzContext),
+        [datetime]$End = [datetime]::UtcNow,
+        [hashtable]$ActivityRoles = @{}
+    )
     Assert-SHIRRoleMap $ActivityRoles
-    $scope = @{ResourceGroupName = $ResourceGroupName; DataFactoryName = $DataFactoryName }
+    $scope = @{
+        ResourceGroupName = $ResourceGroupName
+        DataFactoryName   = $DataFactoryName
+    }
     $start = $End.AddHours(-$LookbackHours)
     $runs = @(Invoke-SHIRRead Get-AzDataFactoryV2PipelineRun ($scope + @{LastUpdatedAfter = $start; LastUpdatedBefore = $End }) $Context)
     # Keep validation and the initial Azure read outside the aggregation error boundary.
     try {
         Get-SHIRPipelineSummary $runs $scope $start $End $MaxRuns $Context $IntegrationRuntimeName $ActivityRoles
-    } catch { throw 'Pipeline aggregation failed. Check the returned activity and run data.' }
+    }
+    catch { throw 'Pipeline aggregation failed. Check the returned activity and run data.' }
 }

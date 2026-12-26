@@ -7,7 +7,7 @@ function Test-SHIRGate {
     #>
     param(
         [Parameter(Mandatory)]$Report,
-        [ValidateSet('Critical','Warning')][string]$FailOn = 'Critical',
+        [ValidateSet('Critical', 'Warning')][string]$FailOn = 'Critical',
         [switch]$AllowPartial,
         [switch]$StrictTelemetry
     )

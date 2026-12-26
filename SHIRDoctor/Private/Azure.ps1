@@ -1,15 +1,18 @@
 function Invoke-SHIRRead {
     param(
-        [ValidateSet('Get-AzDataCollectionRuleAssociation','Get-AzDataFactoryV2Pipeline','Get-AzDataFactoryV2Dataset','Get-AzDataFactoryV2LinkedService','Get-AzDataFactoryV2Trigger','Get-AzActivityLog','Get-AzVMExtension','Invoke-AzOperationalInsightsQuery','Get-AzDiagnosticSetting','Get-AzMetricAlertRuleV2','Get-AzDataFactoryV2PipelineRun','Get-AzDataFactoryV2ActivityRun','Get-AzDataFactoryV2','Get-AzDataFactoryV2IntegrationRuntime','Get-AzDataFactoryV2IntegrationRuntimeMetric','Get-AzMetric','Get-AzVM')]
-        [string]$Command, [hashtable]$Arguments, $Context
+        [ValidateSet('Get-AzDataCollectionRuleAssociation', 'Get-AzDataFactoryV2Pipeline', 'Get-AzDataFactoryV2Dataset', 'Get-AzDataFactoryV2LinkedService', 'Get-AzDataFactoryV2Trigger', 'Get-AzActivityLog', 'Get-AzVMExtension', 'Invoke-AzOperationalInsightsQuery', 'Get-AzDiagnosticSetting', 'Get-AzMetricAlertRuleV2', 'Get-AzDataFactoryV2PipelineRun', 'Get-AzDataFactoryV2ActivityRun', 'Get-AzDataFactoryV2', 'Get-AzDataFactoryV2IntegrationRuntime', 'Get-AzDataFactoryV2IntegrationRuntimeMetric', 'Get-AzMetric', 'Get-AzVM')]
+        [string]$Command,
+        [hashtable]$Arguments,
+        $Context
     )
     if (!$Context.Subscription.Id) { throw 'An authenticated Azure context is required.' }
     for ($attempt = 1; $attempt -le 3; $attempt++) {
         try {
             $response = & $Command @Arguments -DefaultProfile $Context -ErrorAction Stop -WarningAction SilentlyContinue
             return $response
-        } catch {
-            if ($attempt -eq 3 -or $_.Exception.Response.StatusCode -notin 429,500,502,503,504) {
+        }
+        catch {
+            if ($attempt -eq 3 -or $_.Exception.Response.StatusCode -notin 429, 500, 502, 503, 504) {
                 $code = switch ([int]$_.Exception.Response.StatusCode) {
                     401 { 'Unauthenticated' }
                     403 { 'AccessDenied' }
@@ -26,20 +29,25 @@ function Invoke-SHIRRead {
                 $failure.Data['SHIRCode'] = $code
                 throw $failure
             }
-            $delay=$_.Exception.Response.Headers.RetryAfter.Delta.TotalSeconds
-            Start-Sleep -Seconds ([math]::Min(60.0,[math]::Max([double]$delay,[math]::Pow(2,$attempt-1))))
+            $delay = $_.Exception.Response.Headers.RetryAfter.Delta.TotalSeconds
+            Start-Sleep -Seconds ([math]::Min(60.0, [math]::Max([double]$delay, [math]::Pow(2, $attempt - 1))))
         }
     }
 }
 
 function Get-SHIRWindow {
     param($End, $Hours)
-    @{ StartTime = $End.AddHours(-$Hours); EndTime = $End; TimeGrain = [timespan]::FromMinutes(1); AggregationType = 'Average' }
+    @{
+        StartTime       = $End.AddHours(-$Hours)
+        EndTime         = $End
+        TimeGrain       = [timespan]::FromMinutes(1)
+        AggregationType = 'Average'
+    }
 }
 
 function Get-SHIRFailureCode {
     param($Failure)
     $code = $Failure.Exception.Data['SHIRCode']
-    if ($code -in 'Unauthenticated','AccessDenied','NotFound','Throttled','ServiceError','Timeout','MissingCommand') { return $code }
+    if ($code -in 'Unauthenticated', 'AccessDenied', 'NotFound', 'Throttled', 'ServiceError', 'Timeout', 'MissingCommand') { return $code }
     'CollectionFailed'
 }

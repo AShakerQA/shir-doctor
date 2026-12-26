@@ -1,6 +1,12 @@
+function Get-SHIRMinimumSampleCount {
+    param([int]$Hours)
+    # Require 95% of distinct one-minute observations in the requested window.
+    [int][math]::Ceiling($Hours * 60 * 0.95)
+}
+
 function Get-SHIRMinute {
     param([datetimeoffset]$Time)
-    $Time.UtcDateTime.AddTicks(-($Time.UtcTicks % [timespan]::TicksPerMinute))
+    $Time.UtcDateTime.AddTicks( - ($Time.UtcTicks % [timespan]::TicksPerMinute))
 }
 
 function Get-SHIRValidatedSeries {
@@ -24,7 +30,7 @@ function Get-SHIRValidatedSeries {
         try { $number = [double]$value } catch { $invalid++; continue }
         if (![double]::IsFinite($number)) { $invalid++; continue }
         if ($Name -eq 'AvailableMemory' -and $number -le 0) { $badMemory = $true; $invalid++; continue }
-        if ($number -lt 0 -or ($Name -in 'CpuPercentage','Percentage CPU' -and $number -gt 100)) { $invalid++; continue }
+        if ($number -lt 0 -or ($Name -in 'CpuPercentage', 'Percentage CPU' -and $number -gt 100)) { $invalid++; continue }
         if ($conflicts.ContainsKey($time)) { continue }
         if ($minutes.ContainsKey($time) -and $minutes[$time] -ne $number) {
             $conflicts[$time] = $true
@@ -33,7 +39,7 @@ function Get-SHIRValidatedSeries {
         }
         else { $minutes[$time] = $number }
     }
-    [pscustomobject]@{Minutes=$minutes; Invalid=$invalid; NonPositiveMemory=$badMemory}
+    [pscustomobject]@{Minutes = $minutes; Invalid = $invalid; NonPositiveMemory = $badMemory }
 }
 
 function Get-SHIRPercentile95 {
@@ -44,8 +50,8 @@ function Get-SHIRPercentile95 {
 
 function Get-SHIRMedian {
     param([double[]]$Values)
-    $sorted=@($Values | Sort-Object)
-    $mid=[int][math]::Floor($sorted.Count/2)
+    $sorted = @($Values | Sort-Object)
+    $mid = [int][math]::Floor($sorted.Count / 2)
     if ($sorted.Count % 2) { return $sorted[$mid] }
-    ($sorted[$mid-1]+$sorted[$mid])/2
+    ($sorted[$mid - 1] + $sorted[$mid]) / 2
 }

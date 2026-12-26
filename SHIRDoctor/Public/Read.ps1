@@ -24,16 +24,31 @@ function Get-SHIRNode {
     .EXAMPLE
     Get-SHIRNode rg-demo adf-demo ir-demo
     #>
-    param([string]$ResourceGroupName, [string]$DataFactoryName, [string]$IntegrationRuntimeName, $Context = (Get-AzContext))
-    $scope = @{ResourceGroupName = $ResourceGroupName; DataFactoryName = $DataFactoryName; Name = $IntegrationRuntimeName }
+    param(
+        [string]$ResourceGroupName,
+        [string]$DataFactoryName,
+        [string]$IntegrationRuntimeName,
+        $Context = (Get-AzContext)
+    )
+    $scope = @{
+        ResourceGroupName = $ResourceGroupName
+        DataFactoryName   = $DataFactoryName
+        Name              = $IntegrationRuntimeName
+    }
     $status = Invoke-SHIRRead Get-AzDataFactoryV2IntegrationRuntime ($scope + @{Status = $true }) $Context
     $jobError = $null
     try { $jobs = (Invoke-SHIRRead Get-AzDataFactoryV2IntegrationRuntimeMetric $scope $Context).Nodes }
     catch { $jobError = Get-SHIRFailureCode $_; $jobs = @() }
     foreach ($node in $status.Nodes) {
         $match = $jobs | Where-Object NodeName -EQ $node.NodeName | Select-Object -First 1
-        [pscustomobject]@{JobError=$jobError; Name = $node.NodeName; Status = $node.Status; Version = $node.Version; Jobs = $(if (Test-SHIRMeasurement $match.ConcurrentJobsRunning -Whole) { $match.ConcurrentJobsRunning })
-            Limit = $(if (Test-SHIRMeasurement $match.ConcurrentJobsLimit -Whole) { $match.ConcurrentJobsLimit }) }
+        [pscustomobject]@{
+            JobError = $jobError
+            Name     = $node.NodeName
+            Status   = $node.Status
+            Version  = $node.Version
+            Jobs     = $(if (Test-SHIRMeasurement $match.ConcurrentJobsRunning -Whole) { $match.ConcurrentJobsRunning })
+            Limit    = $(if (Test-SHIRMeasurement $match.ConcurrentJobsLimit -Whole) { $match.ConcurrentJobsLimit })
+        }
     }
 }
 
@@ -44,9 +59,14 @@ function Get-SHIRMetric {
     .EXAMPLE
     Get-SHIRMetric rg-demo adf-demo ir-demo
     #>
-    param([string]$ResourceGroupName, [string]$DataFactoryName,
+    param(
+        [string]$ResourceGroupName,
+        [string]$DataFactoryName,
         [ValidatePattern('^[A-Za-z0-9-]+$')][string]$IntegrationRuntimeName,
-        [ValidateRange(1, 168)][int]$LookbackHours = 24, $Context = (Get-AzContext), [datetime]$End = [datetime]::UtcNow)
+        [ValidateRange(1, 168)][int]$LookbackHours = 24,
+        $Context = (Get-AzContext),
+        [datetime]$End = [datetime]::UtcNow
+    )
     $query = Get-SHIRWindow $End $LookbackHours
     $query.ResourceId = "/subscriptions/$($Context.Subscription.Id)/resourceGroups/$ResourceGroupName/providers/Microsoft.DataFactory/factories/$DataFactoryName"
     $query.MetricFilter = "IntegrationRuntimeName eq '$IntegrationRuntimeName'"
@@ -58,7 +78,7 @@ function Get-SHIRMetric {
             $points = @($data | Where-Object { $null -ne $_.Average } | Select-Object TimeStamp, Average)
         }
         catch { $code = Get-SHIRFailureCode $_; $points = @() }
-        [pscustomobject]@{Name = $key; Points = $points; ErrorCode=$code }
+        [pscustomobject]@{Name = $key; Points = $points; ErrorCode = $code }
     }
 }
 
@@ -69,16 +89,27 @@ function Get-SHIRVMHealth {
     .EXAMPLE
     Get-SHIRVMHealth rg-demo vm-demo
     #>
-    param([string]$ResourceGroupName, [string]$VMName, [ValidateRange(1, 168)][int]$LookbackHours = 24, $Context = (Get-AzContext), [datetime]$End = [datetime]::UtcNow, [hashtable]$MinuteCache)
+    param(
+        [string]$ResourceGroupName,
+        [string]$VMName,
+        [ValidateRange(1, 168)][int]$LookbackHours = 24,
+        $Context = (Get-AzContext),
+        [datetime]$End = [datetime]::UtcNow,
+        [hashtable]$MinuteCache
+    )
     $End = Get-SHIRMinute $End
     if ($null -ne $MinuteCache) { $MinuteCache.Remove("Percentage CPU"); $MinuteCache.Remove("Available Memory Bytes") }
     $errors = @()
     $power = $null
     try {
-        $vm = Invoke-SHIRRead Get-AzVM @{ResourceGroupName = $ResourceGroupName; Name = $VMName; Status = $true } $Context
+        $vm = Invoke-SHIRRead Get-AzVM @{
+            ResourceGroupName = $ResourceGroupName
+            Name              = $VMName
+            Status            = $true
+        } $Context
         $power = $vm.Statuses.Code | Where-Object { $_ -like 'PowerState/*' } | Select-Object -First 1
     }
-    catch { $errors += @{Metric='Power';Code=(Get-SHIRFailureCode $_)} }
+    catch { $errors += @{Metric = 'Power'; Code = (Get-SHIRFailureCode $_) } }
     $query = Get-SHIRWindow $End $LookbackHours
     $query.ResourceId = "/subscriptions/$($Context.Subscription.Id)/resourceGroups/$ResourceGroupName/providers/Microsoft.Compute/virtualMachines/$VMName"
     $io = @{}
@@ -101,27 +132,36 @@ function Get-SHIRVMHealth {
             $data = $batch[$counter]
             if (!$data) { $data = (Invoke-SHIRRead Get-AzMetric $query $Context).Data }
             $series = Get-SHIRValidatedSeries $counter $data $query.StartTime $End $query.AggregationType
-            if ($null -ne $MinuteCache -and $counter -notin $counters) { $MinuteCache[$counter]=$series.Minutes }
+            if ($null -ne $MinuteCache -and $counter -notin $counters) { $MinuteCache[$counter] = $series.Minutes }
             $values = @($series.Minutes.Values)
-            if ($series.Invalid) { $errors += @{Metric=$counter;Code='InvalidSamples'} }
+            if ($series.Invalid) { $errors += @{Metric = $counter; Code = 'InvalidSamples' } }
         }
-        catch { $errors += @{Metric=$counter;Code=(Get-SHIRFailureCode $_)} }
+        catch { $errors += @{Metric = $counter; Code = (Get-SHIRFailureCode $_) } }
         if ($counter -eq 'Percentage CPU') { $cpu = $values }
         elseif ($counter -eq 'Available Memory Bytes') {
             $stats = $values | Measure-Object -Minimum -Average
-            $memory = [pscustomobject]@{Samples=$values.Count; MinBytes=$stats.Minimum; MeanBytes=$stats.Average}
+            $memory = [pscustomobject]@{
+                Samples   = $values.Count
+                MinBytes  = $stats.Minimum
+                MeanBytes = $stats.Average
+            }
         }
         else {
             $io[$counter] = [pscustomobject]@{
                 Samples = $values.Count
-                Bytes = $(if ($values.Count) { ($values | Measure-Object -Sum).Sum })
+                Bytes   = $(if ($values.Count) { ($values | Measure-Object -Sum).Sum })
             }
         }
     }
     $stats = $cpu | Measure-Object -Maximum -Average
     [pscustomobject]@{
-        IO=$io; Power=$power; PeakCPU=$stats.Maximum; AverageCPU=$stats.Average
-        P95CPU=Get-SHIRPercentile95 $cpu
-        CPUSamples=$cpu.Count; AvailableMemory=$memory; CollectionErrors=$errors
+        IO               = $io
+        Power            = $power
+        PeakCPU          = $stats.Maximum
+        AverageCPU       = $stats.Average
+        P95CPU           = Get-SHIRPercentile95 $cpu
+        CPUSamples       = $cpu.Count
+        AvailableMemory  = $memory
+        CollectionErrors = $errors
     }
 }
