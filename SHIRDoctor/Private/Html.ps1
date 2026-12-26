@@ -110,6 +110,7 @@ details{margin:12px 0}meter{width:min(300px,40vw)}li{overflow-wrap:anywhere}th{c
             if ($recovery.RetryObservations) { Format-ReportTable 'Explicit retry observations' $recovery.RetryObservations ([ordered]@{Pipeline='Pipeline';Activity='Activity';RetryNumber='Retry';Status='Status';Bytes='Observed bytes'}) }
             '</details>'
         }
+        if ($Report.Contention) { Format-ReportTable 'Observed copy overlap' @($Report.Contention) ([ordered]@{Peak='Peak copies';FirstPeakUtc='First peak UTC';OverlapSeconds='Overlap s';QueueAtPeak='Queue';VMCPUAtPeak='VM CPU %';Skipped='Skipped';Pipelines='Pipelines at first peak'}) }
         if ($Report.Audit) { Format-ReportTable 'Monitoring audit (advisory)' $Report.Audit ([ordered]@{Check='Check';State='State';Detail='Evidence'}) }
         if ($Report.Availability) {
             Format-ReportTable 'Observed node availability' @($Report.Availability) ([ordered]@{ObservedPercent='Observed %';OnlineMinutes='Online min';ZeroMinutes='Zero min';MixedMinutes='Mixed min';UnobservedMinutes='Unknown min';Interruptions='Zero periods';LongestZeroMinutes='Longest zero min'})

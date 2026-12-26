@@ -89,6 +89,7 @@ $complete = $report.Complete.ToString().ToLowerInvariant()
     if ($report.Timeline) { "Timeline observations: $($report.Timeline.Events.Count)" }
     if ($report.Drift.HasPrevious) { "Observed configuration differences: $($report.Drift.Changes.Count)" }
     if ($report.Recovery) { "Observed recovered groups: $($report.Recovery.Recovered). Copies without attempt data: $($report.Recovery.CopiesWithoutAttempt)." }
+    if ($null -ne $report.Contention.Peak) { "Peak overlapping copies: $($report.Contention.Peak), overlap seconds: $($report.Contention.OverlapSeconds)" }
     foreach ($check in $report.PolicyResults) { "- $($check.Rule) $($check.State)" }
     foreach ($item in $report.Findings) { "- $($item.RuleId) $($item.Recommendation)" }
     foreach ($gap in $report.Gaps) { "- Missing: $gap" }

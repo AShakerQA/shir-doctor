@@ -1,4 +1,8 @@
 # Changelog
+## 2.27.0
+
+Show peak concurrent activity windows and matched queue and VM readings without treating copies as job slots.
+
 ## 2.26.0
 
 Separate factory run groups from attributed activity retry evidence and explicitly report unknown attempts.
