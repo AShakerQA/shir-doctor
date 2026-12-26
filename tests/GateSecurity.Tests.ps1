@@ -84,6 +84,7 @@ Describe 'Gate evidence integrity' {
             $policy.State = $state
             Test-SHIRGate $report -AllowPartial | Should -BeFalse
         }
+        $policy.Rule = 'cpuWarningPercent'
         $policy.State = 'Unknown'
         $policy.Observed = $null
         Test-SHIRGate $report | Should -BeFalse
@@ -93,19 +94,64 @@ Describe 'Gate evidence integrity' {
         Test-SHIRGate $report -AllowPartial | Should -BeTrue
     }
 
-    It 'checks the reported policy decision against the observed value and threshold' {
-        foreach ($rule in 'minimumOnlineNodes', 'maximumQueueSeconds') {
-            $policy = @{Rule = $rule; State = 'Pass'; Observed = 2; Limit = 2}
-            $report.PolicyResults = @($policy)
-            Test-SHIRGate $report | Should -BeTrue
-            $policy.Observed = if ($rule -eq 'minimumOnlineNodes') { 1 } else { 3 }
-            Test-SHIRGate $report -AllowPartial | Should -BeFalse
-        }
+    It 'checks policy results against the underlying observations and threshold' {
+        $policy = @{Rule = 'minimumOnlineNodes'; State = 'Pass'; Observed = 1; Limit = 1}
+        $report.PolicyResults = @($policy)
+        Test-SHIRGate $report | Should -BeTrue
+        $policy.Limit = 2
+        Test-SHIRGate $report -AllowPartial | Should -BeFalse
+        # The claimed observation passes the limit, but only one node is online.
+        $policy.Observed = 2
+        Test-SHIRGate $report -AllowPartial | Should -BeFalse
+        $policy.Rule = 'maximumQueueSeconds'
+        Test-SHIRGate $report -AllowPartial | Should -BeFalse
+        $policy.Rule = 'minimumOnlineNodes'
+        $policy.Observed = 1
         $policy.Limit = '3'
         Test-SHIRGate $report | Should -BeFalse
         $policy.Limit = 3
         $policy.Rule = "maximumQueueSeconds$([char]0x200b)"
         Test-SHIRGate $report | Should -BeFalse
+    }
+
+    It 'requires the requested analysis sections and consistent pipeline totals' {
+        foreach ($feature in 'Capacity', 'History', 'NodeWorkload') {
+            $report.Requested.$feature = $true
+            Test-SHIRGate $report -AllowPartial | Should -BeFalse -Because $feature
+            $report.Requested.$feature = $false
+        }
+        $report.Requested.Pipeline = $true
+        $report.Pipeline = @{
+            WindowBasis = 'LastUpdated'; FactoryRuns = 3; FactoryFailures = 1; FactorySucceeded = 2
+            RunsSelected = 3; RunsInspected = 3; RunsNotSelected = 0; RunsFailedToInspect = 0
+            Incomplete = $false; Copies = @(@{QueueSeconds = 1}, @{QueueSeconds = 3})
+        }
+        $report.PolicyResults = @(Test-SHIRPolicy $report @{thresholds=@{maximumQueueSeconds=3; maximumFailurePercent=34}})
+        Test-SHIRGate $report | Should -BeTrue
+        $report.Pipeline.FactorySucceeded = 3
+        Test-SHIRGate $report | Should -BeFalse
+        $report.Pipeline.FactorySucceeded = 2
+        $report.Pipeline.Copies[1].QueueSeconds = 4
+        Test-SHIRGate $report | Should -BeFalse
+        $report.Pipeline.Copies[1].QueueSeconds = '3'
+        Test-SHIRGate $report | Should -BeFalse
+        $report.Pipeline.Copies[1].QueueSeconds = 3
+        $report.Pipeline.FactorySucceeded = 1
+        Test-SHIRGate $report | Should -BeFalse
+        $report.PolicyResults = @()
+        $report.Pipeline.FactorySucceeded = 3
+        Test-SHIRGate $report | Should -BeFalse
+    }
+
+    It 'does not allow an unrelated gap to excuse contradictory measurements' {
+        $report.Complete = $false
+        $report.Gaps = @('Activity log')
+        Test-SHIRGate $report -AllowPartial | Should -BeTrue
+        $report.Nodes[0].Jobs = -1
+        Test-SHIRGate $report -AllowPartial | Should -BeFalse
+        $report.Nodes[0].Jobs = 0
+        $report.Assessment.Summary[2].Samples = 0
+        Test-SHIRGate $report -AllowPartial | Should -BeFalse
     }
 
     It 'never accepts an abbreviated daily assessment, even with partial data enabled' {
@@ -134,6 +180,9 @@ Describe 'Gate evidence integrity' {
             { $report.Assessment.Summary[1].Min = 0 }
             { $report.Assessment.Summary[2].Min = 0 }
             { $report.Assessment.Summary[0].Definition = @{} }
+            { $report.Assessment.Summary[0].Definition = 'invalid' }
+            { $report.Assessment.Summary[0].Max = 100; $report.Assessment.Summary[0].Mean = 100; $report.Assessment.Summary[0].Min = 100 }
+            { $report.CollectionErrors = @(@{Metric='QueueLength';Code='MissingCommand'}) }
             { $report.Assessment.Summary[1].Remove('Verified') }
             { $report.Assessment.Summary[1].Samples = 0 }
             { $report.Assessment.Summary[1].Verified = 'true' }
@@ -217,7 +266,7 @@ Describe 'Integrity of guest readings' {
         $result.Agent | Should -Be Unknown
         $result.Counters.Count | Should -Be 1
         $result.Counters[0].MinimumMB | Should -Be 3
-        $result.Counters[0].Latest | Should -Be $params.End.AddMinutes(-1)
+        $result.Counters[0].Latest | Should -Be $params.End.ToUniversalTime().AddMinutes(-1)
     }
 
     It 'does not trust a full sample count with missing or implausibly early timestamps' {

@@ -2,7 +2,9 @@
 
 ## 2.32.1
 
-Reject malformed daily evidence and noncanonical health and policy states. Keep Azure modules optional and show installation guidance for missing commands. Restrict direct script-module imports to the manifest command list. Verify both packaged entry points, test parallel fleet collection offline and require the release tag to match the manual Gallery dispatch commit.
+Check daily health and policy results against the collected measurements, including guest counters and VM samples. Reject noncanonical health and policy labels. Keep Azure modules optional and show installation guidance for missing commands, including mapped VMs. Return an Unknown row if a parallel fleet worker cannot load the module.
+
+Restrict direct script-module imports to the manifest command list. Verify both packaged entry points, test parallel fleet collection offline and require the release tag to match the manual Gallery dispatch commit.
 
 ## 2.32.0
 
@@ -199,30 +201,38 @@ Validate unique UTC minutes, retain partial VM evidence, isolate unverified base
 ## 1.0.0
 
 Validated request schema, VM disk and network byte totals, compatibility checks and offline benchmark.
+
 ## 0.9.0
 
-advanced diagnostics
+`Export-SHIREvidence` writes a JSON support bundle with aggregate findings and job slot totals. Supply deployment times to compare CPU, queue length and pickup delay in the 30 minutes before and after each deployment.
+
 ## 0.8.0
 
-cicd integrations
+`Test-SHIRGate` checks reports against a Critical or Warning threshold and fails on missing evidence by default. Added a composite GitHub Action with a Markdown job summary and examples for GitHub Actions and Azure Pipelines.
+
 ## 0.7.0
 
-configuration auditing
+`Test-SHIRConfiguration` checks online node redundancy, version drift, diagnostic logs and metric alert rules scoped directly to the factory. Alert delivery still needs separate verification.
+
 ## 0.6.0
 
-multi environment
+`Invoke-SHIRFleetReport` checks each environment’s subscription context and returns its health and peak queue depth. Collection runs serially by default and supports up to eight parallel workers.
+
 ## 0.5.0
 
-reporting notifications
+Added standalone HTML reports and opt-in Teams notifications with `Send-SHIRDigest`. The digest suppresses repeat notifications for the same target, runtime, UTC report date and health state after a successful send.
+
 ## 0.4.0
 
-historical baselines
+`Compare-SHIRBaseline` compares daily means with the previous 7 or 30 days for the same target and runtime. It distinguishes missing history from a zero baseline where relative change is undefined.
+
 ## 0.3.0
 
-bottleneck analysis
+`Get-SHIRBottleneck` matches queue observations with high CPU or low memory at the same timestamp. It reports current node job saturation separately.
+
 ## 0.2.0
 
-pipeline analytics
+`Get-SHIRPipelinePerformance` counts failures across the factory and measures copies attributed to the selected runtime. It flags incomplete activity details when queries fail or the number of runs exceeds the limit.
 
 ## 0.1.0
 

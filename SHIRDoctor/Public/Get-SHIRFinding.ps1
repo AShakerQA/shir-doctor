@@ -79,10 +79,13 @@ function Get-SHIRFinding {
     if ($missing.Count) {
         $advice = 'Review collection errors and run Test-SHIRPrerequisite.'
         if ($Report.CollectionErrors.Code -contains 'MissingCommand' -or
+            $Report.NodeWorkload.Metrics.Code -contains 'MissingCommand' -or
+            $Report.NodeWorkload.VM.CollectionErrors.Code -contains 'MissingCommand' -or
             $missing -contains 'Pipeline query failed (MissingCommand)' -or $pipeline.InspectionErrors.MissingCommand -or
             $Report.Guest.QueryErrors.Perf -eq 'MissingCommand' -or $Report.Guest.QueryErrors.InsightsMetrics -eq 'MissingCommand' -or
             $Report.Dependencies.Errors -like '*/MissingCommand' -or $Report.Timeline.Errors -like '*/MissingCommand') {
-            $modules = Get-SHIRAzModuleName $Report.Requested.VM $Report.Requested.Guest
+            $usesVM = $Report.Requested.VM -or ($Report.NodeWorkload | Where-Object VMName)
+            $modules = Get-SHIRAzModuleName $usesVM $Report.Requested.Guest
             $advice = "Azure command unavailable. Check $($modules -join ', ') on the runner. Install missing modules from your approved source and rerun Test-SHIRPrerequisite."
         }
         Format-Finding DATA001 Warning 'Incomplete evidence' @{
