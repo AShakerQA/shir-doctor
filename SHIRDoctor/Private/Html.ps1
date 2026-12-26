@@ -49,6 +49,7 @@ details{margin:12px 0}meter{width:min(300px,40vw)}li{overflow-wrap:anywhere}th{c
         "<header><small>SHIRDOCTOR / OPERATIONS</small><h1>$(Format-Cell $Report.Runtime)</h1>$(Format-Cell $Report.Hours) $unit ending $(Format-Cell (([datetimeoffset]$Report.EndUtc).UtcDateTime.ToString('u')))</header>"
         "<div class='grid'><article>Runtime and VM<strong class='$tone'>$(Format-Cell $a.Health)</strong></article><article>Evidence<strong>$coverage</strong></article>"
         if ($vm) { "<article>Peak VM CPU (%)<strong>$(Format-Cell $(if ($null -ne $vm.PeakCPU) { [math]::Round([double]$vm.PeakCPU,2) }))</strong></article>" }
+        if ($Report.ServiceLevels) { Format-ReportTable 'Daily factory service levels (updates in UTC day)' $Report.ServiceLevels ([ordered]@{Pipeline='Pipeline';Expected='Minimum';Observed='Observed';State='Outcome'}) }
         if ($p) { "<article>Factory failures<strong>$(Format-Cell $p.FactoryFailures) / $(Format-Cell $p.FactoryRuns)</strong></article>" }
         '</div>'
         if ($Report.Components) { Format-ReportTable "Components" @([pscustomobject]$Report.Components) ([ordered]@{Nodes="Nodes";VM="VM power";Telemetry="Telemetry";Guest="Guest";Factory="Factory"}) }
