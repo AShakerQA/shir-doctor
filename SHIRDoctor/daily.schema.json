@@ -37,6 +37,12 @@
     "NodeWorkload": {"type":"array","items":{"type":"object","required":["Node","Metrics","Verified"]}},
     "Plan": {"type":"object","required":["State","RequiredWindows","VerifiedWindows","Resilience"]},
     "Findings": {"type":"array","items":{"type":"object","required":["RuleId","Severity","Recommendation","Evidence"]}},
+    "Availability": {"type":"object","required":["OnlineMinutes","ZeroMinutes","MixedMinutes","UnobservedMinutes","Periods"]},
+    "ServiceLevels": {"type":"array","items":{"type":"object","required":["Pipeline","State","Expected","Observed"]}},
+    "PolicyResults": {"type":"array","items":{"type":"object","required":["Rule","State","Observed","Limit"]}},
+    "Audit": {"type":"array","items":{"type":"object","required":["Check","State","Detail"]}},
+    "Dashboard": {"type":"object","required":["Rows","Changes","Recurring"]},
+    "CopyWindows": {"type":"array","items":{"type":"object","required":["RunId","Matched","Signal"]}},
     "Trends": {"type":"array"},
     "Gaps": {"type":"array","items":{"type":"string"}},
     "Complete": {"type":"boolean"}
