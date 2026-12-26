@@ -84,6 +84,7 @@ $complete = $report.Complete.ToString().ToLowerInvariant()
     if ($report.Pipeline) { "Factory failures: $($report.Pipeline.FactoryFailures) / $($report.Pipeline.FactoryRuns)" }
     if ($report.Dependencies) { "Factory references: $($report.Dependencies.Edges.Count), unresolved: $($report.Dependencies.Unresolved)" }
     if ($report.TransferAnomalies) { "Unusual transfer metrics: $($report.TransferAnomalies.Count)" }
+    if ($report.Outlook) { "Forecasts with sufficient history: $(@($report.Outlook | Where-Object State -NE InsufficientEvidence).Count) / $($report.Outlook.Count)" }
     foreach ($check in $report.PolicyResults) { "- $($check.Rule) $($check.State)" }
     foreach ($item in $report.Findings) { "- $($item.RuleId) $($item.Recommendation)" }
     foreach ($gap in $report.Gaps) { "- Missing: $gap" }

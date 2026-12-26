@@ -94,6 +94,7 @@ details{margin:12px 0}meter{width:min(300px,40vw)}li{overflow-wrap:anywhere}th{c
             '</details>'
         }
         if ($Report.TransferAnomalies) { Format-ReportTable 'Unusual daily copy medians' $Report.TransferAnomalies ([ordered]@{Pipeline='Pipeline';Activity='Activity';Role='Role';Metric='Metric';Days='Days';Typical='Typical';Current='Current';Direction='Change'}) }
+        if ($Report.Outlook) { Format-ReportTable 'Next day outlook (nominal 95% prediction interval)' $Report.Outlook ([ordered]@{Signal='Signal';Days='Days / 8';DailySlope='Change/day';Next='Estimate';Low='Lower';High='Upper';State='Assessment'}) }
         if ($Report.Audit) { Format-ReportTable 'Monitoring audit (advisory)' $Report.Audit ([ordered]@{Check='Check';State='State';Detail='Evidence'}) }
         if ($Report.Availability) {
             Format-ReportTable 'Observed node availability' @($Report.Availability) ([ordered]@{ObservedPercent='Observed %';OnlineMinutes='Online min';ZeroMinutes='Zero min';MixedMinutes='Mixed min';UnobservedMinutes='Unknown min';Interruptions='Zero periods';LongestZeroMinutes='Longest zero min'})

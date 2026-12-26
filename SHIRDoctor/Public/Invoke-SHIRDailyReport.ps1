@@ -130,6 +130,9 @@ function Invoke-SHIRDailyReport {
     if ($report.Requested.History -and $IncludePipeline) {
         $report | Add-Member -NotePropertyName TransferAnomalies -NotePropertyValue @(Get-SHIRTransferAnomaly $report $History)
     }
+    if ($report.Requested.History -and $IncludeCapacityAnalysis) {
+        $report | Add-Member -NotePropertyName Outlook -NotePropertyValue @(Get-SHIROutlook $report $History $VMCPUWarning $QueueWarning)
+    }
     $report | Add-Member -NotePropertyName CollectionMilliseconds -NotePropertyValue $clock.ElapsedMilliseconds
     $report
 }
