@@ -1,0 +1,16 @@
+name: Feature request
+description: Describe an operational question SHIRDoctor could help answer
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What decision or investigation is difficult today?
+      description: Use fictional examples. Omit real identifiers, reports and secrets.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What evidence would help, and what should happen if it is unavailable?
+    validations:
+      required: true

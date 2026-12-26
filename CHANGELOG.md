@@ -1,4 +1,8 @@
 # Changelog
+## 2.20.0
+
+Validate compatibility, large factory reporting, safe exports and accessibility. Add repository community files and offline performance checks.
+
 ## 2.19.0
 
 Support validated opt-in policies for VM CPU, guest floors, queue duration, online nodes and factory failure percentage.

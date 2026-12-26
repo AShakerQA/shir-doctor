@@ -10,6 +10,7 @@ $env:GITHUB_WORKSPACE=$env:GITHUB_ACTION_PATH=$PSScriptRoot
 $env:GITHUB_OUTPUT="$PSScriptRoot/outputs"
 $env:GITHUB_STEP_SUMMARY="$PSScriptRoot/summary"
 $env:SHIR_SUB='demo'
+$env:SHIR_POLICY='{"thresholds":{"minimumOnlineNodes":2}}'
 $env:SHIR_MODE='Report'
 $env:SHIR_GATE='Critical'
 $env:SHIR_FORMAT='All'
@@ -59,6 +60,7 @@ function global:Get-AzDataFactoryV2ActivityRun {
         $json=Get-Content "$TestDrive/reports/shir-doctor.json" -Raw
         Test-Json -Json $json -SchemaFile "$TestDrive/SHIRDoctor/daily.schema.json" | Should -BeTrue
         $r=$json | ConvertFrom-Json
+        $r.PolicyResults[0].State | Should -Be Breach
         $r.Findings.RuleId | Should -Contain SHIR003
         $r.Capacity.State | Should -Be Unknown
         $r.Plan.EstimatedMonthlyCost.Difference | Should -Be 73

@@ -7,6 +7,16 @@ function Get-SHIRServiceLevel {
     #>
     param([AllowNull()]$Pipeline,[Parameter(Mandatory)][array]$Schedule)
     Assert-SHIRSchedule $Schedule
+    $deliveries=@{}
+    if ($Schedule.minimumFilesWritten) {
+        foreach ($copy in $Pipeline.Copies) {
+            if ($copy.RunId -and $copy.Status -eq 'Succeeded' -and $copy.Role -eq 'Delivery') {
+                $id=[string]$copy.RunId
+                if (!$deliveries.ContainsKey($id)) { $deliveries[$id]=[Collections.Generic.List[object]]::new() }
+                $deliveries[$id].Add($copy)
+            }
+        }
+    }
     foreach ($item in $Schedule) {
         $runs=@($Pipeline.ObservedRuns | Where-Object Pipeline -EQ $item.name)
         $unknown=!$Pipeline -or $Pipeline.Incomplete -or $null -eq $Pipeline.ObservedRuns
@@ -20,7 +30,7 @@ function Get-SHIRServiceLevel {
             if ($item.deadlineUtc -and $finish -gt ([datetimeoffset]$Pipeline.WindowStart).UtcDateTime.Add([timespan]::ParseExact($item.deadlineUtc,'hh\:mm',$null))) { $late=$true }
             if ($item.maximumDurationMinutes -and $elapsed -gt $item.maximumDurationMinutes) { $slow=$true }
             if ($item.minimumFilesWritten) {
-                $writes=@($Pipeline.Copies | Where-Object { $_.RunId -eq $run.RunId -and $_.Status -eq 'Succeeded' -and $_.Role -eq 'Delivery' })
+                $writes=$deliveries[[string]$run.RunId]
                 if (!$writes -or @($writes | Where-Object { $null -eq $_.FilesWritten }).Count) { $unknown=$true }
                 elseif (($writes | Measure-Object FilesWritten -Sum).Sum -lt $item.minimumFilesWritten) { $short=$true }
             }

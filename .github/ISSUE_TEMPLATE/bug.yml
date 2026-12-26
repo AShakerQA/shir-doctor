@@ -1,0 +1,27 @@
+name: Bug report
+description: Describe a reproducible problem with a command, action or report
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Use synthetic data only. Never paste credentials, raw reports, screenshots of production, resource IDs or logs. Report vulnerabilities privately following [SECURITY.md](https://github.com/AShakerQA/shir-doctor/blob/main/SECURITY.md).
+  - type: input
+    id: environment
+    attributes:
+      label: Module version or action commit, PowerShell version and OS
+      placeholder: SHIRDoctor 2.x, PowerShell 7.4, Windows
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Minimal steps with fictional names and values
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and observed behaviour
+      description: Include the relevant rule ID or sanitised failure category when available.
+    validations:
+      required: true

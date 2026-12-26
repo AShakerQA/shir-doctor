@@ -35,7 +35,7 @@ function Get-SHIRDashboard($Report,$History,$Days) {
 }
 
 function ConvertTo-SHIRHeatmap($Rows) {
-    '<section><h2>Mean queue by hour</h2><p>Hours since each UTC start. A dash means incomplete coverage.</p><div class="scroll" tabindex="0"><table><thead><tr><th>Start UTC</th>'
+    '<section><h2>Mean queue by hour</h2><p>Hours since each UTC start. A dash means incomplete coverage.</p><div class="scroll" tabindex="0" role="region" aria-label="Hourly queue means"><table><thead><tr><th>Start UTC</th>'
     foreach ($i in 0..23) { "<th>+$i</th>" }
     '</tr></thead><tbody>'
     foreach ($row in $Rows) {

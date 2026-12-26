@@ -1,6 +1,6 @@
 @{
     RootModule        = 'SHIRDoctor.psm1'
-    ModuleVersion     = '2.19.0'
+    ModuleVersion     = '2.20.0'
     GUID              = '427d4911-98c2-41ce-8042-4146dde19a62'
     Author            = 'AShakerQA'
     Description       = 'Generate daily HTML, JSON and Markdown health reports for Azure Data Factory self-hosted integration runtimes (SHIR). Check node status, queues, VM metrics, pipeline failures, copy throughput and capacity.'
@@ -14,7 +14,7 @@
             Tags         = @('Azure', 'DataFactory', 'SHIR', 'Monitoring', 'AzureMonitor', 'LogAnalytics', 'Reporting')
             ProjectUri   = 'https://github.com/AShakerQA/shir-doctor'
             LicenseUri   = 'https://github.com/AShakerQA/shir-doctor/blob/main/LICENSE'
-            ReleaseNotes = '2.19.0 Support validated opt-in policies for VM CPU, guest floors, queue duration, online nodes and factory failure percentage. See https://github.com/AShakerQA/shir-doctor/blob/main/CHANGELOG.md#2190'
+            ReleaseNotes = '2.20.0 Validate compatibility, large factory reporting, safe exports and accessibility. Add repository community files and offline performance checks. See https://github.com/AShakerQA/shir-doctor/blob/main/CHANGELOG.md#2200'
         }
     }
 }
