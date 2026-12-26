@@ -6,7 +6,8 @@ function ConvertTo-SHIRCopyObservation {
         $details = $details.ToString()
     }
     if ($details -is [string]) {
-        try { $details = ConvertFrom-Json $details -NoEnumerate -ErrorAction Stop }
+        if ($details.Length -gt 1MB) { return @{Incomplete = $true; Copy = $null} }
+        try { $details = ConvertFrom-Json $details -Depth 32 -NoEnumerate -ErrorAction Stop }
         catch { return @{Incomplete = $true; Copy = $null} }
     }
     if ($details -is [array] -or $details.effectiveIntegrationRuntime -isnot [string] -or
@@ -64,27 +65,38 @@ function Get-SHIRPipelineSummary {
     $issues = [Collections.Generic.List[object]]::new()
     $lastSuccess = @{}
     foreach ($run in $runs) {
+        if (($run.RunId -isnot [string] -and $run.RunId -isnot [guid]) -or
+            [string]$run.RunId -cnotmatch '\A[A-Za-z0-9_-]{1,128}\z') { throw 'Invalid pipeline run ID.' }
         $name = [string]$run.PipelineName
         if ($run.Status -eq 'Succeeded' -and $run.RunEnd) {
             $utc = ([datetimeoffset]$run.RunEnd).UtcDateTime
             if ($utc -gt $lastSuccess[$name]) { $lastSuccess[$name] = $utc }
         }
     }
-    $selected = [math]::Min($runs.Count, $MaxRuns)
+    $selected = 0
+    $remaining = 20000
     $copies = @(foreach ($run in $runs | Sort-Object LastUpdated -Descending | Select-Object -First $MaxRuns) {
+            if (!$remaining) {
+                $codes['EvidenceLimit']++
+                $incomplete = $true
+                break
+            }
+            $selected++
             $argsForRun = $scope + @{
                 PipelineRunId    = $run.RunId
                 RunStartedAfter  = $start
                 RunStartedBefore = $End
             }
-            try { $activities = @(Invoke-SHIRRead Get-AzDataFactoryV2ActivityRun $argsForRun $Context) }
+            try { $activities = @(Invoke-SHIRRead Get-AzDataFactoryV2ActivityRun $argsForRun $Context -MaxResults $remaining) }
             catch {
                 $code = Get-SHIRFailureCode $_
                 $codes[$code]++
                 $failures++
                 $incomplete = $true
+                if ($code -eq 'EvidenceLimit') { break }
                 continue
             }
+            $remaining -= $activities.Count
             $breakdowns.Add((Get-SHIRPipelineBreakdown -Run $run -Activities $activities))
             foreach ($activity in $activities) {
                 if ($activity.Status -eq 'Failed') {

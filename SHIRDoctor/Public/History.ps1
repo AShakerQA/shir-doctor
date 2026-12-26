@@ -9,9 +9,16 @@ function Save-SHIRHistory {
     Assert-SHIRLocalPath $Directory
     $root = Get-Item -LiteralPath $Directory -ErrorAction Stop
     if ($root -isnot [IO.DirectoryInfo] -or $Report.Hours -ne 24) { throw 'Expected a directory and a daily report.' }
-    $json = ConvertTo-Json -InputObject $Report -Depth 16
-    if (!(Test-Json -Json $json -SchemaFile "$PSScriptRoot/../daily.schema.json" -ErrorAction Stop)) { throw 'Invalid daily report.' }
-    $stamp = ([datetimeoffset]$Report.EndUtc).UtcDateTime.ToString('yyyyMMdd-HHmm')
+    try {
+        $json = ConvertTo-Json -InputObject $Report -Depth 16 -WarningAction Stop -ErrorAction Stop
+        $end = Get-SHIRMinute $Report.EndUtc
+    }
+    catch { throw 'Invalid daily snapshot.' }
+    if ([Text.Encoding]::UTF8.GetByteCount($json + [Environment]::NewLine) -gt 16MB) {
+        throw 'Daily snapshot exceeds 16 MiB.'
+    }
+    Assert-SHIRSnapshot $Report $json $end
+    $stamp = $end.ToString('yyyyMMdd-HHmm')
     $dest = Join-Path $root.FullName "shir-$stamp.json"
     if ($KeepExisting -and [IO.File]::Exists($dest)) {
         $prior = Import-SHIRHistory $Directory ([datetimeoffset]$Report.EndUtc).AddDays(1) | Select-Object -First 1
@@ -20,17 +27,7 @@ function Save-SHIRHistory {
         }
         return $dest
     }
-    $temp = Join-Path $root.FullName ([guid]::NewGuid().ToString() + '.tmp')
-    $stream = [IO.File]::Open($temp, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
-    try {
-        try { $stream.Write([Text.Encoding]::UTF8.GetBytes($json)) }
-        finally { $stream.Dispose() }
-        [IO.File]::Move($temp, $dest)
-    }
-    catch {
-        [IO.File]::Delete($temp)
-        throw
-    }
+    Write-SHIRPrivateFile $dest $json -NoClobber
     $dest
 }
 
@@ -49,15 +46,18 @@ function Import-SHIRHistory {
     Assert-SHIRLocalPath $Directory
     $root = Get-Item -LiteralPath $Directory -ErrorAction Stop
     if ($root -isnot [IO.DirectoryInfo]) { throw 'Expected a directory.' }
+    $remaining = 64MB
     foreach ($age in 1..$Days) {
         $time = (Get-SHIRMinute $EndUtc).AddDays(-$age)
         $file = Join-Path $root.FullName ('shir-' + $time.ToString('yyyyMMdd-HHmm') + '.json')
         if (![IO.File]::Exists($file)) { continue }
         if ([IO.File]::GetAttributes($file) -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked history file.' }
-        $json = [IO.File]::ReadAllText($file)
-        if (!(Test-Json -Json $json -SchemaFile "$PSScriptRoot/../daily.schema.json" -ErrorAction Stop)) { throw 'Invalid history.' }
-        $prior = ConvertFrom-Json -InputObject $json -ErrorAction Stop
-        if ($prior.Hours -ne 24 -or ([datetimeoffset]$prior.EndUtc).UtcDateTime -ne $time) { throw 'History window mismatch.' }
+        try {
+            $json = Read-SHIRPrivateFile $file 16MB ([ref]$remaining)
+            $prior = ConvertFrom-Json -InputObject $json -Depth 20 -NoEnumerate -ErrorAction Stop
+        }
+        catch { throw 'Unreadable, malformed or oversized history snapshot.' }
+        Assert-SHIRSnapshot $prior $json $time
         $prior
     }
 }

@@ -21,13 +21,20 @@ function Invoke-SHIRRead {
         )]
         [string]$Command,
         [hashtable]$Arguments,
-        $Context
+        $Context,
+        [ValidateRange(1, 50000)][int]$MaxResults
     )
     if (!$Context.Subscription.Id) { throw 'An authenticated Azure context is required.' }
     for ($attempt = 1; $attempt -le 3; $attempt++) {
         try {
-            $response = & $Command @Arguments -DefaultProfile $Context -ErrorAction Stop -WarningAction SilentlyContinue
-            return $response
+            if (!$MaxResults) {
+                $response = & $Command @Arguments -DefaultProfile $Context -ErrorAction Stop -WarningAction SilentlyContinue
+                return $response
+            }
+            $response = @(& $Command @Arguments -DefaultProfile $Context -ErrorAction Stop -WarningAction SilentlyContinue |
+                    Select-Object -First ($MaxResults + 1))
+            if ($response.Count -le $MaxResults) { return $response }
+            break
         }
         catch {
             if ($attempt -eq 3 -or $_.Exception.Response.StatusCode -notin 429, 500, 502, 503, 504) {
@@ -51,6 +58,9 @@ function Invoke-SHIRRead {
             Start-Sleep -Seconds ([math]::Min(60.0, [math]::Max([double]$delay, [math]::Pow(2, $attempt - 1))))
         }
     }
+    $failure = [InvalidOperationException]::new('Azure read exceeded the reporting limit.')
+    $failure.Data['SHIRCode'] = 'EvidenceLimit'
+    throw $failure
 }
 
 function Get-SHIRWindow {
@@ -66,7 +76,7 @@ function Get-SHIRWindow {
 function Get-SHIRFailureCode {
     param($Failure)
     $code = $Failure.Exception.Data['SHIRCode']
-    if ($code -in 'Unauthenticated', 'AccessDenied', 'NotFound', 'Throttled', 'ServiceError', 'Timeout', 'MissingCommand') { return $code }
+    if ($code -in 'Unauthenticated', 'AccessDenied', 'NotFound', 'Throttled', 'ServiceError', 'Timeout', 'MissingCommand', 'EvidenceLimit') { return $code }
     'CollectionFailed'
 }
 
@@ -86,4 +96,29 @@ function Get-SHIRFactoryAlert {
     # A rule can live in another group. Always check its target resource ID.
     Invoke-SHIRRead Get-AzMetricAlertRuleV2 $Scope $Context |
         Where-Object { $_.Enabled -and $FactoryId -in $_.Scopes }
+}
+
+function Assert-SHIRResourceName {
+    param($Kind, $Name)
+
+    # These values become individual resource ID segments or exact Az selectors.
+    $pattern = switch ($Kind) {
+        Group   { '\A[\p{L}\p{Nd}_.()-]{1,90}\z' }
+        Factory { '\A[A-Za-z0-9-]{1,63}\z' }
+        Runtime { '\A[A-Za-z0-9-]{1,63}\z' }
+        VM      { '\A[A-Za-z0-9_.-]{1,64}\z' }
+        Node    { '\A[A-Za-z0-9_.-]{1,255}\z' }
+        default { throw 'Unknown resource type.' }
+    }
+    if ($Name -isnot [string] -or $Name -cnotmatch $pattern -or $Name -in '.', '..') {
+        throw "Expected one explicit $Kind name."
+    }
+}
+
+function Assert-SHIRTarget {
+    param($Group, $Factory, $Runtime)
+
+    Assert-SHIRResourceName Group $Group
+    Assert-SHIRResourceName Factory $Factory
+    Assert-SHIRResourceName Runtime $Runtime
 }

@@ -1,5 +1,50 @@
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $env:GITHUB_ACTION_PATH 'SHIRDoctor/SHIRDoctor.psd1') -Force
+
+function ConvertTo-ActionFlag([string]$Value) {
+    if ($Value -notmatch '\A(?:true|false)\z') { throw 'Expected a true or false action input.' }
+    $Value -eq 'true'
+}
+
+function ConvertTo-ActionCount([string]$Value, [int]$Default, [int]$Minimum, [int]$Maximum) {
+    if (!$Value) { return $Default }
+    $count = 0
+    if ($Value -cnotmatch '\A[0-9]{1,10}\z' -or ![int]::TryParse($Value, [ref]$count) -or
+        $count -lt $Minimum -or $count -gt $Maximum) { throw 'Invalid numeric action input.' }
+    $count
+}
+
+function Assert-ActionJsonKey([Text.Json.JsonElement]$Element) {
+    if ($Element.ValueKind -eq 'Object') {
+        $keys = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($property in $Element.EnumerateObject()) {
+            if (!$keys.Add($property.Name)) { throw 'Duplicate key.' }
+            Assert-ActionJsonKey $property.Value
+        }
+    }
+    elseif ($Element.ValueKind -eq 'Array') {
+        foreach ($item in $Element.EnumerateArray()) { Assert-ActionJsonKey $item }
+    }
+}
+
+function ConvertFrom-ActionJson([string]$Value, [string]$Name) {
+    # Check original keys before PowerShell collapses duplicate JSON properties.
+    try {
+        if ([Text.Encoding]::UTF8.GetByteCount($Value) -gt 65536) { throw 'Input too large.' }
+        $limits = [Text.Json.JsonDocumentOptions]@{MaxDepth = 8}
+        $document = [Text.Json.JsonDocument]::Parse($Value, $limits)
+        try { Assert-ActionJsonKey $document.RootElement }
+        finally { $document.Dispose() }
+        $parsed = ConvertFrom-Json -InputObject $Value -AsHashtable -NoEnumerate -Depth 8 -ErrorAction Stop
+    }
+    catch { throw "Invalid JSON for $Name." }
+    if ($Name -in 'FleetTargets', 'PipelineSchedule') {
+        if ($parsed -isnot [array] -or !$parsed.Count) { throw "Use a nonempty array for $Name." }
+    }
+    elseif ($parsed -isnot [hashtable]) { throw "Use a JSON object for $Name." }
+    return ,$parsed
+}
+
 $ctx = Get-AzContext
 if (!$env:SHIR_SUB -or $ctx.Subscription.Id -ne $env:SHIR_SUB) { throw 'Check Azure login and subscription' }
 if ($env:SHIR_MODE -notin 'Gate', 'Report') { throw 'Invalid mode' }
@@ -11,25 +56,39 @@ if ($env:SHIR_OUTPUT_DIRECTORY) {
     $directory = Join-Path $env:GITHUB_WORKSPACE $env:SHIR_OUTPUT_DIRECTORY
 }
 else { $directory = Join-Path $env:RUNNER_TEMP (New-Guid).ToString() }
+if ($directory -match '[\r\n]') { throw 'Invalid report directory path.' }
+
 $params = @{
     ResourceGroupName      = $env:SHIR_GROUP
     DataFactoryName        = $env:SHIR_FACTORY
     IntegrationRuntimeName = $env:SHIR_NAME
     Context                = $ctx
     VMName                 = $env:SHIR_VM
-    VMCPUWarning           = [int]$env:SHIR_VM_CPU_WARNING
-    LookbackHours          = [int]$env:SHIR_LOOKBACK_HOURS
-    IncludePipeline        = [bool]::Parse($env:SHIR_INCLUDE_PIPELINES)
-    IncludeGuestMetrics    = [bool]::Parse($env:SHIR_INCLUDE_GUEST_METRICS)
-    MaxRuns                = [int]$env:SHIR_MAX_RUNS
+    VMCPUWarning           = ConvertTo-ActionCount $env:SHIR_VM_CPU_WARNING 85 1 100
+    LookbackHours          = ConvertTo-ActionCount $env:SHIR_LOOKBACK_HOURS 24 1 168
+    IncludePipeline        = ConvertTo-ActionFlag $env:SHIR_INCLUDE_PIPELINES
+    IncludeGuestMetrics    = ConvertTo-ActionFlag $env:SHIR_INCLUDE_GUEST_METRICS
+    MaxRuns                = ConvertTo-ActionCount $env:SHIR_MAX_RUNS 100 1 5000
 }
-if ($env:SHIR_WORKSPACE_ID) { $params.WorkspaceId = [guid]$env:SHIR_WORKSPACE_ID }
-if ($env:SHIR_INCLUDE_CAPACITY) { $params.IncludeCapacityAnalysis = [bool]::Parse($env:SHIR_INCLUDE_CAPACITY) }
+if ($env:SHIR_WORKSPACE_ID) {
+    $workspace = [guid]::Empty
+    if (![guid]::TryParseExact($env:SHIR_WORKSPACE_ID, 'D', [ref]$workspace) -or $workspace -eq [guid]::Empty) {
+        throw 'Invalid workspace ID.'
+    }
+    $params.WorkspaceId = $workspace
+}
+if ($null -ne $env:SHIR_INCLUDE_CAPACITY) { $params.IncludeCapacityAnalysis = ConvertTo-ActionFlag $env:SHIR_INCLUDE_CAPACITY }
 if ($env:SHIR_VM_GROUP) { $params.VMResourceGroup = $env:SHIR_VM_GROUP }
-$strict = $env:SHIR_STRICT -and [bool]::Parse($env:SHIR_STRICT)
-if ($env:SHIR_MEMORY_MB) { $params.GuestMemoryFloorMB = [int]$env:SHIR_MEMORY_MB }
-if ($env:SHIR_DISK_MB) { $params.GuestDiskFloorMB = [int]$env:SHIR_DISK_MB }
-if ($env:SHIR_VOLUMES) { $params.GuestVolumes = $env:SHIR_VOLUMES -split ", *" }
+$strict = ConvertTo-ActionFlag ($env:SHIR_STRICT ?? 'false')
+if ($env:SHIR_MEMORY_MB) { $params.GuestMemoryFloorMB = ConvertTo-ActionCount $env:SHIR_MEMORY_MB 0 0 ([int]::MaxValue) }
+if ($env:SHIR_DISK_MB) { $params.GuestDiskFloorMB = ConvertTo-ActionCount $env:SHIR_DISK_MB 0 0 ([int]::MaxValue) }
+if ($env:SHIR_VOLUMES) {
+    if ($env:SHIR_VOLUMES.Length -gt 256) { throw 'Too many guest volumes.' }
+    $params.GuestVolumes = $env:SHIR_VOLUMES -split ', *'
+    if ($params.GuestVolumes.Count -gt 26 -or @($params.GuestVolumes -cnotmatch '\A[A-Za-z]:\z').Count) {
+        throw 'Specify Windows drive labels such as C:.'
+    }
+}
 
 $jsonInputs = @{
     ActivityRoles    = $env:SHIR_ROLES
@@ -42,48 +101,47 @@ $jsonInputs = @{
 }
 foreach ($name in $jsonInputs.Keys) {
     if (!$jsonInputs[$name]) { continue }
-    try {
-        $value = ConvertFrom-Json -InputObject $jsonInputs[$name] -AsHashtable -NoEnumerate -ErrorAction Stop
-    }
-    catch { throw "Invalid JSON for $name." }
-
-    if ($name -in 'FleetTargets', 'PipelineSchedule') {
-        if ($value -isnot [array] -or !$value.Count) { throw "Use a nonempty array for $name." }
-    }
-    elseif ($value -isnot [hashtable]) { throw "Use a JSON object for $name." }
-    $params[$name] = $value
+    $params[$name] = ConvertFrom-ActionJson $jsonInputs[$name] $name
 }
 
-if ($env:SHIR_NODE_STATS) { $params.IncludeNodeWorkload = [bool]::Parse($env:SHIR_NODE_STATS) }
+if ($null -ne $env:SHIR_NODE_STATS) { $params.IncludeNodeWorkload = ConvertTo-ActionFlag $env:SHIR_NODE_STATS }
 if ($params.PipelineSchedule) { $params.EndUtc = [datetime]::UtcNow.Date }
-$redact = $env:SHIR_REDACT -and [bool]::Parse($env:SHIR_REDACT)
+$redact = ConvertTo-ActionFlag ($env:SHIR_REDACT ?? 'false')
 if ($env:SHIR_HISTORY) {
     if ($redact) { throw 'Redacted exports cannot use detailed history.' }
     if ($env:SHIR_HISTORY -cnotmatch '\A[a-zA-Z0-9_-]{1,80}\z' -or $params.LookbackHours -ne 24) { throw 'Use a simple folder name and 24-hour history' }
     $historyPath = Join-Path $env:GITHUB_WORKSPACE $env:SHIR_HISTORY
-    $folder = Get-Item -LiteralPath $historyPath -Force -ErrorAction Stop
-    if ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Use a real history folder' }
     $params.EndUtc = [datetime]::UtcNow.Date
-    $params.BaselineDays = [int]$env:SHIR_DAYS
-    $params.History = @(Import-SHIRHistory $historyPath $params.EndUtc $params.BaselineDays)
+    $params.BaselineDays = ConvertTo-ActionCount $env:SHIR_DAYS 7 7 30
+    if ($params.BaselineDays -notin 7, 30) { throw 'Select 7 or 30 baseline days.' }
+    try { $params.History = @(Import-SHIRHistory $historyPath $params.EndUtc $params.BaselineDays) }
+    catch { throw 'Could not read trusted history.' }
 }
-if ($env:SHIR_DEPENDENCIES) { $params.IncludeDependencies = [bool]::Parse($env:SHIR_DEPENDENCIES) }
-if ($env:SHIR_LOG) { $params.IncludeActivityLog = [bool]::Parse($env:SHIR_LOG) }
-if ($env:SHIR_AUDIT) { $params.IncludeAudit = [bool]::Parse($env:SHIR_AUDIT) }
-if ($env:SHIR_FACTORY_ALERTS) { $params.FactoryGroupAlertsOnly = [bool]::Parse($env:SHIR_FACTORY_ALERTS) }
+if ($null -ne $env:SHIR_DEPENDENCIES) { $params.IncludeDependencies = ConvertTo-ActionFlag $env:SHIR_DEPENDENCIES }
+if ($null -ne $env:SHIR_LOG) { $params.IncludeActivityLog = ConvertTo-ActionFlag $env:SHIR_LOG }
+if ($null -ne $env:SHIR_AUDIT) { $params.IncludeAudit = ConvertTo-ActionFlag $env:SHIR_AUDIT }
+if ($null -ne $env:SHIR_FACTORY_ALERTS) { $params.FactoryGroupAlertsOnly = ConvertTo-ActionFlag $env:SHIR_FACTORY_ALERTS }
 
 try { $report = Invoke-SHIRDailyReport @params }
 catch { throw 'Daily report collection failed. Verify inputs and Azure read permissions.' }
 
 $null = New-Item -ItemType Directory -Path $directory
+if (!$IsWindows) {
+    [IO.File]::SetUnixFileMode($directory, [IO.UnixFileMode]'UserRead, UserWrite, UserExecute')
+}
 foreach ($format in $extensions.Keys) {
     if ($env:SHIR_FORMAT -in 'All', $format) {
         Export-SHIRReport $report (Join-Path $directory "shir-doctor.$($extensions[$format])") $format -RedactIdentifiers:$redact
     }
 }
-if ($env:SHIR_HISTORY) { $null = Save-SHIRHistory $report $historyPath -KeepExisting }
+if ($env:SHIR_HISTORY) {
+    try { $null = Save-SHIRHistory $report $historyPath -KeepExisting }
+    catch { throw 'Could not save trusted history.' }
+}
 
 $health = $report.Assessment.Health
+if ($health -isnot [string] -or $health -cnotin 'Healthy', 'Warning', 'Critical', 'Unknown' -or
+    $report.Complete -isnot [bool]) { throw 'Unexpected action output.' }
 $complete = $report.Complete.ToString().ToLowerInvariant()
 @("directory=$directory", "health=$health", "complete=$complete") | Add-Content -LiteralPath $env:GITHUB_OUTPUT
 @(

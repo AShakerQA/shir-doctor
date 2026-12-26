@@ -7,6 +7,14 @@ function Get-SHIRServiceLevel {
     #>
     param([AllowNull()]$Pipeline, [Parameter(Mandatory)][array]$Schedule)
     Assert-SHIRSchedule $Schedule
+    # Scan factory history once, even when many pipelines have daily targets.
+    $byPipeline = @{}
+    foreach ($target in $Schedule) { $byPipeline[$target.name] = [Collections.Generic.List[object]]::new() }
+    foreach ($run in $Pipeline.ObservedRuns) {
+        $bucket = $byPipeline[[string]$run.Pipeline]
+        if ($null -ne $bucket) { $bucket.Add($run) }
+    }
+
     $deliveries = @{}
     if ($Schedule.minimumFilesWritten) {
         foreach ($copy in $Pipeline.Copies) {
@@ -18,7 +26,7 @@ function Get-SHIRServiceLevel {
         }
     }
     foreach ($item in $Schedule) {
-        $runs = @($Pipeline.ObservedRuns | Where-Object Pipeline -EQ $item.name)
+        $runs = $byPipeline[$item.name]
         $unknown = !$Pipeline -or $Pipeline.Incomplete -or $null -eq $Pipeline.ObservedRuns
         $late = $slow = $failed = $short = $false
         foreach ($run in $runs) {

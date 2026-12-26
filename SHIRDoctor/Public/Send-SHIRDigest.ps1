@@ -13,14 +13,19 @@ function Send-SHIRDigest {
         [Parameter(Mandatory)][string]$StatePath
     )
     Assert-SHIRLocalPath $StatePath
-    $uri = [uri]([pscredential]::new('url', $Webhook).GetNetworkCredential().Password)
-    if ($uri.Scheme -ne 'https' -or $uri.Host -ne $AllowedHost -or $uri.UserInfo -or $uri.Port -ne 443) { throw 'Webhook origin rejected.' }
+    $uri = $null
+    $credential = [pscredential]::new('url', $Webhook)
+    $valid = [uri]::TryCreate($credential.GetNetworkCredential().Password, [UriKind]::Absolute, [ref]$uri)
+    if (!$valid -or $uri.Scheme -ne 'https' -or $uri.Host -ne $AllowedHost -or
+        $uri.UserInfo -or $uri.Fragment -or $uri.Port -ne 443) {
+        throw 'Webhook origin rejected.'
+    }
     $a = $Report.Assessment
     $day = ([datetime]$Report.EndUtc).ToUniversalTime().ToString('yyyy-MM-dd')
     $gaps = @($Report.Gaps ?? $a.Missing ?? @())
     $signature = ($gaps | Sort-Object -Unique) -join "|"
     $key = "$day/$($Report.Target)/$($Report.Runtime)/$($a.Health)/$signature"
-    if ((Test-Path -LiteralPath $StatePath) -and (Get-Content -LiteralPath $StatePath -Raw).Trim() -eq $key) { return 'Duplicate' }
+    if ((Test-Path -LiteralPath $StatePath) -and (Read-SHIRPrivateFile $StatePath 64KB).Trim() -eq $key) { return 'Duplicate' }
     $card = @{
         type    = 'AdaptiveCard'
         version = '1.4'
@@ -59,7 +64,7 @@ function Send-SHIRDigest {
             $null = Invoke-RestMethod @request
         }
         catch { throw 'Webhook delivery failed.' }
-        Set-Content -LiteralPath $StatePath -Value $key -ErrorAction Stop
+        Write-SHIRPrivateFile $StatePath $key
         'Sent'
     }
 }

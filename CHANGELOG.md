@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.30.3
+
+Harden daily report inputs, Azure query limits, evidence checks and private file handling. Reject ambiguous resource selectors and mark incomplete pipeline inspection explicitly. Package only files in the module inventory.
+
 ## 2.30.2
 
 Simplify daily reporting and dashboard rendering. Compare audit evidence before calculating drift. Tighten gate checks and split the quick start from the reference guides.
