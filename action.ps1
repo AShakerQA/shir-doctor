@@ -56,6 +56,7 @@ if ($env:SHIR_POLICY) {
     if ($policy -isnot [hashtable]) { throw 'Use a JSON object for policy.' }
     $params.Policy=$policy
 }
+if ($env:SHIR_DEPENDENCIES) { $params.IncludeDependencies=[bool]::Parse($env:SHIR_DEPENDENCIES) }
 if ($env:SHIR_AUDIT) { $params.IncludeAudit=[bool]::Parse($env:SHIR_AUDIT) }
 if ($env:SHIR_SCHEDULE) {
     $schedule=ConvertFrom-Json $env:SHIR_SCHEDULE -AsHashtable -NoEnumerate
@@ -81,6 +82,7 @@ $complete = $report.Complete.ToString().ToLowerInvariant()
     "Nodes online: $(@($report.Nodes | Where-Object Status -EQ Online).Count) / $($report.Nodes.Count)"
     if ($report.VM) { "Peak VM CPU (%): $($report.VM.PeakCPU)" }
     if ($report.Pipeline) { "Factory failures: $($report.Pipeline.FactoryFailures) / $($report.Pipeline.FactoryRuns)" }
+    if ($report.Dependencies) { "Factory references: $($report.Dependencies.Edges.Count), unresolved: $($report.Dependencies.Unresolved)" }
     foreach ($check in $report.PolicyResults) { "- $($check.Rule) $($check.State)" }
     foreach ($item in $report.Findings) { "- $($item.RuleId) $($item.Recommendation)" }
     foreach ($gap in $report.Gaps) { "- Missing: $gap" }

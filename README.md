@@ -4,18 +4,18 @@ Generate daily health reports for Azure Data Factory self-hosted integration run
 
 [Accessibility](ACCESSIBILITY.md) · [Security](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Changelog](CHANGELOG.md)
 
-## Choose how to run 2.20.0
+## Choose how to run 2.21.0
 
 - **GitHub Actions** — Start with [the daily workflow](examples/daily.yml). In another repository replace `uses: ./` with `uses: AShakerQA/shir-doctor@<full-reviewed-commit-sha>`. The action includes the module. No Marketplace listing or Gallery installation is required.
 - **PowerShell from source** — Run the quick start below from the repository root.
-- **PowerShell Gallery** — Once [SHIRDoctor 2.20.0](https://www.powershellgallery.com/packages/SHIRDoctor) is published, use the following commands instead of the relative import.
+- **PowerShell Gallery** — Once [SHIRDoctor 2.21.0](https://www.powershellgallery.com/packages/SHIRDoctor) is published, use the following commands instead of the relative import.
 
 ~~~powershell
-Install-PSResource -Name SHIRDoctor -Version 2.20.0 -Repository PSGallery -Scope CurrentUser
-Import-Module SHIRDoctor -RequiredVersion 2.20.0
+Install-PSResource -Name SHIRDoctor -Version 2.21.0 -Repository PSGallery -Scope CurrentUser
+Import-Module SHIRDoctor -RequiredVersion 2.21.0
 ~~~
 
-Upgrading from 1.x? Existing health reports and configuration retain schema 1. Use `Invoke-SHIRDailyReport` for [schema 2](SHIRDoctor/daily.schema.json) and check both `Complete` and `Assessment.Health`. See the [changelog](CHANGELOG.md#2200).
+Upgrading from 1.x? Existing health reports and configuration retain schema 1. Use `Invoke-SHIRDailyReport` for [schema 2](SHIRDoctor/daily.schema.json) and check both `Complete` and `Assessment.Health`. See the [changelog](CHANGELOG.md#2210).
 
 ## Module layout and compatibility
 
@@ -72,7 +72,7 @@ One-minute runtime averages cover the last 24 hours by default. Memory is in byt
 
 CPUWarning (85 percent) applies to peak runtime CPU; VMCPUWarning (85 percent) separately applies to peak VM platform CPU when a VM is supplied. QueueWarning (10 tasks) applies to peak queue depth. Set either CPU threshold independently; fleet targets may include VMCPUWarning and the composite action accepts vm-cpu-warning. These are review cues, not sizing recommendations. A constant CPU value can also indicate suspect data, but the default assessment does not establish whether a constant value is genuine.
 
-Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer 1.24.0. Offline tests use synthetic fixtures. CI checks the manifest, changelog, static analysis, 95% command coverage and packaged module import. Packaging writes dist/SHIRDoctor. The [Publish SHIRDoctor workflow](.github/workflows/publish.yml) runs manually on `main`. For 2.20.0 enter `2.20.0` in `expected_version`. The workflow verifies and publishes the package to PowerShell Gallery. A GitHub release and optional Marketplace listing are separate steps.
+Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer 1.24.0. Offline tests use synthetic fixtures. CI checks the manifest, changelog, static analysis, 95% command coverage and packaged module import. Packaging writes dist/SHIRDoctor. The [Publish SHIRDoctor workflow](.github/workflows/publish.yml) runs manually on `main`. For 2.21.0 enter `2.21.0` in `expected_version`. The workflow verifies and publishes the package to PowerShell Gallery. A GitHub release and optional Marketplace listing are separate steps.
 
 ## Get-SHIRPipelinePerformance
 
@@ -239,3 +239,7 @@ Enable history to compare the current UTC window with 7 or 30 earlier windows. E
 Pass [policy JSON](examples/policy.json) as the monitoring-policy action input or use -Policy (Get-Content ./examples/policy.json -Raw | ConvertFrom-Json -AsHashtable). Select only the integer thresholds needed. Enable the relevant VM, pipeline and guest collectors and specify guest-volumes for disk checks. The policy never adds Azure requests. Missing evidence yields Unknown and a gap. Gate mode rejects any policy breach even at Critical severity. Report mode remains advisory. Default health and findings stay independent.
 
 Limits are inclusive. cpuWarningPercent checks peak VM CPU percent. Guest floors apply to observed minimum MiB and the lowest selected drive in GiB. Queue uses the longest attributed copy queue. Failure percent uses failed divided by successful plus failed factory runs. Node count is a snapshot.
+
+## Factory references
+
+Set include-dependencies to true or pass -IncludeDependencies to list factory pipelines, datasets, linked services and triggers. This requires definition reads. Keep the runner and reports private. The offline edge table traces named triggers, nested activities, child pipelines, datasets and explicit runtime references. It covers the factory, including other runtimes. Dynamic references are unresolved. Implicit defaults, custom activity properties and external consumers can be absent. An empty graph cannot prove a resource is unused.

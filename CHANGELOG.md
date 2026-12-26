@@ -1,4 +1,8 @@
 # Changelog
+## 2.21.0
+
+Add opt-in read-only dependency discovery with unresolved references and offline navigation.
+
 ## 2.20.0
 
 Validate compatibility, large factory reporting, safe exports and accessibility. Add repository community files and offline performance checks.
