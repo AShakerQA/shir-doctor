@@ -89,18 +89,18 @@ function Get-SHIRReportGap($Report) {
 # Use the same bounded, encoded text in the dashboard and the email body.
 function Format-SHIRBriefHtml($Brief) {
     if (!$Brief) { return }
-    $confidence = Format-SHIREmailText $Brief.Confidence 16
+    $confidence = Format-SHIRBoundedText $Brief.Confidence 16
     if ($Brief.Comparison -cne 'Comparable') {
         return "<p><strong>Evidence confidence</strong> $confidence &middot; Previous day unavailable or not comparable.</p>"
     }
     "<p><strong>Evidence confidence</strong> $confidence &middot; Compared with the preceding 24 hours</p>"
     $groups = @(foreach ($name in 'New', 'Recurring', 'Resolved') {
-        if ($Brief.$name) { "<strong>$name</strong> $(Format-SHIREmailText ($Brief.$name -join ', ') 140)" }
+        if ($Brief.$name) { "<strong>$name</strong> $(Format-SHIRBoundedText ($Brief.$name -join ', ') 140)" }
     })
     if ($groups) {
         "<p>$($groups -join ' &middot; ')<br><small>Resolved means the rule was no longer observed. Confirm recovery separately.</small></p>"
     } else { '<p>No comparable rules triggered on either day.</p>' }
-    if ($Brief.Changes) { "<p>$(Format-SHIREmailText ($Brief.Changes -join ' / ') 440)</p>" }
+    if ($Brief.Changes) { "<p>$(Format-SHIRBoundedText ($Brief.Changes -join ' / ') 440)</p>" }
 }
 
 function Format-SHIRAttention($Report, $Detailed) {

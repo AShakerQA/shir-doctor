@@ -55,6 +55,16 @@ article { min-width:0; border-radius:10px; background:var(--soft); padding:14px 
 article p { margin:3px 0 8px; font-size:13px }
 article svg { display:block; width:100%; height:82px }
 .axis { display:flex; justify-content:space-between; margin-top:4px; font-size:12px }
+.copy-group { margin-top:14px; font-variant-numeric:tabular-nums }
+.copy-scale { display:flex; flex-wrap:wrap; justify-content:space-between; gap:2px 12px; font-size:13px; background:var(--soft); padding:8px 12px; border-radius:8px }
+.copy-lanes { list-style:none; padding:0; margin:0 }
+.copy-lanes li { display:grid; grid-template-columns:minmax(0,24%) minmax(0,1fr); gap:16px; align-items:center; margin:0; padding:10px 12px; font-size:14px; border-bottom:1px solid var(--line) }
+.copy-track { position:relative; margin:6px 0; height:10px; border-radius:3px; background:var(--soft); overflow:hidden }
+.copy-bar { position:absolute; border-top:10px solid var(--muted); border-radius:3px; min-width:2px }
+.copy-bar.Delivery { border-color:var(--accent) }
+.copy-bar.Archive { border-color:#3864a0 }
+.copy-bar.Staging { border-color:#7751a2 }
+.copy-bar.Backup { border-color:#965515 }
 details { margin-top:12px; border-top:1px solid var(--line) }
 summary { cursor:pointer; padding:10px 0 3px; color:var(--accent); font-size:14px; font-weight:650 }
 summary::marker { font-size:12px }
@@ -91,6 +101,7 @@ footer a { float:right; margin-left:20px }
     .metrics div { padding:0 10px }
     nav { gap:0 14px }
     .charts,.finding { grid-template-columns:1fr }
+    .copy-lanes li { grid-template-columns:1fr; gap:4px; padding:10px 0 }
     .finding { gap:6px; justify-items:start }
     .facts { grid-template-columns:repeat(2,minmax(0,1fr)) }
     dd { font-size:15px }
@@ -123,6 +134,10 @@ footer a { float:right; margin-left:20px }
     details[open] { margin-bottom:0 }
     summary,details[open] > summary { display:block; padding:3pt 0 1pt; font-size:9pt }
     .table { margin:6pt 0 3pt }
+    .copy-group { margin-top:6pt }
+    .copy-scale,.copy-lanes li { font-size:8pt; padding:4pt; gap:4pt }
+    .copy-track { height:4pt; margin:2pt 0 }
+    .copy-bar { border-top-width:4pt }
     .scroll { overflow:visible; margin-top:3pt }
     th,td { font-size:8pt; padding:3px; overflow-wrap:anywhere }
     .heatmap th,.heatmap td { white-space:normal; padding:1px; font-size:6pt }

@@ -1,12 +1,3 @@
-function Format-SHIREmailText($Value, $Limit = 100) {
-    $text = [string]$Value -replace '[\p{Cc}\p{Cf}]', ' '
-    if ($text.Length -gt $Limit) {
-        if ([char]::IsHighSurrogate($text[$Limit - 1])) { $Limit-- }
-        $text = $text.Substring(0, $Limit) + [char]0x2026
-    }
-    Format-SHIRCell $text
-}
-
 function Format-SHIREmailMetric($Label, $Value, $Note, $Color = '#122c47', [switch]$FullWidth) {
     $size = if ($FullWidth) { 'colspan="2" width="100%"' } else { 'width="50%"' }
     "<td $size valign='top' style='padding:14px;border:1px solid #dce5ea'>"
@@ -18,7 +9,7 @@ function Format-SHIREmailMetric($Label, $Value, $Note, $Color = '#122c47', [swit
 function Format-SHIREmailMetricTable($Report, $Header) {
     $color = switch ($Header.Tone) { ok { '#086553' } bad { '#a32433' } default { '#904606' } }
     '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;table-layout:fixed"><tr>'
-    $health = Format-SHIREmailText $Report.Assessment.Health 32
+    $health = Format-SHIRBoundedText $Report.Assessment.Health 32
     Format-SHIREmailMetric $Header.HealthLabel $health "Required data: $($Header.Coverage)" $color -FullWidth:(!$Report.Availability)
     if ($Report.Availability) {
         Format-SHIREmailMetric 'Node availability' $Header.Percent $Header.AvailabilityNote
@@ -57,9 +48,9 @@ function Format-SHIREmailReview($Report) {
             Advisory { 'background-color:#e2edf8;color:#214d70' }
             default { 'background-color:#ffedcd;color:#824100' }
         }
-        "<p style='margin:12px 0 4px'><strong style='font-size:12px;padding:3px 6px;border-radius:4px;$badge'>$(Format-SHIREmailText $item.Level 16)</strong>"
-        "<strong>$(Format-SHIREmailText $item.Title 160)</strong></p>"
-        "<p style='margin:0 0 12px;color:#40586b'>$(Format-SHIREmailText $item.Action 280)</p>"
+        "<p style='margin:12px 0 4px'><strong style='font-size:12px;padding:3px 6px;border-radius:4px;$badge'>$(Format-SHIRBoundedText $item.Level 16)</strong>"
+        "<strong>$(Format-SHIRBoundedText $item.Title 160)</strong></p>"
+        "<p style='margin:0 0 12px;color:#40586b'>$(Format-SHIRBoundedText $item.Action 280)</p>"
     }
     if ($items.Count -gt 3) { "<p>Showing 3 of $($items.Count) findings by severity.</p>" }
 }
@@ -82,11 +73,11 @@ function Format-SHIREmailTransferTable($Report) {
     '<tr bgcolor="#eaf2f4"><th scope="col" width="34%" align="left">Activity</th><th scope="col" width="34%" align="left">Status</th><th scope="col" align="right">Written</th></tr>'
     foreach ($copy in $shown) {
         '<tr style="border-bottom:1px solid #dce5ea">'
-        $details = Format-SHIREmailText $copy.Role 32
+        $details = Format-SHIRBoundedText $copy.Role 32
         $start = Format-SHIRUtcStamp $copy.StartUtc 'dd MMM HH:mm:ss'
         if ($start) { $details += " &middot; $start UTC" }
-        "<td>$(Format-SHIREmailText $copy.Activity)<br><span style='color:#506579;font-size:12px'>$details</span></td>"
-        "<td>$(Format-SHIREmailText $copy.Status 32)</td><td align='right'>$(Format-SHIRSize $copy.Bytes)</td></tr>"
+        "<td>$(Format-SHIRBoundedText $copy.Activity)<br><span style='color:#506579;font-size:12px'>$details</span></td>"
+        "<td>$(Format-SHIRBoundedText $copy.Status 32)</td><td align='right'>$(Format-SHIRSize $copy.Bytes)</td></tr>"
     }
     '</table>'
 }
@@ -120,7 +111,7 @@ function ConvertTo-SHIREmail {
     }
     else {
         $header = Get-SHIRHeaderData $Report
-        "<h1 style='font-size:24px;margin:8px 0'>$(Format-SHIREmailText $Report.Runtime)</h1>"
+        "<h1 style='font-size:24px;margin:8px 0'>$(Format-SHIRBoundedText $Report.Runtime)</h1>"
         "<div style='font-size:14px'>$($header.Window)</div></td></tr><tr><td>"
         Format-SHIREmailMetricTable $Report $header
         '</td></tr><tr><td style="padding:18px">'

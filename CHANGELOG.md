@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.34.0
+
+Compare recent [copy execution intervals](docs/reports.md#copy-execution-timeline) with queue and copy durations, overlaps and paired VM measurements in the offline dashboard. Add UTC bounds to copy windows and [seven optional Action outputs](docs/operations.md#action-outputs). Existing inputs, gate behaviour and Azure reads are unchanged.
+
 ## 2.33.0
 
 Show three priority checks, evidence confidence and material changes in the [daily brief](docs/reports.md#daily-brief). Compare eligible findings only on consecutive, compatible days. Keep the remaining evidence in the dashboard and shorten the email and GitHub summary. The optional schema 2 field `Brief` leaves gates and aggregate exports unchanged.

@@ -45,7 +45,21 @@ SHIRDoctor writes the file locally. It needs no mail credentials or extra Azure 
 
 ## Consuming the composite action
 
-For another repository, replace the local action in examples/daily.yml with `AShakerQA/shir-doctor@<reviewed-commit-sha>`. No Python or separate Gallery installation is needed. The action loads its bundled module. Report mode produces evidence even when the assessment fails. Invalid settings, authentication mismatch and file failures still fail the job. Gate mode (default) enforces Test-SHIRGate after export. Outputs are directory, health and complete. Files default to a fresh temporary directory. Use output-directory for a new simple folder name in the workspace. The action does not upload files. Restrict access and retention if you archive them, especially on self-hosted runners.
+For another repository, replace the local action in examples/daily.yml with `AShakerQA/shir-doctor@<reviewed-commit-sha>`. No Python or separate Gallery installation is needed. The action loads its bundled module. Report mode produces evidence even when the assessment fails. Invalid settings, authentication mismatch and file failures still fail the job. Gate mode (default) enforces Test-SHIRGate after export. The original outputs are `directory`, `health` and `complete`. Files default to a fresh temporary directory. Use output-directory for a new simple folder name in the workspace. The action does not upload files. Restrict access and retention if you archive them, especially on self-hosted runners.
+
+## Action outputs
+
+Use the following optional `steps.daily.outputs` values for a primary runtime. The action omits these seven outputs when redaction is enabled. Check for an empty string before numeric conversion. A reported zero is a measured value. An absent output carries no measurement.
+
+| Output | Meaning |
+| --- | --- |
+| `evidence-confidence` | Complete, Caution or Incomplete, independent of the severity |
+| `policy-breaches` | Count of observed breaches when a policy was evaluated. Check `complete` for gaps and unknown results |
+| `factory-failures` | Failed factory runs across runtimes |
+| `successful-copies`, `failed-copies` | Observed activities attributed to this runtime |
+| `peak-concurrent-copies`, `overlap-seconds` | Peak simultaneous activities and total time with two or more active copies, clipped to the report window |
+
+Factory and copy outputs require complete pipeline collection. Overlap outputs also require at least one timed copy with no skipped intervals. Overlap time counts each instant once even when three activities overlap. The dashboard shows individual activity times, which can extend beyond the window.
 
 ## Reporting limits
 

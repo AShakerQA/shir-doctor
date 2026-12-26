@@ -1,3 +1,22 @@
+function ConvertTo-SHIRUtcDate($Value) {
+    $culture = [cultureinfo]::InvariantCulture
+    if ($Value -is [datetimeoffset]) { $utc = $Value.UtcDateTime }
+    elseif ($Value -is [datetime]) {
+        # Azure can return a UTC field with no Kind. Never infer the runner's zone for it.
+        $utc = if ($Value.Kind -eq 'Local') { $Value.ToUniversalTime() } else { $Value }
+    }
+    elseif ($Value -is [string]) {
+        $parsed = [datetimeoffset]::MinValue
+        $style = [Globalization.DateTimeStyles]'AssumeUniversal, AdjustToUniversal'
+        [string[]]$formats = 'yyyy-MM-ddTHH:mm:ss.FFFFFFFK', 'yyyy-MM-ddTHH:mmK',
+            'yyyy-MM-dd HH:mm:ss.FFFFFFFK', 'yyyy-MM-dd HH:mmK'
+        if (![datetimeoffset]::TryParseExact($Value, $formats, $culture, $style, [ref]$parsed)) { return }
+        $utc = $parsed.UtcDateTime
+    }
+    else { return }
+    [datetime]::SpecifyKind($utc, [DateTimeKind]::Utc)
+}
+
 function Get-SHIRMinimumSampleCount {
     param([int]$Hours)
     # Require 95% of distinct one-minute observations in the requested window.

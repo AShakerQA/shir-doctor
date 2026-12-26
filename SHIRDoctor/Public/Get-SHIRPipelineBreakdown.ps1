@@ -6,26 +6,24 @@ function Get-SHIRPipelineBreakdown {
     Get-SHIRPipelineBreakdown -Run $run -Activities $activities
     #>
     param([Parameter(Mandatory)]$Run, [array]$Activities)
-    $valid = $Run.RunStart -and $Run.RunEnd
+    $cursor = ConvertTo-SHIRUtcDate $Run.RunStart
+    $stop = ConvertTo-SHIRUtcDate $Run.RunEnd
     $intervals = @(foreach ($item in $Activities) {
-            if (!$item.ActivityRunStart -or !$item.ActivityRunEnd) { continue }
-            $start = [datetimeoffset]$item.ActivityRunStart
-            $end = [datetimeoffset]$item.ActivityRunEnd
-            if ($end -lt $start) { continue }
+            $start = ConvertTo-SHIRUtcDate $item.ActivityRunStart
+            $end = ConvertTo-SHIRUtcDate $item.ActivityRunEnd
+            if ($null -eq $start -or $null -eq $end -or $end -lt $start) { continue }
             [pscustomobject]@{
                 Name     = $item.ActivityName
                 Type     = $item.ActivityType
                 Status   = $item.Status
-                StartUtc = $start.UtcDateTime
-                EndUtc   = $end.UtcDateTime
+                StartUtc = $start
+                EndUtc   = $end
                 Seconds  = ($end - $start).TotalSeconds
             }
         })
     $covered = 0.0
     $unobserved = $null
-    if ($valid) {
-        $cursor = ([datetimeoffset]$Run.RunStart).UtcDateTime
-        $stop = ([datetimeoffset]$Run.RunEnd).UtcDateTime
+    if ($null -ne $cursor -and $null -ne $stop) {
         $total = ($stop - $cursor).TotalSeconds
         foreach ($span in $intervals | Sort-Object StartUtc) {
             $left = if ($cursor -gt $span.StartUtc) { $cursor } else { $span.StartUtc }

@@ -11,6 +11,7 @@ $inventory = @(
     'Private/Charts.ps1'
     'Private/Components.ps1'
     'Private/Contention.ps1'
+    'Private/CopyTimelineHtml.ps1'
     'Private/Cost.ps1'
     'Private/Coverage.ps1'
     'Private/DailyEvidence.ps1'

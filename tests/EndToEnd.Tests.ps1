@@ -62,6 +62,7 @@ function global:Invoke-RestMethod { $global:sent=$true; throw 'Unexpected reques
 function global:Invoke-WebRequest { $global:sent=$true; throw 'Unexpected request' }
 & "$PSScriptRoot/action.ps1"
 $env:SHIR_REDACT='true'
+$env:GITHUB_OUTPUT="$PSScriptRoot/safe-outputs"
 $env:SHIR_OUTPUT_DIRECTORY='safe'
 $env:GITHUB_STEP_SUMMARY="$PSScriptRoot/safe-summary"
 & "$PSScriptRoot/action.ps1"
@@ -123,6 +124,16 @@ if ($global:sent) { throw 'Unexpected outbound request' }
         $r.Pipeline.Journeys[0].State | Should -Be BothSucceeded
         $r.Pipeline.FactoryRuns | Should -Be 1
         $r.Pipeline.Copies.Role | Should -Be @('Delivery','Archive')
+        $lines = Get-Content "$TestDrive/outputs"
+        $lines | Should -Contain 'evidence-confidence=Incomplete'
+        $lines | Should -Contain 'policy-breaches=1'
+        $lines | Should -Contain 'successful-copies=2'
+        $lines | Should -Contain 'failed-copies=0'
+        $lines | Should -Contain 'factory-failures=0'
+        $lines -match '^(overlap-seconds|peak-concurrent-copies)=' | Should -BeNullOrEmpty
+        $safeLines = Get-Content "$TestDrive/safe-outputs"
+        $safeLines.Count | Should -Be 3
+        $safeLines -notmatch '^(directory|health|complete)=' | Should -BeNullOrEmpty
         Get-Content "$TestDrive/outputs" | Should -Contain 'complete=false'
         Get-Content "$TestDrive/outputs" | Should -Contain 'health=Warning'
         Get-Content "$TestDrive/summary" -Raw | Should -Match 'SHIR003'

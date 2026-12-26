@@ -55,6 +55,27 @@ outputs:
   complete:
     description: Whether requested evidence is complete
     value: ${{ steps.collect.outputs.complete }}
+  evidence-confidence:
+    description: Confidence in required evidence (Complete, Caution or Incomplete). Empty in redacted mode.
+    value: ${{ steps.collect.outputs.evidence-confidence }}
+  policy-breaches:
+    description: Number of breached monitoring rules, empty without a policy. Empty in redacted mode.
+    value: ${{ steps.collect.outputs.policy-breaches }}
+  factory-failures:
+    description: Failed factory runs across all runtimes, empty without complete pipeline collection. Empty in redacted mode.
+    value: ${{ steps.collect.outputs.factory-failures }}
+  successful-copies:
+    description: Successful copy activities on the selected runtime, empty without complete pipeline collection. Empty in redacted mode.
+    value: ${{ steps.collect.outputs.successful-copies }}
+  failed-copies:
+    description: Failed copy activities on the selected runtime, empty without complete pipeline collection. Empty in redacted mode.
+    value: ${{ steps.collect.outputs.failed-copies }}
+  peak-concurrent-copies:
+    description: Peak simultaneous observed copies within the window, empty without full timing evidence. Empty in redacted mode.
+    value: ${{ steps.collect.outputs.peak-concurrent-copies }}
+  overlap-seconds:
+    description: Observed seconds with at least two active copies, empty without full timing evidence. Empty in redacted mode.
+    value: ${{ steps.collect.outputs.overlap-seconds }}
 runs:
   using: composite
   steps:

@@ -12,6 +12,15 @@ function Format-SHIRCell($Value, [switch]$Exact) {
     [Net.WebUtility]::HtmlEncode([string]$Value)
 }
 
+function Format-SHIRBoundedText($Value, $Limit = 100) {
+    $text = [string]$Value -replace '[\p{Cc}\p{Cf}]', ' '
+    if ($text.Length -gt $Limit) {
+        if ([char]::IsHighSurrogate($text[$Limit - 1])) { $Limit-- }
+        $text = $text.Substring(0, $Limit) + [char]0x2026
+    }
+    Format-SHIRCell $text
+}
+
 function Format-SHIRMemory($Bytes) {
     if (!(Test-SHIRMeasurement $Bytes)) { return '&mdash;' }
     $value = [double]$Bytes / 1GB
