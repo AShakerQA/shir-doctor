@@ -31,6 +31,12 @@ if ($env:SHIR_ROLES) {
     if ($roles -isnot [hashtable]) { throw "Activity roles must be an object" }
     $params.ActivityRoles=$roles
 }
+if ($env:SHIR_NODE_STATS) { $params.IncludeNodeWorkload=[bool]::Parse($env:SHIR_NODE_STATS) }
+if ($env:SHIR_NODE_MAP) {
+    $map=ConvertFrom-Json -InputObject $env:SHIR_NODE_MAP -AsHashtable -NoEnumerate
+    if ($map -isnot [hashtable]) { throw 'Use a JSON object for the node VM map' }
+    $params.NodeVMMap=$map
+}
 if ($env:SHIR_HISTORY) {
     if ($env:SHIR_HISTORY -cnotmatch '\A[a-zA-Z0-9_-]{1,80}\z' -or $params.LookbackHours -ne 24) { throw 'Use a simple folder name and 24-hour history' }
     $historyPath=Join-Path $env:GITHUB_WORKSPACE $env:SHIR_HISTORY

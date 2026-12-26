@@ -69,6 +69,9 @@ details{margin:12px 0}meter{width:min(300px,40vw)}li{overflow-wrap:anywhere}th{c
             '</details>'
         }
         if ($Report.CollectionErrors) { Format-ReportTable 'Collection issues' $Report.CollectionErrors ([ordered]@{Metric='Signal';Code='Reason'}) }
+        if ($Report.NodeWorkload) {
+            Format-ReportTable 'Node workload' $Report.NodeWorkload ([ordered]@{Node='Node';VMName='Mapped VM';JobSharePercent='Job share now (%)';PeakCPU='Peak CPU (%)';MinAvailableBytes='Min memory (bytes)';Verified='Verified'})
+        }
         if ($Report.Nodes) { Format-ReportTable 'Current nodes' $Report.Nodes ([ordered]@{Name='Node';Status='Status';Version='Version';Jobs='Jobs';Limit='Limit'}) }
         Format-ReportTable 'Runtime observations' $a.Summary ([ordered]@{Name='Metric';Samples='Minutes';Invalid='Rejected';Min='Min';Mean='Mean';Max='Max'})
         if ($vm) {

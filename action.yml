@@ -27,6 +27,8 @@ inputs:
   guest-volumes: { description: Comma-separated Windows drive labels, default: "" }
   history-directory: { description: Optional trusted snapshot folder in workspace, default: "" }
   baseline-days: { description: Prior daily windows (7 or 30), default: "7" }
+  include-node-workload: { description: Query registered node metrics, default: "false" }
+  node-vm-map: { description: JSON mapping from exact node names to VM names, default: "{}" }
   mode: { description: Gate or Report, default: Gate }
   format: { description: Html or Json or Markdown or All, default: All }
   output-directory: { description: New report folder name within the workspace or empty for runner temp, default: "" }
@@ -63,6 +65,8 @@ runs:
         SHIR_MAX_RUNS: ${{ inputs.max-runs }}
         SHIR_HISTORY: ${{ inputs.history-directory }}
         SHIR_DAYS: ${{ inputs.baseline-days }}
+        SHIR_NODE_STATS: ${{ inputs.include-node-workload }}
+        SHIR_NODE_MAP: ${{ inputs.node-vm-map }}
         SHIR_MODE: ${{ inputs.mode }}
         SHIR_STRICT: ${{ inputs.strict-telemetry }}
         SHIR_MEMORY_MB: ${{ inputs.guest-memory-floor-mb }}
