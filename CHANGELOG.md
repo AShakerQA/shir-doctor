@@ -1,4 +1,9 @@
 # Changelog
+
+## 2.30.2
+
+Simplify daily reporting and dashboard rendering. Compare audit evidence before calculating drift. Tighten gate checks and split the quick start from the reference guides.
+
 ## 2.30.1
 
 Harden report collection, module loading and local exports. Add optional aggregate-only reports and single-factory alert discovery in the factory resource group.

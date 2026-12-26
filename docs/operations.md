@@ -1,0 +1,71 @@
+# Run the daily workflow
+
+[SHIRDoctor](../README.md)
+
+## Daily GitHub Action rollout
+
+1. Start with [daily.yml](../examples/daily.yml) in an authorised private repository. Pin the external action to the reviewed 40-character commit. Use Report mode and workflow_dispatch first. The example schedules 07:15 UTC and leaves report retention to your workflow.
+2. Set SHIR_ACTIVITY_ROLES to a JSON object such as `{"Export/Send":"Delivery","Export/Archive":"Archive"}`. Enable pipelines and map the VM. Verify a known run against ADF Studio. The job summary includes evidence gaps and observed reliability. The HTML contains the detailed timeline, recovery and overlap tables.
+3. To compare additional targets set SHIR_FLEET_TARGETS. Use SHIR_OBJECTIVES for optional percentage targets. The example does not enable extra reads of definitions, Azure Activity Logs or audit settings.
+4. For multi-day comparisons restore a trusted, private snapshot directory before the action and persist it afterwards. Set history-directory to that folder name. A new hosted runner starts without those snapshots. History switches to completed UTC days. Collect eight comparable windows before relying on the first forecast.
+5. Consume `steps.daily.outputs.directory` in the same job. Reports stay on the runner. The GitHub job summary contains aggregate counts, findings and evidence gaps. The example does not upload report artifacts.
+
+## Consuming the composite action
+
+For another repository, replace the local action in examples/daily.yml with `AShakerQA/shir-doctor@<reviewed-commit-sha>`. No Python or separate Gallery installation is needed. The action loads its bundled module. Report mode produces evidence even when the assessment fails. Invalid settings, authentication mismatch and file failures still fail the job. Gate mode (default) enforces Test-SHIRGate after export. Outputs are directory, health and complete. Files default to a fresh temporary directory. Use output-directory for a new simple folder name in the workspace. The action does not upload files. Restrict access and retention if you archive them, especially on self-hosted runners.
+
+## Aggregate exports
+
+Set `redact-identifiers: "true"` on the action or use `Export-SHIRReport $report ./summary.md Markdown -RedactIdentifiers` with a daily report. This selects an aggregate allowlist for HTML, Markdown and JSON. The action also shortens the job summary and rejects history in this mode. The reduced JSON contains `Health`, `Complete`, `OnlineNodes` and `EvidenceGaps`. When pipeline evidence is available it also contains `FactoryRuns`, `FactoryFailures` and `SuccessfulCopies`. Keep the default detailed export for schema 2 consumers. Gate decisions still use the full in-memory report.
+
+For a private Teams message, a separate step can pass `steps.daily.outputs.health` and `steps.daily.outputs.complete` to an approved request-triggered workflow. Treat missing outputs as a collection failure. See [security guidance](../SECURITY.md).
+
+## Delivery and archive
+
+Supply `-IncludePipeline -ActivityRoles @{'Export/Send'='Delivery';Save='Archive'}` or action input `activity-roles: '{"Export/Send":"Delivery","Save":"Archive"}'` with include-pipelines enabled. Use exact names. Pipeline/activity overrides activity alone. Roles are Delivery, Archive, Staging or Backup. Unmatched copies are Unclassified. Pipeline.RoleTotals covers successful attributed writes, including repeated payloads. Never infer unique business deliveries from equal sizes.
+
+Pipeline.RunBreakdowns shows all observed factory activities for inspected runs, including other runtimes. CoveredSeconds merges overlapping intervals within the run. UnobservedSeconds may include unavailable activities or orchestration time. An unfinished run has no elapsed split. Treat run IDs and activity names as private.
+
+## Daily service levels
+
+With include-pipelines enabled, pass pipeline-schedule as a JSON array such as
+`[{"name":"Export","expectedRuns":1,"deadlineUtc":"07:00","maximumDurationMinutes":30,"minimumFilesWritten":1}]`.
+Use these exact keys. The action selects the previous completed UTC day. In PowerShell pass -PipelineSchedule with an array of hashtables and -EndUtc at midnight UTC.
+
+Expected runs are a minimum count of factory runs updated in the window. Missing means fewer updates than expected. Check ADF trigger history before diagnosing a missed start, especially for runs crossing midnight. Deadline and duration apply per run. File minimums require observed Delivery roles on this runtime. Incomplete observations produce Unknown. Results are advisory.
+
+## Monitoring policy
+
+Pass [policy JSON](../examples/policy.json) as the monitoring-policy action input or use -Policy (Get-Content ./examples/policy.json -Raw | ConvertFrom-Json -AsHashtable). Select only the integer thresholds needed. Enable the relevant VM, pipeline and guest collectors and specify guest-volumes for disk checks. The policy never adds Azure requests. Missing evidence yields Unknown and a gap. Gate mode rejects any policy breach even at Critical severity. Report mode remains advisory. Default health and findings stay independent.
+
+Limits are inclusive. cpuWarningPercent checks peak VM CPU percent. Guest floors apply to observed minimum MiB and the lowest selected drive in GiB. Queue uses the longest attributed copy queue. Failure percent uses failed divided by successful plus failed factory runs. Node count is a snapshot.
+
+## Read-only monitoring audit
+
+Audit is off by default. Set include-audit to true or pass -IncludeAudit. For one factory, also set `factory-group-alerts-only: "true"` or pass `-FactoryGroupAlertsOnly` to restrict metric alert discovery to its supplied resource group. This skips rules stored in other groups and cannot be combined with fleet targets. Without that filter, discovery uses subscription visibility. Get-SHIRAudit reads factory diagnostic settings and visible metric alert rules. With a primary VM it also reads size, extensions and data collection rule associations. Grant only approved read access. Unknown includes denied or unavailable reads and skipped evidence. Review indicates a check did not find the expected signal. Counts describe online nodes, distinct versions, enabled diagnostic settings, provisioned agents and linked rules. Alert matches require a directly scoped enabled rule, matching metric and visible action group reference. Confirm dimensions, group status, destinations and actual notification delivery separately. Audit rows are advisory.
+
+## Factory references
+
+Set include-dependencies to true or pass -IncludeDependencies to list factory pipelines, datasets, linked services and triggers. This requires definition reads. Keep the runner and reports private. The offline edge table traces named triggers, nested activities, child pipelines, datasets and explicit runtime references. It covers the factory, including other runtimes. Dynamic references are unresolved. Implicit defaults, custom activity properties and external consumers can be absent. An empty graph cannot prove a resource is unused.
+
+## Fleet dashboard
+
+Keep the standard primary target. To add runtimes in the same subscription set fleet-targets to a JSON array, for example `[{"group":"rg-demo","factory":"factory-demo","runtime":"ir-secondary","vm":"worker02","vmGroup":"compute-demo"}]`. PowerShell accepts -FleetTargets with an array of hashtables. Up to nine other runtimes are read sequentially with the same context, UTC cutoff, CPU and queue limits, optional VM and pipeline settings and per-target inspection limit. Allow for the additional reads and runner time.
+
+The comparison is advisory. Health, complete, gate and history analysis refer to the primary report. Inspect Fleet rows for individual collection status. Guest queries, audit, definition reads, activity logs, history, policy and mappings are primary-only. Runs and failures are factory-wide and repeat when runtimes share a factory. Never sum those columns. Cross-subscription reports require separate authenticated jobs.
+
+## Private history storage
+
+Use a dedicated, restricted directory per target outside version control. Save-SHIRHistory writes a schema-checked daily report by UTC cutoff without overwriting. Import-SHIRHistory reads 7 or 30 preceding matching cutoffs. The action accepts history-directory (existing simple workspace folder) and baseline-days. This selects the last completed UTC day and writes one snapshot. The action exports reports before saving history. Reruns retain the first valid snapshot for that target and cutoff. Use a fresh output directory. Daily comparisons require the same recorded node limits, VM and thresholds. Older snapshots without a comparison profile need a fresh baseline. MaxRuns defaults to 100 and allows up to 5000 sequential inspections. Higher values increase API calls and time. CollectionMilliseconds excludes exports. Restore trusted snapshots before the job and retain them privately afterwards. No remote retention or deletion is implicit. Restrict access because full reports contain identifiers.
+
+Outlier compares verified measurements with the median in either direction. The change must reach ChangePercent and exceed three scaled median absolute deviations. A zero MAD still requires a nonzero change. Insufficient history returns null. This advisory does not determine severity.
+
+## Verification and rollout
+
+The compatibility review used Az.Accounts 5.5.5, Az.DataFactory 1.20.2, Az.Monitor 8.1.0 and Az.Compute 11.12.0. Limited live tests covered runtime and VM reads and successful copy activities; failed-copy and incomplete-detail scenarios still require live validation. Run examples/benchmark.ps1 for a synthetic 7,200-observation smoke benchmark. Use `pwsh -NoProfile -File ./examples/factory-benchmark.ps1 -Runs 5000` in a fresh process for synthetic delivery and archive pairs. It measures local processing, export time, output size and peak process working set. Azure round trips are excluded. Azure SDK calls use their provider timeouts and paging. The adapter retries recognized throttling and transient HTTP responses up to three total attempts. Bound total execution with a runner deadline.
+
+Before enabling a schedule, compare a known sandbox runtime against ADF Studio and Azure Monitor for the same UTC window. Confirm the identity can read node status and metrics, check the job summary with an intentionally missing VM, and validate webhook delivery only in an authorised test channel. Leave continuous alerts enabled.
+
+Full JSON and HTML exports are intended for trusted module objects only. Use Export-SHIREvidence for a reduced support bundle. Overlap uses observed copy times. Job counters are snapshots. Use the separate pipeline and incident commands for deeper investigation.
+
+VM IO totals cover observed minute samples for disk reads, writes, inbound and outbound traffic. These are host byte counts, not guest free space or network capacity. The default health gate treats low sample coverage as incomplete.

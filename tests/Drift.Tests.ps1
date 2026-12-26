@@ -25,3 +25,33 @@ Describe 'Configuration evidence' {
         Get-Content "$TestDrive/drift.html" -Raw | Should -Match 'MappedVM'
     }
 }
+
+Describe 'Daily audit order' {
+    It 'compares current monitoring evidence with the preceding UTC day' {
+        Mock Invoke-SHIRRead -ModuleName SHIRDoctor { throw 'offline' }
+        Mock Get-SHIRAudit -ModuleName SHIRDoctor {
+            [pscustomobject]@{Check = 'FactoryDiagnostics'; State = 'Observed'; Detail = 2}
+        }
+        $end = [datetime]::UtcNow.Date
+        $prior = @{
+            Target = 'sub/rg/factory'
+            Runtime = 'ir'
+            Hours = 24
+            EndUtc = $end.AddDays(-1)
+            Audit = @(@{Check = 'FactoryDiagnostics'; State = 'Observed'; Detail = 1})
+        }
+        $params = @{
+            Context = @{Subscription = @{Id = 'sub'}}
+            EndUtc = $end
+            History = @($prior)
+        }
+        $report = Invoke-SHIRDailyReport rg factory ir @params -IncludeAudit
+        $report.Drift.Changes.Setting | Should -Contain 'Audit/FactoryDiagnostics'
+        $report.Drift.Changes[0].Previous | Should -Be 'Observed 1'
+        $report.Drift.Changes[0].Current | Should -Be 'Observed 2'
+
+        $withoutAudit = Invoke-SHIRDailyReport rg factory ir @params
+        $withoutAudit.Drift.Changes | Should -BeNullOrEmpty
+        Should -Invoke Get-SHIRAudit -ModuleName SHIRDoctor -Exactly -Times 1
+    }
+}

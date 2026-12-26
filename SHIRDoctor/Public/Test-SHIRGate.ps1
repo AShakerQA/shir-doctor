@@ -5,10 +5,20 @@ function Test-SHIRGate {
     .EXAMPLE
     Test-SHIRGate $report -FailOn Warning
     #>
-    param([Parameter(Mandatory)]$Report,[ValidateSet('Critical','Warning')][string]$FailOn='Critical',[switch]$AllowPartial,[switch]$StrictTelemetry)
+    param(
+        [Parameter(Mandatory)]$Report,
+        [ValidateSet('Critical', 'Warning')][string]$FailOn = 'Critical',
+        [switch]$AllowPartial,
+        [switch]$StrictTelemetry
+    )
+    $assessment = $Report.Assessment
+    if ($assessment.Health -isnot [string]) { return $false }
     if ($Report.PolicyResults.State -contains 'Breach') { return $false }
-    $a = $Report.Assessment
-    if ($StrictTelemetry -and ($a.Cautions -or $a.Missing)) { return $false }
-    if (!$AllowPartial -and ($a.Missing -or $Report.Gaps)) { return $false }
-    return ($a.Health -eq 'Healthy' -or ($a.Health -eq 'Warning' -and $FailOn -eq 'Critical'))
+    if ($StrictTelemetry -and ($assessment.Cautions -or $assessment.Missing)) { return $false }
+
+    # Schema 1 has no Complete flag. Both versions expose missing observations.
+    $incomplete = $assessment.Missing -or $Report.Gaps -or $Report.Complete -eq $false
+    if ($incomplete -and !$AllowPartial) { return $false }
+
+    return $assessment.Health -eq 'Healthy' -or ($assessment.Health -eq 'Warning' -and $FailOn -eq 'Critical')
 }
