@@ -1,13 +1,15 @@
 function Get-SHIRContention($Report, $Cache) {
     $changes = @{}
     $skipped = 0
+    $intervals = [Collections.Generic.List[object]]::new()
     foreach ($copy in $Report.Pipeline.Copies) {
-        if (!$copy.StartUtc -or !$copy.EndUtc) { $skipped++; continue }
-        $start = ([datetimeoffset]$copy.StartUtc).UtcDateTime
-        $end = ([datetimeoffset]$copy.EndUtc).UtcDateTime
+        $start = ConvertTo-SHIRUtcDate $copy.StartUtc
+        $end = ConvertTo-SHIRUtcDate $copy.EndUtc
+        if ($null -eq $start -or $null -eq $end) { $skipped++; continue }
         if ($start -lt $Report.StartUtc) { $start = $Report.StartUtc }
         if ($end -gt $Report.EndUtc) { $end = $Report.EndUtc }
         if ($end -le $start) { $skipped++; continue }
+        $intervals.Add(@{Start=$start; End=$end; Pipeline=$copy.Pipeline})
         foreach ($point in $start, $end) {
             if ($point -eq $start) { $changes[$point]++ } else { $changes[$point]-- }
         }
@@ -25,9 +27,9 @@ function Get-SHIRContention($Report, $Cache) {
         $minute = Get-SHIRMinute $first
         $cpu = ($Cache['Percentage CPU'] ?? @{})[$minute]
         $queue = ($Cache['QueueLength'] ?? @{})[$minute]
-        $names = @($Report.Pipeline.Copies | Where-Object {
-                $_.StartUtc -and $_.EndUtc -and ([datetimeoffset]$_.StartUtc).UtcDateTime -le $first -and ([datetimeoffset]$_.EndUtc).UtcDateTime -gt $first
-            } | Select-Object -ExpandProperty Pipeline | Sort-Object -Unique)
+        $names = @(foreach ($interval in $intervals) {
+                if ($interval.Start -le $first -and $interval.End -gt $first) { $interval.Pipeline }
+            }) | Sort-Object -Unique
     }
     [pscustomobject]@{
         Peak           = $(if ($first) { $peak })

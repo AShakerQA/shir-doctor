@@ -23,20 +23,8 @@ function Format-SHIRWriteCard($Pipeline) {
 }
 
 function Format-SHIRUtcStamp($Value, $Format) {
-    $culture = [cultureinfo]::InvariantCulture
-    if ($Value -is [datetimeoffset]) { $utc = $Value.UtcDateTime }
-    elseif ($Value -is [datetime]) {
-        # Azure can return a UTC field with no Kind. Never infer the runner's zone for it.
-        $utc = if ($Value.Kind -eq 'Local') { $Value.ToUniversalTime() } else { $Value }
-    }
-    elseif ($Value -is [string]) {
-        $parsed = [datetimeoffset]::MinValue
-        $style = [Globalization.DateTimeStyles]'AssumeUniversal, AdjustToUniversal'
-        if (![datetimeoffset]::TryParseExact($Value, 'yyyy-MM-ddTHH:mm:ss.FFFFFFFK', $culture, $style, [ref]$parsed)) { return }
-        $utc = $parsed.UtcDateTime
-    }
-    else { return }
-    $utc.ToString($Format, $culture)
+    $utc = ConvertTo-SHIRUtcDate $Value
+    if ($null -ne $utc) { $utc.ToString($Format, [cultureinfo]::InvariantCulture) }
 }
 
 function Get-SHIRHeaderData($Report) {

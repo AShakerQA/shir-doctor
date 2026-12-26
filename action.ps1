@@ -185,8 +185,45 @@ if ($health -isnot [string] -or $health -cnotmatch '\A(?:Healthy|Warning|Critica
 foreach ($result in $report.PolicyResults) {
     if ($result.State -isnot [string] -or $result.State -cnotmatch '\A(?:Pass|Breach|Unknown)\z') { throw 'Unexpected action output.' }
 }
+function Format-ActionNumber($Value, [switch]$Seconds) {
+    if ($Value -isnot [int] -and $Value -isnot [long] -and !($Seconds -and $Value -is [double])) {
+        throw 'Unexpected action output.'
+    }
+    if (![double]::IsFinite($Value) -or $Value -lt 0) { throw 'Unexpected action output.' }
+    $Value.ToString('0.#######', [cultureinfo]::InvariantCulture)
+}
+
 $complete = $report.Complete.ToString().ToLowerInvariant()
-@("directory=$directory", "health=$health", "complete=$complete") | Add-Content -LiteralPath $env:GITHUB_OUTPUT
+# Build and validate all lines before writing. Unavailable observations stay unset.
+$lines = @(
+    "directory=$directory"
+    "health=$health"
+    "complete=$complete"
+    if (!$redact) {
+        if ($report.Brief) {
+            $confidence = $report.Brief.Confidence
+            if ($confidence -isnot [string] -or $confidence -cnotmatch '\A(?:Complete|Caution|Incomplete)\z') {
+                throw 'Unexpected action output.'
+            }
+            "evidence-confidence=$confidence"
+        }
+        if ($report.PolicyResults) {
+            "policy-breaches=$(@($report.PolicyResults | Where-Object State -EQ Breach).Count)"
+        }
+        $pipeline = $report.Pipeline
+        if ($pipeline.Incomplete -is [bool] -and !$pipeline.Incomplete) {
+            "factory-failures=$(Format-ActionNumber $pipeline.FactoryFailures)"
+            "successful-copies=$(Format-ActionNumber $pipeline.SuccessfulCopies)"
+            "failed-copies=$(Format-ActionNumber $pipeline.FailedCopies)"
+            $timing = $report.Contention
+            if ($null -ne $timing.Peak -and $timing.Skipped -eq 0) {
+                "peak-concurrent-copies=$(Format-ActionNumber $timing.Peak)"
+                "overlap-seconds=$(Format-ActionNumber $timing.OverlapSeconds -Seconds)"
+            }
+        }
+    }
+)
+$lines | Add-Content -LiteralPath $env:GITHUB_OUTPUT
 @(
     "## SHIRDoctor $($report.ModuleVersion)"
     "Runtime and VM **$health** | Complete evidence **$complete**"

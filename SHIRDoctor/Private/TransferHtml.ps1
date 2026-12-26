@@ -113,6 +113,33 @@ function Format-SHIRRunTiming($Timing, $Number) {
     }
 }
 
+function Get-SHIRWindowForCopy($Copies, $Windows, $Index, [switch]$RequireBounds) {
+    # Windows use the original observation order, even after sorting for display.
+    if (!$Windows -or $Windows.Count -ne $Copies.Count) { return }
+    $copy = $Copies[$Index]
+    $window = $Windows[$Index]
+    if (!$window) { return }
+    foreach ($key in 'RunId', 'Pipeline', 'Activity', 'QueueSeconds', 'KBps') {
+        if (![object]::Equals($copy.$key, $window.$key)) { return }
+    }
+    # Older snapshots have no bounds. Preserve their run details only.
+    $keys = if ($window -is [Collections.IDictionary]) { $window.psbase.Keys } else { $window.PSObject.Properties.Name }
+    if ($RequireBounds -or $keys -contains 'StartUtc' -or $keys -contains 'EndUtc') {
+        $from = ConvertTo-SHIRUtcDate $window.StartUtc
+        $to = ConvertTo-SHIRUtcDate $window.EndUtc
+        if (!$window.RunId -or !$window.Pipeline -or !$window.Activity -or
+            $null -eq $from -or $to -le $from -or $from -ne (ConvertTo-SHIRUtcDate $copy.StartUtc) -or
+            $to -ne (ConvertTo-SHIRUtcDate $copy.EndUtc)) { return }
+        $minutes = [math]::Ceiling(($to - (Get-SHIRMinute $from)).TotalMinutes)
+        if (!(Test-SHIRMeasurement $window.Minutes -Whole) -or $window.Minutes -ne $minutes -or
+            !(Test-SHIRMeasurement $window.Matched -Whole) -or !$window.Matched -or $window.Matched -gt $minutes -or
+            ($window.Matched -lt $minutes -and $window.Signal -cne 'Unknown') -or
+            !(Test-SHIRMeasurement $window.PeakCPU) -or $window.PeakCPU -gt 100 -or
+            !(Test-SHIRMeasurement $window.MinimumMB)) { return }
+    }
+    $window
+}
+
 function Format-SHIRRunDetail($Pipeline, $Windows, $Detailed) {
     $runs = @(Get-SHIRTransferRun $Pipeline)
     if (!$runs) { return }
@@ -123,9 +150,8 @@ function Format-SHIRRunDetail($Pipeline, $Windows, $Detailed) {
         $title = "Run $number"
         if ($run.Pipeline) { $title += " / $($run.Pipeline)" }
         if ($run.Status) { $title += " / $($run.Status)" }
-        if ($run.Start -is [datetime] -or $run.Start -is [datetimeoffset]) {
-            $title += " / $(Format-SHIRCell $run.Start) UTC"
-        }
+        $stamp = Format-SHIRUtcStamp $run.Start 'yyyy-MM-dd HH:mm:ss'
+        if ($stamp) { $title += " / $stamp UTC" }
         Format-SHIRDisclosure $title $Detailed
         if ($run.RunId) { "<p class='note'>Run ID <code>$(Format-SHIRCell $run.RunId)</code></p>" }
         $journey = $run.Journeys
@@ -136,12 +162,9 @@ function Format-SHIRRunDetail($Pipeline, $Windows, $Detailed) {
         }
         foreach ($index in $run.Indices) {
             $copy = $Pipeline.Copies[$index]
-            $window = if ($Windows) { $Windows[$index] }
-            if ($Windows -and ($Windows.Count -ne $Pipeline.Copies.Count -or !$window -or
-                $copy.RunId -cne $window.RunId -or $copy.Pipeline -cne $window.Pipeline -or $copy.Activity -cne $window.Activity -or
-                $copy.QueueSeconds -ne $window.QueueSeconds -or $copy.KBps -ne $window.KBps)) {
+            $window = Get-SHIRWindowForCopy $Pipeline.Copies $Windows $index
+            if ($Windows -and !$window) {
                 '<p class="note">VM observations could not be matched to this copy.</p>'
-                $window = $null
             }
             Format-SHIRCopyDetail $copy $window
         }
@@ -181,6 +204,7 @@ function Format-SHIRTransferSection($Report, $Detailed) {
             })
     }
     Format-SHIRTransferSummary $pipeline
+    Format-SHIRCopyTimeline $pipeline $Report.CopyWindows $Detailed
     Format-SHIRRunDetail $pipeline $Report.CopyWindows $Detailed
     $recovery = $Report.Recovery
     if ($recovery.Groups -or $recovery.RetryObservations -or $recovery.RunsWithoutGroup -or $recovery.CopiesWithoutAttempt) {

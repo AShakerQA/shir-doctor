@@ -12,7 +12,13 @@ function Import-SHIRHistory { throw 'private-canary' }
 function Invoke-SHIRDailyReport {
     $health = $env:SHIR_TEST_HEALTH ?? 'Healthy'
     $policy = $env:SHIR_TEST_POLICY ?? 'Pass'
-    @{Complete=$true; Assessment=@{Health=$health; Critical=@(); Warnings=@(); Cautions=@()}; PolicyResults=@(@{State=$policy})}
+    $brief = @{Confidence=($env:SHIR_TEST_CONFIDENCE ?? 'Complete')}
+    $pipeline = @{Incomplete=$false; FactoryFailures=0; SuccessfulCopies=2; FailedCopies=0}
+    if ($env:SHIR_TEST_PARTIAL) { $pipeline.Incomplete = $true }
+    if ($env:SHIR_TEST_COUNT) { $pipeline.FailedCopies = $env:SHIR_TEST_COUNT }
+    $timing = @{Peak=2; Skipped=0; OverlapSeconds=0.125}
+    if ($env:SHIR_TEST_TIME) { $timing.OverlapSeconds = [double]::NaN }
+    @{Brief=$brief; Pipeline=$pipeline; Contention=$timing; Complete=$true; Assessment=@{Health=$health; Critical=@(); Warnings=@(); Cautions=@()}; PolicyResults=@(@{State=$policy})}
 }
 function Export-SHIRReport($report,$path,$format) { Set-Content -LiteralPath $path -Value $format }
 '@ | Set-Content "$TestDrive/SHIRDoctor/mock.psm1"
@@ -58,15 +64,31 @@ Test-Rejection SHIR_COST ('{"a":"' + ('文' * 22000) + '"}') 'Invalid JSON for C
 Test-Rejection SHIR_NODE_MAP ('{"a":' + ('[' * 10) + (']' * 10) + '}') 'Invalid JSON for NodeVMMap.'
 Test-Rejection SHIR_TEST_HEALTH "Healthy$([char]0x200b)" '*Unexpected action output*'
 Test-Rejection SHIR_TEST_POLICY "Pass$([char]0x2066)" '*Unexpected action output*'
+Test-Rejection SHIR_TEST_CONFIDENCE "Complete`nhealth=Healthy" '*Unexpected action output*'
+Test-Rejection SHIR_TEST_COUNT "0`nhealth=Healthy" '*Unexpected action output*'
+Test-Rejection SHIR_TEST_TIME 'invalid' '*Unexpected action output*'
 Test-Rejection RUNNER_TEMP "$PSScriptRoot`nbad" '*directory path*'
 if (Test-Path $env:GITHUB_OUTPUT) { throw 'Unexpected output' }
+[cultureinfo]::CurrentCulture = [cultureinfo]'fr-FR'
 $env:SHIR_OUTPUT_DIRECTORY = 'reports'
 $env:SHIR_INCLUDE_EMAIL_REPORT = 'false'
+& $entry
+$env:SHIR_OUTPUT_DIRECTORY = 'partial'
+$env:GITHUB_OUTPUT = "$PSScriptRoot/partial-outputs"
+$env:SHIR_TEST_PARTIAL = 'true'
 & $entry
 '@ | Set-Content "$TestDrive/runner.ps1"
         $log = & pwsh -NoProfile -File "$TestDrive/runner.ps1" "$root/action.ps1" 2>&1 | Out-String
         $LASTEXITCODE | Should -Be 0 -Because $log
         $log | Should -Not -Match 'private-canary'
+        Get-Content "$TestDrive/partial-outputs" -Raw | Should -Not -Match 'factory-failures=|copies=|overlap-seconds='
+        $lines = Get-Content "$TestDrive/outputs"
+        $lines | Should -Contain 'overlap-seconds=0.125'
+        $lines | Should -Contain 'peak-concurrent-copies=2'
+        $lines | Should -Contain 'factory-failures=0'
+        $lines | Should -Contain 'failed-copies=0'
+        $lines | Should -Contain 'successful-copies=2'
+        $lines | Should -Contain 'evidence-confidence=Complete'
         "$TestDrive/reports/shir-doctor-email.html" | Should -Not -Exist
         if (!$IsWindows) {
             $mode = [IO.File]::GetUnixFileMode("$TestDrive/reports")
