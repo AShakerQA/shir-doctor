@@ -29,6 +29,10 @@ jobs:
           vm: ${{ vars.VM }}
           include-pipelines: "true"
           include-capacity: "true"
+          # Optional repository variables. Leave unset until the mappings are verified.
+          activity-roles: ${{ vars.SHIR_ACTIVITY_ROLES || '{}' }}
+          fleet-targets: ${{ vars.SHIR_FLEET_TARGETS }}
+          objectives: ${{ vars.SHIR_OBJECTIVES }}
           mode: Report
           format: All
         id: daily

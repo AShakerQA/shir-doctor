@@ -51,6 +51,10 @@ details{margin:12px 0}meter{width:min(300px,40vw)}li{overflow-wrap:anywhere}th{c
         if ($vm) { "<article>Peak VM CPU (%)<strong>$(Format-Cell $(if ($null -ne $vm.PeakCPU) { [math]::Round([double]$vm.PeakCPU,2) }))</strong></article>" }
         if ($p) { "<article>Factory failures<strong>$(Format-Cell $p.FactoryFailures) / $(Format-Cell $p.FactoryRuns)</strong></article>" }
         '</div>'
+        if ($Report.Fleet) {
+            Format-ReportTable 'Fleet comparison (primary first)' $Report.Fleet ([ordered]@{Target='Group / factory / runtime';Health='Health';Status='Evidence';Online='Online';Availability='Observed %';PeakQueue='Peak queue';VMCPU='VM peak %';Copies='Successful copies';Bytes='Bytes written';Runs='Factory runs';Failed='Factory failures'})
+            '<p>Factory totals repeat across runtimes. Gate and detailed checks apply to the primary runtime.</p>'
+        }
         if ($Report.Components) { Format-ReportTable "Components" @([pscustomobject]$Report.Components) ([ordered]@{Nodes="Nodes";VM="VM power";Telemetry="Telemetry";Guest="Guest";Factory="Factory"}) }
         if ($a.Critical -or $a.Warnings -or $a.Cautions -or $gaps) {
             '<section><h2>Review first</h2><ul>'

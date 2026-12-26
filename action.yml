@@ -14,6 +14,7 @@ inputs:
     { description: VM peak CPU warning threshold percent, default: "85" }
   fail-on: { description: Critical or Warning, default: Critical }
   vm-group: { description: VM resource group if different, default: "" }
+  fleet-targets: { description: Optional JSON array of additional runtimes in this subscription, default: "" }
   objectives: { description: JSON reliability percentage targets, default: "" }
   monitoring-policy: { description: JSON thresholds for report and gate, default: "" }
   include-dependencies: { description: Map factory references, default: "false" }
@@ -64,6 +65,7 @@ runs:
         SHIR_GATE: ${{ inputs.fail-on }}
         SHIR_VM_GROUP: ${{ inputs.vm-group }}
         SHIR_INCLUDE_PIPELINES: ${{ inputs.include-pipelines }}
+        SHIR_FLEET: ${{ inputs.fleet-targets }}
         SHIR_OBJECTIVES: ${{ inputs.objectives }}
         SHIR_POLICY: ${{ inputs.monitoring-policy }}
         SHIR_DEPENDENCIES: ${{ inputs.include-dependencies }}
