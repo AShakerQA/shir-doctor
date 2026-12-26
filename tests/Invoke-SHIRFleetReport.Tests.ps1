@@ -16,9 +16,11 @@ Describe 'Invoke-SHIRFleetReport' {
     }
 
     It 'isolates contexts and failures in parallel with the same results as serial collection' {
-        # Worker runspaces cannot see Pester mocks. Give the child process a local-only Az stub.
-        $null = New-Item "$TestDrive/FleetAz" -ItemType Directory
+        # Workers import the module afresh. Scope the offline commands to that copy in every runspace.
+        $copy = Join-Path $TestDrive 'SHIRDoctor'
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../SHIRDoctor') -Destination $copy -Recurse
         @'
+
 function Get-AzDataFactoryV2IntegrationRuntime($DefaultProfile) {
     if ($DefaultProfile.Denied) { throw 'private-canary' }
     $node = [pscustomobject]@{
@@ -41,11 +43,11 @@ function Get-AzMetric($DefaultProfile, $MetricName, $StartTime) {
         [pscustomobject]@{TimeStamp = $StartTime.AddMinutes($i); Average = $value}
     })}
 }
-'@ | Set-Content "$TestDrive/FleetAz/FleetAz.psm1"
+'@ | Add-Content -LiteralPath "$copy/SHIRDoctor.psm1"
         @'
 $ErrorActionPreference = 'Stop'
-$env:PSModulePath = $PSScriptRoot, "$PSHOME/Modules" -join [IO.Path]::PathSeparator
-Import-Module $args[0]
+$env:PSModulePath = "$PSHOME/Modules"
+Import-Module "$PSScriptRoot/SHIRDoctor/SHIRDoctor.psd1"
 $targets = foreach ($n in 3, 1, 4, 2) {
     @{
         Environment = "env-$n"
@@ -67,12 +69,12 @@ foreach ($limit in 1, 2) {
         if ($node -and (($node.Version -eq [runspace]::DefaultRunspace.Id) -ne ($limit -eq 1))) {
             throw 'Unexpected collection runspace.'
         }
-        $row.Environment, $row.Health, $row.Report.Runtime, $node.Name, $row.PeakQueue, $row.Report.CollectionErrors.Code -join '/'
+        $codes = $row.Report.CollectionErrors.Code -join ','
+        $row.Environment, $row.Health, $row.Report.Runtime, $node.Name, $row.PeakQueue, $codes -join '/'
     }
 }
 '@ | Set-Content "$TestDrive/fleet.ps1"
-        $module = Join-Path $PSScriptRoot '../SHIRDoctor/SHIRDoctor.psd1'
-        $results = & pwsh -NoProfile -NonInteractive -File "$TestDrive/fleet.ps1" $module 2>&1
+        $results = & pwsh -NoProfile -NonInteractive -File "$TestDrive/fleet.ps1" 2>&1
         $LASTEXITCODE | Should -Be 0 -Because "$results"
         $expected = @(
             'env-1/Healthy/ir-1/sub-1/1/'
