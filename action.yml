@@ -29,6 +29,7 @@ inputs:
   baseline-days: { description: Prior daily windows (7 or 30), default: "7" }
   include-node-workload: { description: Query registered node metrics, default: "false" }
   node-vm-map: { description: JSON mapping from exact node names to VM names, default: "{}" }
+  cost-scenario: { description: Optional JSON rate assumptions, default: "" }
   mode: { description: Gate or Report, default: Gate }
   format: { description: Html or Json or Markdown or All, default: All }
   output-directory: { description: New report folder name within the workspace or empty for runner temp, default: "" }
@@ -67,6 +68,7 @@ runs:
         SHIR_DAYS: ${{ inputs.baseline-days }}
         SHIR_NODE_STATS: ${{ inputs.include-node-workload }}
         SHIR_NODE_MAP: ${{ inputs.node-vm-map }}
+        SHIR_COST: ${{ inputs.cost-scenario }}
         SHIR_MODE: ${{ inputs.mode }}
         SHIR_STRICT: ${{ inputs.strict-telemetry }}
         SHIR_MEMORY_MB: ${{ inputs.guest-memory-floor-mb }}

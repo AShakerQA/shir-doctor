@@ -2,18 +2,18 @@
 
 Generate daily health reports for Azure Data Factory self-hosted integration runtimes (SHIR) with PowerShell 7.4+ or GitHub Actions. Check nodes, queues and telemetry quality alongside optional VM metrics, pipeline failures, copy throughput and capacity. Export HTML, Markdown or JSON without signing in to the VM.
 
-## Choose how to run 2.8.0
+## Choose how to run 2.9.0
 
 - **GitHub Actions** — Start with [the daily workflow](examples/daily.yml). In another repository replace `uses: ./` with `uses: AShakerQA/shir-doctor@<full-reviewed-commit-sha>`. The action includes the module. No Marketplace listing or Gallery installation is required.
 - **PowerShell from source** — Run the quick start below from the repository root.
-- **PowerShell Gallery** — Once [SHIRDoctor 2.8.0](https://www.powershellgallery.com/packages/SHIRDoctor) is published, use the following commands instead of the relative import.
+- **PowerShell Gallery** — Once [SHIRDoctor 2.9.0](https://www.powershellgallery.com/packages/SHIRDoctor) is published, use the following commands instead of the relative import.
 
 ~~~powershell
-Install-PSResource -Name SHIRDoctor -Version 2.8.0 -Repository PSGallery -Scope CurrentUser
-Import-Module SHIRDoctor -RequiredVersion 2.8.0
+Install-PSResource -Name SHIRDoctor -Version 2.9.0 -Repository PSGallery -Scope CurrentUser
+Import-Module SHIRDoctor -RequiredVersion 2.9.0
 ~~~
 
-Upgrading from 1.x? Existing health reports and configuration retain schema 1. Use `Invoke-SHIRDailyReport` for [schema 2](SHIRDoctor/daily.schema.json) and check both `Complete` and `Assessment.Health`. See the [changelog](CHANGELOG.md#280).
+Upgrading from 1.x? Existing health reports and configuration retain schema 1. Use `Invoke-SHIRDailyReport` for [schema 2](SHIRDoctor/daily.schema.json) and check both `Complete` and `Assessment.Health`. See the [changelog](CHANGELOG.md#290).
 
 ## Daily operations quick start
 
@@ -64,7 +64,7 @@ One-minute runtime averages cover the last 24 hours by default. Memory is in byt
 
 CPUWarning (85 percent) applies to peak runtime CPU; VMCPUWarning (85 percent) separately applies to peak VM platform CPU when a VM is supplied. QueueWarning (10 tasks) applies to peak queue depth. Set either CPU threshold independently; fleet targets may include VMCPUWarning and the composite action accepts vm-cpu-warning. These are review cues, not sizing recommendations. A constant CPU value can also indicate suspect data, but the default assessment does not establish whether a constant value is genuine.
 
-Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer 1.24.0. Offline tests use synthetic fixtures. CI checks the manifest, changelog, static analysis, 95% command coverage and packaged module import. Packaging writes dist/SHIRDoctor. The [Publish SHIRDoctor workflow](.github/workflows/publish.yml) runs manually on `main`. For 2.8.0 enter `2.8.0` in `expected_version`. The workflow verifies and publishes the package to PowerShell Gallery. A GitHub release and optional Marketplace listing are separate steps.
+Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer 1.24.0. Offline tests use synthetic fixtures. CI checks the manifest, changelog, static analysis, 95% command coverage and packaged module import. Packaging writes dist/SHIRDoctor. The [Publish SHIRDoctor workflow](.github/workflows/publish.yml) runs manually on `main`. For 2.9.0 enter `2.9.0` in `expected_version`. The workflow verifies and publishes the package to PowerShell Gallery. A GitHub release and optional Marketplace listing are separate steps.
 
 ## Get-SHIRPipelinePerformance
 
@@ -187,3 +187,9 @@ Use -IncludeNodeWorkload or include-node-workload for two additional Azure Monit
 ## Diagnostic rules
 
 Daily Findings and Get-SHIRFinding include a stable RuleId, severity, evidence, title and next check. No findings confirm a root cause or change the gate. SHIR001–006 cover flat CPU, invalid memory, a single-node VM discrepancy, redundancy, queued pressure and version drift. VM001–002 flag configured guest limits. ADF001 defaults to 5% failed among successful and failed factory runs. Re-evaluate with -FailurePercent to customise. ADF002 compares weighted write rates. DATA001 reports missing evidence and OPS001 points to critical health observations.
+
+## Capacity planning
+
+- IncludeCapacityAnalysis produces Plan for today and 7 or 30 matching previous daily windows. Use the same thresholds and topology throughout. RecurringPressure means pressure in two or more windows. Absence of pressure is not evidence that downsizing is safe.
+- SlotsAfterLargestLoss subtracts all current jobs from online limits after removing the largest online limit. This arithmetic does not verify connectivity, job migration or actual failover.
+- Optional `-CostScenario @{CurrentHourlyRate=0.4;AlternativeHourlyRate=0.32;Currency='GBP';MonthlyHours=730}` or action cost-scenario JSON models supplied whole-deployment hourly rates only. These are fictional inputs. No price lookup, SKU recommendation, billing access or infrastructure changes occur. Include all relevant charges in both rates before comparing.
