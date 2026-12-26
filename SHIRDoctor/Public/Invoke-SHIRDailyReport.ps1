@@ -17,7 +17,7 @@ function Invoke-SHIRDailyReport {
         [ValidateRange(1,100000)][int]$QueueWarning=10, $Context=(Get-AzContext),
         [array]$History, [ValidateSet(7,30)][int]$BaselineDays=7,
         [ValidateRange(0,2147483647)][int]$GuestMemoryFloorMB=0, [ValidateRange(0,2147483647)][int]$GuestDiskFloorMB=0, [string[]]$GuestVolumes, [hashtable]$ActivityRoles=@{},
-        [switch]$IncludeNodeWorkload, [hashtable]$NodeVMMap=@{}, [hashtable]$CostScenario,[array]$PipelineSchedule,[switch]$IncludeAudit
+        [switch]$IncludeNodeWorkload, [hashtable]$NodeVMMap=@{}, [hashtable]$CostScenario,[array]$PipelineSchedule,[switch]$IncludeAudit,[hashtable]$Policy
     )
     if (!$Context.Subscription.Id) { throw 'An Azure subscription context is required.' }
     if (($IncludeVM -or $IncludeGuestMetrics) -and !$VMName) { throw 'VMName is required for VM collection.' }
@@ -26,6 +26,7 @@ function Invoke-SHIRDailyReport {
     if ($GuestDiskFloorMB -and (!$GuestVolumes -or @($GuestVolumes | Where-Object { $_ -cnotmatch "\A[A-Za-z]:\z" }).Count)) { throw "Specify Windows drive labels such as C:." }
     if ($ActivityRoles.psbase.Count -and !$IncludePipeline) { throw "Activity roles require pipeline collection" }
     Assert-SHIRRoleMap $ActivityRoles
+    if ($null -ne $Policy) { Assert-SHIRPolicy $Policy }
     $clock=[diagnostics.stopwatch]::StartNew()
     if ($PSBoundParameters.ContainsKey('History') -and $LookbackHours -ne 24) { throw 'Daily history requires 24 hours.' }
     $options=@{}
@@ -89,6 +90,11 @@ function Invoke-SHIRDailyReport {
             }
         }
         $report.Complete=!$report.Gaps
+    }
+    if ($null -ne $Policy) {
+        $checks=@(Test-SHIRPolicy $report $Policy -GuestVolumes $GuestVolumes)
+        $report | Add-Member -NotePropertyName PolicyResults -NotePropertyValue $checks
+        if ($checks.State -contains 'Unknown') { $report.Gaps+='Policy evidence';$report.Complete=$false }
     }
     Add-SHIRComponentHealth $report $GuestMemoryFloorMB $GuestDiskFloorMB $GuestVolumes
     $comparisonKey=@($CPUWarning,$VMCPUWarning,$QueueWarning,$GuestMemoryFloorMB,$GuestDiskFloorMB,$VMResourceGroup,$VMName,($GuestVolumes -join ','),@($report.Nodes | Sort-Object Name | ForEach-Object { "$($_.Name):$($_.Limit)" })) | ConvertTo-Json -Compress

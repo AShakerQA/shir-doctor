@@ -1,0 +1,10 @@
+{
+  "thresholds": {
+    "cpuWarningPercent": 80,
+    "minimumMemoryMB": 2048,
+    "minimumDiskFreeGB": 20,
+    "maximumQueueSeconds": 30,
+    "minimumOnlineNodes": 2,
+    "maximumFailurePercent": 5
+  }
+}

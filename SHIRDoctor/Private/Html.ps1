@@ -61,6 +61,7 @@ details{margin:12px 0}meter{width:min(300px,40vw)}li{overflow-wrap:anywhere}th{c
         if ($Report.Findings) {
             Format-ReportTable "Recommendations" $Report.Findings ([ordered]@{RuleId="Rule";Severity="Level";Title="Observation";Recommendation="Next check"})
         }
+        if ($Report.PolicyResults) { Format-ReportTable 'Monitoring policy' $Report.PolicyResults ([ordered]@{Rule='Check';Limit='Limit';Observed='Observed';State='Outcome'}) }
         if ($Report.ServiceLevels) { Format-ReportTable 'Daily factory service levels (updates in UTC day)' $Report.ServiceLevels ([ordered]@{Pipeline='Pipeline';Expected='Minimum';Observed='Observed';State='Outcome'}) }
         if ($Report.Dashboard) {
             $board=$Report.Dashboard
