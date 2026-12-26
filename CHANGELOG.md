@@ -1,4 +1,8 @@
 # Changelog
+## 2.24.0
+
+Combine observed node interruptions, VM pressure, failed activities and optional scoped activity logs.
+
 ## 2.23.0
 
 Add bounded next-day forecasts with prediction intervals for VM CPU, queue peaks and observed writes.
