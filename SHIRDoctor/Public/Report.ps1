@@ -105,9 +105,10 @@ function Export-SHIRReport {
     .EXAMPLE
     Export-SHIRReport -Report $report -Path report.md -Format Markdown
     #>
-    param([Parameter(Mandatory)]$Report, [Parameter(Mandatory)][string]$Path, [ValidateSet('Json', 'Markdown', 'Html')]$Format = 'Json')
+    param([Parameter(Mandatory)]$Report, [Parameter(Mandatory)][string]$Path, [ValidateSet('Json', 'Markdown', 'Html')]$Format = 'Json', [switch]$RedactIdentifiers)
     $a = $Report.Assessment
-    $body = if ($Format -eq 'Json') { $Report | ConvertTo-Json -Depth 16 }
+    $body = if ($RedactIdentifiers) { ConvertTo-SHIRRedactedSummary $Report $Format }
+    elseif ($Format -eq 'Json') { $Report | ConvertTo-Json -Depth 16 }
     elseif ($Format -eq 'Html') {
         ConvertTo-SHIRHtml $Report
     }
@@ -156,5 +157,6 @@ function Export-SHIRReport {
             foreach ($trend in $Report.Trends) { "- $($trend.Name): $($trend.State) ($($trend.Days) historical days)" }
         }
     }
+    Assert-SHIRLocalPath $Path
     Set-Content -LiteralPath $Path -Value $body -Encoding utf8 -ErrorAction Stop
 }

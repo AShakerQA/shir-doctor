@@ -1,4 +1,8 @@
 # Changelog
+## 2.30.1
+
+Harden report collection, module loading and local exports. Add optional aggregate-only reports and single-factory alert discovery in the factory resource group.
+
 ## 2.30.0
 
 Summarise explicitly selected runtimes in one daily action with aligned windows, isolated failures and a private offline dashboard.

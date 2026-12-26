@@ -6,6 +6,7 @@ function Save-SHIRHistory {
     Save-SHIRHistory $report ./private
     #>
     param([Parameter(Mandatory)]$Report,[Parameter(Mandatory)][string]$Directory,[switch]$KeepExisting)
+    Assert-SHIRLocalPath $Directory
     $root=Get-Item -LiteralPath $Directory -ErrorAction Stop
     if ($root -isnot [IO.DirectoryInfo] -or $Report.Hours -ne 24) { throw 'Expected a directory and a daily report.' }
     $json=ConvertTo-Json -InputObject $Report -Depth 16
@@ -20,10 +21,15 @@ function Save-SHIRHistory {
         return $dest
     }
     $temp=Join-Path $root.FullName ([guid]::NewGuid().ToString()+'.tmp')
+    $stream=[IO.File]::Open($temp,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
     try {
-        [IO.File]::WriteAllText($temp,$json)
+        try { $stream.Write([Text.Encoding]::UTF8.GetBytes($json)) }
+        finally { $stream.Dispose() }
         [IO.File]::Move($temp,$dest)
-    } finally { [IO.File]::Delete($temp) }
+    } catch {
+        [IO.File]::Delete($temp)
+        throw
+    }
     $dest
 }
 
@@ -35,6 +41,7 @@ function Import-SHIRHistory {
     Import-SHIRHistory ./private -EndUtc ([datetime]::UtcNow.Date)
     #>
     param([Parameter(Mandatory)][string]$Directory,[datetimeoffset]$EndUtc=[datetimeoffset]::UtcNow,[ValidateSet(7,30)][int]$Days=7)
+    Assert-SHIRLocalPath $Directory
     $root=Get-Item -LiteralPath $Directory -ErrorAction Stop
     if ($root -isnot [IO.DirectoryInfo]) { throw 'Expected a directory.' }
     foreach ($age in 1..$Days) {

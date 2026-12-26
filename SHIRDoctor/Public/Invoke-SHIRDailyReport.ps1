@@ -18,8 +18,11 @@ function Invoke-SHIRDailyReport {
         [array]$History, [ValidateSet(7,30)][int]$BaselineDays=7,
         [ValidateRange(0,2147483647)][int]$GuestMemoryFloorMB=0, [ValidateRange(0,2147483647)][int]$GuestDiskFloorMB=0, [string[]]$GuestVolumes, [hashtable]$ActivityRoles=@{},
         [switch]$IncludeNodeWorkload, [hashtable]$NodeVMMap=@{}, [hashtable]$CostScenario,[array]$PipelineSchedule,[switch]$IncludeAudit,[hashtable]$Policy,[switch]$IncludeActivityLog,[switch]$IncludeDependencies,[hashtable]$Objectives,
-        [array]$FleetTargets
+        [array]$FleetTargets,[switch]$FactoryGroupAlertsOnly
     )
+    if ($FactoryGroupAlertsOnly -and (!$IncludeAudit -or $FleetTargets -or [string]::IsNullOrWhiteSpace($ResourceGroupName))) {
+        throw 'Factory group alert discovery requires audit and one explicit factory target.'
+    }
     if (!$Context.Subscription.Id) { throw 'An Azure subscription context is required.' }
     if (($IncludeVM -or $IncludeGuestMetrics) -and !$VMName) { throw 'VMName is required for VM collection.' }
     if ($IncludeGuestMetrics -and (!$WorkspaceId -or $WorkspaceId -eq [guid]::Empty)) { throw 'Supply WorkspaceId for guest metrics.' }
@@ -62,6 +65,7 @@ function Invoke-SHIRDailyReport {
     if ($IncludeGuestMetrics) {
         try {
             $guest = Get-SHIRGuestHealth $VMResourceGroup $VMName -WorkspaceId $WorkspaceId -LookbackHours $LookbackHours -End $end -Context $Context
+            if ($guest.QueryErrors.Count) { $gaps += 'Guest query incomplete' }
             foreach ($signal in 'Disk','Memory') {
                 $rows = @($guest.Counters | Where-Object Signal -EQ $signal)
                 if (!$rows -or $rows.Sufficient -contains $false) { $gaps += "Guest $signal" }
@@ -132,7 +136,7 @@ function Invoke-SHIRDailyReport {
         $windows=@(Get-SHIRCopyWindow $pipeline.Copies $cache -CPUWarning $VMCPUWarning)
         $report | Add-Member -NotePropertyName CopyWindows -NotePropertyValue $windows
     }
-    if ($IncludeAudit) { $report | Add-Member -NotePropertyName Audit -NotePropertyValue @(Get-SHIRAudit $report $Context) }
+    if ($IncludeAudit) { $report | Add-Member -NotePropertyName Audit -NotePropertyValue @(Get-SHIRAudit $report $Context -FactoryGroupAlertsOnly:$FactoryGroupAlertsOnly) }
     if ($report.Requested.History -and $IncludePipeline) {
         $report | Add-Member -NotePropertyName TransferAnomalies -NotePropertyValue @(Get-SHIRTransferAnomaly $report $History)
     }

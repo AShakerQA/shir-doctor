@@ -5,7 +5,7 @@ function Get-SHIRAudit {
     .EXAMPLE
     Get-SHIRAudit $report -Context $ctx
     #>
-    param([Parameter(Mandatory)]$Report,$Context=(Get-AzContext))
+    param([Parameter(Mandatory)]$Report,$Context=(Get-AzContext),[switch]$FactoryGroupAlertsOnly)
     $sub,$group,$factory=$Report.Target -split '/'
     if (!$sub -or $sub -ne $Context.Subscription.Id -or !$group -or !$factory) { throw 'Check audit subscription and target.' }
     $id="/subscriptions/$sub/resourceGroups/$group/providers/Microsoft.DataFactory/factories/$factory"
@@ -23,8 +23,13 @@ function Get-SHIRAudit {
         $enabled=@($settings | Where-Object { $true -in $_.Log.Enabled -or $true -in $_.Logs.Enabled -or $true -in $_.Metric.Enabled -or $true -in $_.Metrics.Enabled })
         Format-AuditRow FactoryDiagnostics ($enabled.Count -gt 0) $enabled.Count
     } catch { Format-AuditRow FactoryDiagnostics $null (Get-SHIRFailureCode $_) }
+    $scope=@{}
+    if ($FactoryGroupAlertsOnly) {
+        if ([string]::IsNullOrWhiteSpace($group) -or $group -match '[*?\[\]]') { throw 'Specify a single resource group.' }
+        $scope.ResourceGroupName=$group
+    }
     try {
-        $rules=@(Invoke-SHIRRead Get-AzMetricAlertRuleV2 @{} $Context | Where-Object { $_.Enabled -and $id -in $_.Scopes })
+        $rules=@(Invoke-SHIRRead Get-AzMetricAlertRuleV2 $scope $Context | Where-Object { $_.Enabled -and $id -in $_.Scopes })
         foreach ($signal in 'AvailableNodeNumber','QueueLength','CpuPercentage','AvailableMemory','AverageTaskPickupDelay') {
             $matchesForMetric=@($rules | Where-Object { "IntegrationRuntime$signal" -in $_.Criteria.MetricName })
             $routed=@($matchesForMetric | Where-Object { $_.Actions.ActionGroupId -or $_.Action.ActionGroupId -or $_.ActionGroupId })

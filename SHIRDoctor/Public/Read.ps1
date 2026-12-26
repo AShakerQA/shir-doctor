@@ -32,7 +32,8 @@ function Get-SHIRNode {
     catch { $jobError = Get-SHIRFailureCode $_; $jobs = @() }
     foreach ($node in $status.Nodes) {
         $match = $jobs | Where-Object NodeName -EQ $node.NodeName | Select-Object -First 1
-        [pscustomobject]@{JobError=$jobError; Name = $node.NodeName; Status = $node.Status; Version = $node.Version; Jobs = $match.ConcurrentJobsRunning; Limit = $match.ConcurrentJobsLimit }
+        [pscustomobject]@{JobError=$jobError; Name = $node.NodeName; Status = $node.Status; Version = $node.Version; Jobs = $(if (Test-SHIRMeasurement $match.ConcurrentJobsRunning -Whole) { $match.ConcurrentJobsRunning })
+            Limit = $(if (Test-SHIRMeasurement $match.ConcurrentJobsLimit -Whole) { $match.ConcurrentJobsLimit }) }
     }
 }
 
