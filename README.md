@@ -4,18 +4,18 @@ Generate daily health reports for Azure Data Factory self-hosted integration run
 
 [Accessibility](ACCESSIBILITY.md) · [Security](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Changelog](CHANGELOG.md)
 
-## Choose how to run 2.22.0
+## Choose how to run 2.23.0
 
 - **GitHub Actions** — Start with [the daily workflow](examples/daily.yml). In another repository replace `uses: ./` with `uses: AShakerQA/shir-doctor@<full-reviewed-commit-sha>`. The action includes the module. No Marketplace listing or Gallery installation is required.
 - **PowerShell from source** — Run the quick start below from the repository root.
-- **PowerShell Gallery** — Once [SHIRDoctor 2.22.0](https://www.powershellgallery.com/packages/SHIRDoctor) is published, use the following commands instead of the relative import.
+- **PowerShell Gallery** — Once [SHIRDoctor 2.23.0](https://www.powershellgallery.com/packages/SHIRDoctor) is published, use the following commands instead of the relative import.
 
 ~~~powershell
-Install-PSResource -Name SHIRDoctor -Version 2.22.0 -Repository PSGallery -Scope CurrentUser
-Import-Module SHIRDoctor -RequiredVersion 2.22.0
+Install-PSResource -Name SHIRDoctor -Version 2.23.0 -Repository PSGallery -Scope CurrentUser
+Import-Module SHIRDoctor -RequiredVersion 2.23.0
 ~~~
 
-Upgrading from 1.x? Existing health reports and configuration retain schema 1. Use `Invoke-SHIRDailyReport` for [schema 2](SHIRDoctor/daily.schema.json) and check both `Complete` and `Assessment.Health`. See the [changelog](CHANGELOG.md#2220).
+Upgrading from 1.x? Existing health reports and configuration retain schema 1. Use `Invoke-SHIRDailyReport` for [schema 2](SHIRDoctor/daily.schema.json) and check both `Complete` and `Assessment.Health`. See the [changelog](CHANGELOG.md#2230).
 
 ## Module layout and compatibility
 
@@ -72,7 +72,7 @@ One-minute runtime averages cover the last 24 hours by default. Memory is in byt
 
 CPUWarning (85 percent) applies to peak runtime CPU; VMCPUWarning (85 percent) separately applies to peak VM platform CPU when a VM is supplied. QueueWarning (10 tasks) applies to peak queue depth. Set either CPU threshold independently; fleet targets may include VMCPUWarning and the composite action accepts vm-cpu-warning. These are review cues, not sizing recommendations. A constant CPU value can also indicate suspect data, but the default assessment does not establish whether a constant value is genuine.
 
-Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer 1.24.0. Offline tests use synthetic fixtures. CI checks the manifest, changelog, static analysis, 95% command coverage and packaged module import. Packaging writes dist/SHIRDoctor. The [Publish SHIRDoctor workflow](.github/workflows/publish.yml) runs manually on `main`. For 2.22.0 enter `2.22.0` in `expected_version`. The workflow verifies and publishes the package to PowerShell Gallery. A GitHub release and optional Marketplace listing are separate steps.
+Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer 1.24.0. Offline tests use synthetic fixtures. CI checks the manifest, changelog, static analysis, 95% command coverage and packaged module import. Packaging writes dist/SHIRDoctor. The [Publish SHIRDoctor workflow](.github/workflows/publish.yml) runs manually on `main`. For 2.23.0 enter `2.23.0` in `expected_version`. The workflow verifies and publishes the package to PowerShell Gallery. A GitHub release and optional Marketplace listing are separate steps.
 
 ## Get-SHIRPipelinePerformance
 
@@ -247,3 +247,7 @@ Set include-dependencies to true or pass -IncludeDependencies to list factory pi
 ## Transfer anomalies
 
 With history and pipelines enabled the daily report compares successful copy medians per pipeline, activity and role. It needs at least seven matching prior days with complete activity inspection and values for the metric. Bytes, files written, copy seconds, KB/s and queue seconds are flagged for changes of at least 20% exceeding three scaled median absolute deviations. A nonzero change from a constant zero baseline qualifies. Missing activity days are excluded. No flags can also mean insufficient history.
+
+## Next-day load outlook
+
+Enable history and include-capacity. Each signal requires eight consecutive matching daily windows including today. A linear fit predicts one day ahead with a nominal 95% prediction interval (Student t, six residual degrees of freedom), bounded to physical ranges. The model assumes independent, normally distributed errors and a steady trend. Seasonality and workload changes can invalidate it. Review flags a central forecast at or above the configured VM CPU or queue warning. Writes include archives. No extrapolated exhaustion date or sizing advice is inferred from job snapshots.

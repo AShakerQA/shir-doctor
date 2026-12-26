@@ -1,4 +1,8 @@
 # Changelog
+## 2.23.0
+
+Add bounded next-day forecasts with prediction intervals for VM CPU, queue peaks and observed writes.
+
 ## 2.22.0
 
 Compare pipeline and activity medians with prior matched days and suppress unreliable comparisons.
