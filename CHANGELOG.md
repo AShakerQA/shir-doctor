@@ -1,4 +1,8 @@
 # Changelog
+## 2.19.0
+
+Support validated opt-in policies for VM CPU, guest floors, queue duration, online nodes and factory failure percentage.
+
 ## 2.18.0
 
 Add offline daily trends, day and week changes, recurring findings and an accessible queue heatmap.
