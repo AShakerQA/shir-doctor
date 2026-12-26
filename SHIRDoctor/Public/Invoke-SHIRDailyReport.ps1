@@ -142,6 +142,7 @@ function Invoke-SHIRDailyReport {
             HasPrevious=[bool]$previous;Changes=@(Get-SHIRDrift $report $previous)
         })
     }
+    if ($pipeline) { $report | Add-Member -NotePropertyName Recovery -NotePropertyValue (Get-SHIRRecovery $pipeline) }
     $report | Add-Member -NotePropertyName CollectionMilliseconds -NotePropertyValue $clock.ElapsedMilliseconds
     $report
 }

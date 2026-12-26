@@ -49,6 +49,7 @@ function Get-SHIRPipelinePerformance {
             if (!$details.effectiveIntegrationRuntime) { $incomplete = $true; continue }
             if (([string]$details.effectiveIntegrationRuntime -split ' \(')[0] -ne $IntegrationRuntimeName) { continue }
             [pscustomobject]@{
+                RetryAttempt=$(if ([string]$activity.RetryAttempt -match '\A[0-9]{1,9}\z') { [int]$activity.RetryAttempt })
                 StartUtc=$activity.ActivityRunStart;EndUtc=$activity.ActivityRunEnd;RunStatus=$run.Status; Activity=$activity.ActivityName; RunId=$run.RunId
                 Role=$ActivityRoles["$($run.PipelineName)/$($activity.ActivityName)"] ?? $ActivityRoles[[string]$activity.ActivityName] ?? 'Unclassified'
                 Pipeline = $run.PipelineName; Status = $activity.Status; FailureType = $(if ([string]$activity.Error.failureType -in 'UserError','SystemError','BadGateway','AzureDataFactoryIssue') { [string]$activity.Error.failureType })
@@ -81,7 +82,7 @@ function Get-SHIRPipelinePerformance {
     $copyTime = ($timed | Measure-Object Seconds -Sum).Sum
     [pscustomobject]@{
         ObservedRuns=@(foreach ($run in $runs) {
-            [pscustomobject]@{Pipeline=$run.PipelineName;RunId=$run.RunId;Status=$run.Status;Start=$run.RunStart;End=$run.RunEnd}
+            [pscustomobject]@{GroupId=$run.RunGroupId;IsLatest=$run.IsLatest;Pipeline=$run.PipelineName;RunId=$run.RunId;Status=$run.Status;Start=$run.RunStart;End=$run.RunEnd}
         })
         Journeys=@(Get-SHIRJourney -Pipeline @{Copies=$copies;Incomplete=$incomplete})
         FailureDiagnostics=@(foreach ($bucket in $issues | Group-Object Pipeline,Activity,Category) {
