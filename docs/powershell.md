@@ -21,6 +21,15 @@ VMName enables VM reads. Specify VMResourceGroup for a separate group. Add -Incl
 
 Use `Export-SHIRReport $report ./daily.html Html -View Detailed` to open diagnostic sections by default. The default view is Compact. Both produce [standalone HTML](reports.md#reading-the-offline-dashboard) and may contain resource and pipeline names. Keep reports in an approved private location.
 
+Use `Export-SHIRReport $report ./body.html -Format Email` for a static HTML email body or `Export-SHIRReport $report ./daily.html -Format Html -PrintStyle Branded` for colour printing. Both use the report already in memory. See [email and print](operations.md#email-and-print) for client limits.
+
+Preview both with synthetic data from the repository root.
+
+~~~powershell
+./examples/showcase.ps1 -Format Email -Path ./showcase-email.html
+./examples/showcase.ps1 -PrintStyle Branded -Path ./showcase.html
+~~~
+
 ## Optional guest monitoring
 
 Run `Get-SHIRGuestHealth rg-demo vm-demo` to inspect Azure Monitor Agent extension provisioning via Az.Compute. Add `-WorkspaceId $workspaceGuid` with Az.OperationalInsights and workspace query access to read existing Perf and InsightsMetrics series. The two sources are shown separately. QueryFailed may indicate a missing table, unavailable cmdlet or denied query. NoData means the query returned no matching rows. Neither proves a permissions fault. Extension presence alone does not establish data collection. Queries can incur workspace costs. No agents, rules or permissions are changed. Guest counters report minimum MB by volume or memory signal and distinct observed minutes.
@@ -93,6 +102,6 @@ For a 2.x upgrade, run the new commit in Report mode first. Compare the same UTC
 
 ## Verification and packaging
 
-Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer 1.24.0. Offline tests use synthetic fixtures. CI checks the manifest, changelog, static analysis, 95% command coverage and packaged module import. Packaging writes dist/SHIRDoctor. The [Publish SHIRDoctor workflow](../.github/workflows/publish.yml) runs manually on `main`. For 2.31.0 enter `2.31.0` in `expected_version`. The workflow verifies and publishes the package to PowerShell Gallery. A GitHub release and optional Marketplace listing are separate steps.
+Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer 1.24.0. Offline tests use synthetic fixtures. CI checks the manifest, changelog, static analysis, 95% command coverage and packaged module import. Packaging writes dist/SHIRDoctor. The [Publish SHIRDoctor workflow](../.github/workflows/publish.yml) runs manually on `main`. For 2.32.0 enter `2.32.0` in `expected_version`. The workflow verifies and publishes the package to PowerShell Gallery. A GitHub release and optional Marketplace listing are separate steps.
 
-For an optional browser check, run `python tests/report_layout.py` in a development environment with Python Playwright, its Chromium browser and PowerShell installed. It generates both views from synthetic data in a temporary directory and checks offline requests, navigation, keyboard controls and page width at 320 to 1280 pixels. The module and action do not depend on Python.
+For optional browser checks, run `python tests/report_layout.py` and `python tests/email_layout.py` in a development environment with Python Playwright, its Chromium browser and PowerShell installed. These checks cover offline rendering, keyboard controls, print styles, email contrast fallbacks and page widths from 320 to 1280 pixels. The module and action do not depend on Python.

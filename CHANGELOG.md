@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.32.0
+
+Generate an optional [HTML email body](docs/operations.md#email-and-print) with `include-email-report: "true"` or `Export-SHIRReport -Format Email`. Choose `print-style: Branded` for colour in dashboard printouts. Defaults remain plain printing and no email file. Aggregate exports now reject hidden characters in health labels. No new Azure reads, permissions, mail delivery or schema changes.
+
 ## 2.31.0
 
 Start with a compact HTML summary or expand the report with `html-view: Detailed` or `Export-SHIRReport -View Detailed`. Review grouped findings, delivery and archive writes, per-run VM readings and capacity in one offline report. Try the [synthetic example](examples/showcase.ps1) without an Azure account. Collection, gate decisions, redaction and schema 2 are unchanged.

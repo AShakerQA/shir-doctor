@@ -78,7 +78,11 @@ function Format-SHIRSection($Id, $Label, $Content) {
 }
 
 function ConvertTo-SHIRHtml {
-    param($Report, [ValidateSet('Compact', 'Detailed')]$View = 'Compact')
+    param(
+        $Report,
+        [ValidateSet('Compact', 'Detailed')]$View = 'Compact',
+        [ValidateSet('Plain', 'Branded')]$PrintStyle = 'Plain'
+    )
 
     $detailed = $View -eq 'Detailed'
     $sections = @(
@@ -94,7 +98,7 @@ function ConvertTo-SHIRHtml {
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
         '<meta http-equiv="Content-Security-Policy" content="default-src ''none''; style-src ''unsafe-inline''; base-uri ''none''; form-action ''none''">'
         "<title>$(Format-SHIRCell $Report.Runtime) | SHIRDoctor</title><style>"
-        Get-SHIRReportStyle
+        Get-SHIRReportStyle -PrintStyle $PrintStyle
         '</style></head><body><main id="top">'
         Format-SHIRDashboardHeader $Report $View
         if ($sections.Count -gt 1) {

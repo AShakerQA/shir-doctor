@@ -23,6 +23,8 @@ The daily action writes files, job outputs and a summary locally on the runner. 
 
 The reporting path does not call Send-SHIRDigest. That separate command posts a card containing the runtime name and writes a local receipt. For Teams notifications with fewer fields, pass only the health and complete outputs to a separate trusted step that calls your approved workflow. Scope any webhook secret to that step, restrict its destination and disable redirects. Keep full reports and request URLs out of logs.
 
+The optional email file can contain runtime names, activities, findings and operational measurements. Keep it in the private report directory. Restrict recipients and mail credentials to a separate approved delivery step. Check PDFs for local paths in browser headers and footers before sharing.
+
 Redaction limits exported fields. It does not anonymise input settings, Azure activity, runner logs, previous reports or in-memory data. Aggregate counts can still be sensitive. Use synthetic data for public examples.
 
 ## Trust and limits

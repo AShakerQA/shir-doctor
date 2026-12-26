@@ -2,7 +2,9 @@
 # Generate a synthetic report offline, without Azure modules or credentials.
 param(
     [string]$Path = './showcase.html',
-    [ValidateSet('Compact', 'Detailed')][string]$View = 'Compact'
+    [ValidateSet('Compact', 'Detailed')][string]$View = 'Compact',
+    [ValidateSet('Html', 'Email')][string]$Format = 'Html',
+    [ValidateSet('Plain', 'Branded')][string]$PrintStyle = 'Plain'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -97,4 +99,4 @@ $report = & $module {
     Invoke-SHIRDailyReport demo-group demo-factory $runtimeName @options
 }
 if (!$report.Complete -or $report.Pipeline.SuccessfulCopies -ne 8) { throw 'Incomplete demo report.' }
-Export-SHIRReport -Report $report -Path $Path -Format Html -View $View
+Export-SHIRReport -Report $report -Path $Path -Format $Format -View $View -PrintStyle $PrintStyle

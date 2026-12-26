@@ -1,5 +1,5 @@
 Describe 'Action adapter' {
-    It 'validates mode and subscription and exports before enforcing severity' {
+    BeforeAll {
         $root = Split-Path $PSScriptRoot
         $sandbox = Join-Path $TestDrive action
         $null=New-Item "$sandbox/SHIRDoctor" -ItemType Directory -Force
@@ -8,33 +8,83 @@ Describe 'Action adapter' {
 function Get-AzContext { @{Subscription=@{Id='sub'}} }
 function Invoke-SHIRDailyReport {param([switch]$IncludePipeline)
     if (!$IncludePipeline) {throw 'Missing pipeline request'}
+    if ($script:collected) {throw 'Repeated collection'}
+    $script:collected = $true
     @{Complete=$true;Assessment=@{Health='Critical';Critical=@('Offline');Warnings=@();Cautions=@()}}
 }
-function Export-SHIRReport($report,$path,$format) { Set-Content -LiteralPath $path -Value $format }
+function Export-SHIRReport($report, $path, $format, [switch]$RedactIdentifiers, $View, $PrintStyle) {
+    $value = if ($format -eq 'Html') { "$format $View $PrintStyle" } else { $format }
+    Set-Content -LiteralPath $path -Value $value
+}
 function Test-SHIRGate {return $false}
 '@ | Set-Content "$sandbox/SHIRDoctor/mock.psm1"
         $command = @'
+param($Workspace, $Entry, $Subscription, $Mode, $Folder, $Format, $Style, $Email)
+
 $ErrorActionPreference='Stop'
-$env:GITHUB_ACTION_PATH=$args[0]
-$env:GITHUB_WORKSPACE=$args[0]
-$env:GITHUB_OUTPUT=Join-Path $args[0] out.txt
-$env:GITHUB_STEP_SUMMARY=Join-Path $args[0] summary.md
-$env:SHIR_SUB=$args[1]
-$env:SHIR_MODE=$args[2]
-$env:SHIR_OUTPUT_DIRECTORY=$args[3]
+Get-ChildItem Env:SHIR_* | Remove-Item
+$env:GITHUB_ACTION_PATH=$env:GITHUB_WORKSPACE=$Workspace
+$env:GITHUB_OUTPUT=Join-Path $Workspace out.txt
+$env:GITHUB_STEP_SUMMARY=Join-Path $Workspace summary.md
+$env:SHIR_SUB=$Subscription
+$env:SHIR_MODE=$Mode
+$env:SHIR_OUTPUT_DIRECTORY=$Folder
 $env:SHIR_GATE='Critical'
-$env:SHIR_FORMAT='All'
+$env:SHIR_FORMAT=$Format
 $env:SHIR_INCLUDE_PIPELINES='true'
 $env:SHIR_INCLUDE_GUEST_METRICS='false'
-& $args[4]
+if ($Style) { $env:SHIR_PRINT_STYLE=$Style }
+if ($Email) { $env:SHIR_INCLUDE_EMAIL_REPORT=$Email }
+& $Entry
 '@
         $command | Set-Content "$sandbox/entry.ps1"
-        foreach ($case in @('other','Report','wrong'),@('sub','Report','../invalid'),@('sub','Gate','blocked'),@('sub','Report','ok')) {
-            $null = & pwsh -NoProfile -File "$sandbox/entry.ps1" $sandbox $case[0] $case[1] $case[2] "$root/action.ps1" 2>&1
-            $LASTEXITCODE | Should -Be ([int]($case[2] -ne 'ok'))
+
+        function Invoke-TestAction($Folder, $Mode='Report', $Subscription='sub', $Format='All', $Style, $Email) {
+            $inputs = $sandbox, "$root/action.ps1", $Subscription, $Mode, $Folder, $Format, "$Style", "$Email"
+            $log = & pwsh -NoProfile -File "$sandbox/entry.ps1" @inputs 2>&1 | Out-String
+            @{ Code=$LASTEXITCODE; Log=$log }
         }
-        (Get-ChildItem "$sandbox/blocked").Count | Should -Be 3
-        (Get-ChildItem "$sandbox/ok").Count | Should -Be 3
+    }
+
+    It 'rejects the wrong subscription and unsafe output directories' {
+        $wrong = Invoke-TestAction wrong -Subscription other
+        $wrong.Code | Should -Be 1
+        $wrong.Log | Should -Match 'Check Azure login'
+        $unsafe = Invoke-TestAction '../invalid'
+        $unsafe.Code | Should -Be 1
+        $unsafe.Log | Should -Match 'Invalid directory name'
+    }
+
+    It 'exports the dashboard and optional email before enforcing the health gate' {
+        $run = Invoke-TestAction blocked -Mode Gate -Style Branded -Email true
+        $run.Code | Should -Be 1
+        $run.Log | Should -Match 'Review health summary'
+        (Get-ChildItem "$sandbox/blocked").Count | Should -Be 4
+        Get-Content "$sandbox/blocked/shir-doctor.html" | Should -Be 'Html Compact Branded'
+        Get-Content "$sandbox/blocked/shir-doctor-email.html" | Should -Be 'Email'
         Get-Content "$sandbox/out.txt" | Should -Contain 'health=Critical'
+    }
+
+    It 'keeps plain print and three files by default' {
+        $run = Invoke-TestAction ok
+        $run.Code | Should -Be 0 -Because $run.Log
+        (Get-ChildItem "$sandbox/ok").Count | Should -Be 3
+        Get-Content "$sandbox/ok/shir-doctor.html" | Should -Be 'Html Compact Plain'
+        "$sandbox/ok/shir-doctor-email.html" | Should -Not -Exist
+    }
+
+    It 'supports an email alongside JSON without forcing the HTML dashboard' {
+        $run = Invoke-TestAction data -Format Json -Style Plain -Email true
+        $run.Code | Should -Be 0 -Because $run.Log
+        (Get-ChildItem "$sandbox/data").Count | Should -Be 2
+        Get-Content "$sandbox/data/shir-doctor.json" | Should -Be 'Json'
+        Get-Content "$sandbox/data/shir-doctor-email.html" | Should -Be 'Email'
+    }
+
+    It 'does not accept email as a substitute for the primary format' {
+        $run = Invoke-TestAction rejected -Format Email
+        $run.Code | Should -Be 1
+        $run.Log | Should -Match 'Invalid format'
+        "$sandbox/rejected" | Should -Not -Exist
     }
 }

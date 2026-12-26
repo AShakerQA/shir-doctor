@@ -34,6 +34,8 @@ Try the [offline example](examples/showcase.ps1) with `pwsh -NoProfile -File ./e
 
 [Compact and Detailed views](docs/reports.md#reading-the-offline-dashboard) both contain identifiers. Keep them private or set `redact-identifiers: "true"` for [aggregate exports](docs/operations.md#aggregate-exports).
 
+For a [static email body or branded printout](docs/operations.md#email-and-print), enable either option independently. SHIRDoctor never sends email.
+
 ## Run in PowerShell
 
 From a checkout with an authenticated Azure PowerShell session, confirm the subscription and use the bundled module.
@@ -45,11 +47,11 @@ $report = Invoke-SHIRDailyReport rg-demo adf-demo ir-demo -VMName vm-demo -Inclu
 Export-SHIRReport $report ./daily.html Html
 ~~~
 
-For the [PowerShell Gallery package](https://www.powershellgallery.com/packages/SHIRDoctor), once 2.31.0 is published, use the following in place of the local import.
+For the [PowerShell Gallery package](https://www.powershellgallery.com/packages/SHIRDoctor), once 2.32.0 is published, use the following in place of the local import.
 
 ~~~powershell
-Install-PSResource SHIRDoctor -Version 2.31.0 -Repository PSGallery -Scope CurrentUser
-Import-Module SHIRDoctor -RequiredVersion 2.31.0
+Install-PSResource SHIRDoctor -Version 2.32.0 -Repository PSGallery -Scope CurrentUser
+Import-Module SHIRDoctor -RequiredVersion 2.32.0
 ~~~
 
 ## Guides
@@ -58,4 +60,4 @@ Import-Module SHIRDoctor -RequiredVersion 2.31.0
 - [Reading reports](docs/reports.md) explains schema 2, thresholds, reliability and capacity.
 - [PowerShell reference](docs/powershell.md) covers prerequisites, guest monitoring, commands and verification.
 
-[Changes](CHANGELOG.md#2310) · [Security](SECURITY.md) · [Accessibility](ACCESSIBILITY.md) · [Code of conduct](CODE_OF_CONDUCT.md)
+[Changes](CHANGELOG.md#2320) · [Security](SECURITY.md) · [Accessibility](ACCESSIBILITY.md) · [Code of conduct](CODE_OF_CONDUCT.md)

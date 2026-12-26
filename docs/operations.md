@@ -14,6 +14,35 @@
 
 The default `html-view: Compact` keeps issues and key measurements visible. Set `html-view: Detailed` to open the [diagnostic sections](reports.md#reading-the-offline-dashboard) on load. Both views use the same Azure reads, permissions, gate and output directory. The choice has no effect on JSON, Markdown, the GitHub summary or aggregate exports.
 
+## Email and print
+
+To keep the dashboard and add a [static email body](email-preview.png), set these inputs under `with` in the daily step. Both options are independent.
+
+~~~yaml
+format: All
+include-email-report: "true"
+print-style: Branded
+~~~
+
+**Email** adds `shir-doctor-email.html` alongside any selected format. Even `format: All` leaves it off by default. The file summarises the primary runtime and includes up to four findings by severity and five observed copy stages, failures first. Activity names and UTC start times help distinguish repeated stages. Counts include all observed stages. Full diagnostics stay in the dashboard.
+
+Use a separate, approved mail step in the same job. Set its environment variable `REPORT_DIR` to `${{ steps.daily.outputs.directory }}`. For an existing Python `EmailMessage` with a plain-text body, add the HTML alternative before sending.
+
+~~~python
+import os
+from pathlib import Path
+
+directory = os.environ["REPORT_DIR"]
+if not directory:
+    raise ValueError("Missing report directory")
+body = (Path(directory) / "shir-doctor-email.html").read_text(encoding="utf-8")
+message.add_alternative(body, subtype="html")
+~~~
+
+SHIRDoctor writes the file locally. It needs no mail credentials or extra Azure permissions. Keep unredacted email internal or select [aggregate exports](#aggregate-exports). Test with your mail client before scheduling. The table layout uses inline styles and a solid navy fallback for clients that drop gradients. Clients can still change colours and spacing.
+
+**Print** defaults to `Plain`. Choose `Branded` with `format: Html` or `All` to request the colour header and badges. Open `shir-doctor.html`, expand any details you need, then print or select **Save as PDF**. Check the preview and enable background graphics if colours are missing. Turn off browser headers and footers to keep local paths out of the PDF. The action creates no PDF file. Redacted HTML always uses the plain aggregate layout.
+
 ## Consuming the composite action
 
 For another repository, replace the local action in examples/daily.yml with `AShakerQA/shir-doctor@<reviewed-commit-sha>`. No Python or separate Gallery installation is needed. The action loads its bundled module. Report mode produces evidence even when the assessment fails. Invalid settings, authentication mismatch and file failures still fail the job. Gate mode (default) enforces Test-SHIRGate after export. Outputs are directory, health and complete. Files default to a fresh temporary directory. Use output-directory for a new simple folder name in the workspace. The action does not upload files. Restrict access and retention if you archive them, especially on self-hosted runners.
@@ -35,7 +64,7 @@ Reduce the window or narrow collection when a limit is reached. For daily histor
 
 ## Aggregate exports
 
-Set `redact-identifiers: "true"` on the action or use `Export-SHIRReport $report ./summary.md Markdown -RedactIdentifiers` with a daily report. This selects an aggregate allowlist for HTML, Markdown and JSON. The action also shortens the job summary and rejects history in this mode. The reduced JSON contains `Health`, `Complete`, `OnlineNodes` and `EvidenceGaps`. When pipeline evidence is available it also contains `FactoryRuns`, `FactoryFailures` and `SuccessfulCopies`. Leave redaction off for schema 2 consumers. Gate decisions still use the full in-memory report.
+Set `redact-identifiers: "true"` on the action or use `Export-SHIRReport $report ./summary.md Markdown -RedactIdentifiers` with a daily report. This selects the same aggregate allowlist for HTML, email, Markdown and JSON. The action also shortens the job summary and rejects history in this mode. The reduced JSON contains `Health`, `Complete`, `OnlineNodes` and `EvidenceGaps`. When pipeline evidence is available it also contains `FactoryRuns`, `FactoryFailures` and `SuccessfulCopies`. Leave redaction off for schema 2 consumers. Gate decisions still use the full in-memory report.
 
 For a private Teams message, a separate step can pass `steps.daily.outputs.health` and `steps.daily.outputs.complete` to an approved request-triggered workflow. Treat missing outputs as a collection failure. See [security guidance](../SECURITY.md).
 

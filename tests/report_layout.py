@@ -13,12 +13,12 @@ class ReportLayout(unittest.TestCase):
         example = Path(__file__).resolve().parents[1] / "examples" / "showcase.ps1"
         with TemporaryDirectory() as folder, sync_playwright() as playwright:
             browser = playwright.chromium.launch()
-            for view in ("Compact", "Detailed"):
-                with self.subTest(view=view):
+            for view, style in (("Compact", "Branded"), ("Detailed", "Plain")):
+                with self.subTest(view=view, style=style):
                     path = Path(folder) / f"{view}.html"
                     subprocess.run(
                         ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(example),
-                         "-View", view, "-Path", str(path)],
+                         "-View", view, "-PrintStyle", style, "-Path", str(path)],
                         check=True, timeout=90,
                     )
                     page = browser.new_page(offline=True)
@@ -26,6 +26,7 @@ class ReportLayout(unittest.TestCase):
                     page.on("request", lambda request: requests.append(request.url))
                     page.goto(path.as_uri())
                     self.check_layout(page, view)
+                    self.check_print(page, view, style)
                     self.assertEqual(requests, [path.as_uri()])
                     page.close()
             browser.close()
@@ -58,6 +59,26 @@ class ReportLayout(unittest.TestCase):
             self.assertEqual(details.evaluate("el => el.open"), view == "Compact")
             summary.press("Space")
             self.assertEqual(details.evaluate("el => el.open"), view == "Detailed")
+
+    def check_print(self, page, view, style):
+        banner = page.locator(".banner")
+        background = "el => getComputedStyle(el).backgroundImage"
+        gradient = banner.evaluate(background)
+        self.assertIn("linear-gradient", gradient)
+        page.set_viewport_size({"width": 700, "height": 990})
+        page.emulate_media(media="print")
+        self.assertEqual(banner.evaluate(background), gradient if style == "Branded" else "none")
+        self.assertFalse(page.locator("nav").is_visible())
+        self.assertEqual(page.evaluate("document.documentElement.scrollWidth"), 700)
+        cards = page.locator(".metrics dd:not(.note)").all()
+        self.assertEqual(len(cards), 5)
+        self.assertEqual(len({card.bounding_box()["y"] for card in cards}), 1)
+        self.assertEqual(page.locator("article svg:visible").count(), 3)
+        self.assertEqual(page.locator("#evidence").is_visible(), view == "Detailed")
+        page.emulate_media(media="screen")
+        page.locator("#evidence summary").first.click()
+        page.emulate_media(media="print")
+        self.assertEqual(page.locator("#evidence table").first.is_visible(), view == "Compact")
 
 
 if __name__ == "__main__":
