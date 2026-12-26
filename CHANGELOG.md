@@ -2,7 +2,7 @@
 
 ## 2.30.2
 
-Simplify daily reporting and dashboard rendering. Clarify evidence checks and split the quick start from the reference guides.
+Simplify daily reporting and dashboard rendering. Compare audit evidence before calculating drift. Tighten gate checks and split the quick start from the reference guides.
 
 ## 2.30.1
 

@@ -41,39 +41,7 @@ function Invoke-SHIRDailyReport {
         [array]$FleetTargets,
         [switch]$FactoryGroupAlertsOnly
     )
-    if ($FactoryGroupAlertsOnly -and (!$IncludeAudit -or $FleetTargets -or [string]::IsNullOrWhiteSpace($ResourceGroupName))) {
-        throw 'Factory group alert discovery requires audit and one explicit factory target.'
-    }
-    if (!$Context.Subscription.Id) { throw 'An Azure subscription context is required.' }
-    if (($IncludeVM -or $IncludeGuestMetrics) -and !$VMName) { throw 'VMName is required for VM collection.' }
-    if ($IncludeGuestMetrics -and (!$WorkspaceId -or $WorkspaceId -eq [guid]::Empty)) { throw 'Supply WorkspaceId for guest metrics.' }
-    if (($GuestMemoryFloorMB -or $GuestDiskFloorMB) -and !$IncludeGuestMetrics) { throw "Thresholds require guest metrics." }
-    if ($GuestDiskFloorMB) {
-        $invalidVolumes = @($GuestVolumes | Where-Object { $_ -cnotmatch '\A[A-Za-z]:\z' })
-        if (!$GuestVolumes -or $invalidVolumes) { throw 'Specify Windows drive labels such as C:.' }
-    }
-    if ($ActivityRoles.psbase.Count -and !$IncludePipeline) { throw "Activity roles require pipeline collection" }
-    Assert-SHIRRoleMap $ActivityRoles
-    if ($null -ne $Policy) { Assert-SHIRPolicy $Policy }
-    if ($null -ne $Objectives) { Assert-SHIRObjective $Objectives }
-    if ($FleetTargets) { Assert-SHIRFleetTarget $FleetTargets "$ResourceGroupName/$DataFactoryName/$IntegrationRuntimeName" }
-    $clock = [diagnostics.stopwatch]::StartNew()
-    if ($PSBoundParameters.ContainsKey('History') -and $LookbackHours -ne 24) { throw 'Daily history requires 24 hours.' }
-
-    $options = @{}
-    foreach ($key in $CostScenario.psbase.Keys) {
-        if ($key -notin 'CurrentHourlyRate', 'AlternativeHourlyRate', 'Currency', 'MonthlyHours') { throw 'Unexpected scenario field' }
-        $options[$key] = $CostScenario[$key]
-    }
-    if ($CostScenario) { $null = Get-SHIRCost @options }
     $end = Get-SHIRMinute $EndUtc
-    if ($PipelineSchedule) {
-        if (!$IncludePipeline -or $LookbackHours -ne 24 -or $end.TimeOfDay.Ticks -or $end -gt [datetime]::UtcNow) {
-            throw 'Schedule requires pipeline data for a completed UTC day.'
-        }
-        Assert-SHIRSchedule $PipelineSchedule
-    }
-
     $target = @{
         ResourceGroupName = $ResourceGroupName
         DataFactoryName = $DataFactoryName
@@ -81,6 +49,9 @@ function Invoke-SHIRDailyReport {
         LookbackHours = $LookbackHours
         Context = $Context
     }
+    Assert-SHIRDailyRequest $target $PSBoundParameters $end
+
+    $clock = [diagnostics.stopwatch]::StartNew()
     $cache = @{}
     $healthOptions = @{
         MinuteCache = $cache
@@ -94,38 +65,16 @@ function Invoke-SHIRDailyReport {
     }
     $report = Invoke-SHIRHealthReport @target @healthOptions
 
-    $pipeline = $null
-    $guest = $null
-    $gaps = @($report.Assessment.Missing)
-    if ($IncludePipeline) {
-        try {
-            $pipeline = Get-SHIRPipelinePerformance @target -ActivityRoles $ActivityRoles -MaxRuns $MaxRuns -End $end
-            if ($pipeline.Incomplete) { $gaps += 'Pipeline detail incomplete' }
-        }
-        catch { $gaps += "Pipeline query failed ($(Get-SHIRFailureCode $_))" }
-    }
-    if ($IncludeGuestMetrics) {
-        try {
-            $guest = Get-SHIRGuestHealth $VMResourceGroup $VMName -WorkspaceId $WorkspaceId -LookbackHours $LookbackHours -End $end -Context $Context
-            if ($guest.QueryErrors.Count) { $gaps += 'Guest query incomplete' }
-            foreach ($signal in 'Disk', 'Memory') {
-                $rows = @($guest.Counters | Where-Object Signal -EQ $signal)
-                if (!$rows -or $rows.Sufficient -contains $false) { $gaps += "Guest $signal" }
-            }
-        }
-        catch { $gaps += "Guest query failed ($(Get-SHIRFailureCode $_))" }
-    }
-
     $report | Add-Member -NotePropertyName Schema -NotePropertyValue 2 -Force
     $report | Add-Member -NotePropertyMembers @{
         ModuleVersion   = $ExecutionContext.SessionState.Module.Version.ToString()
         StartUtc        = $end.AddHours(-$LookbackHours)
         VMName          = $VMName
         VMResourceGroup = $VMResourceGroup
-        Pipeline        = $pipeline
-        Guest           = $guest
-        Gaps            = $gaps
-        Complete        = (!$gaps)
+        Pipeline        = $null
+        Guest           = $null
+        Gaps            = @($report.Assessment.Missing)
+        Complete        = $false
         Requested       = @{
             Capacity = [bool]$IncludeCapacityAnalysis
             History  = $PSBoundParameters.ContainsKey("History")
@@ -135,28 +84,14 @@ function Invoke-SHIRDailyReport {
         }
     }
 
-    if ($PipelineSchedule) {
-        $report | Add-Member -NotePropertyName ServiceLevels -NotePropertyValue @(Get-SHIRServiceLevel $pipeline $PipelineSchedule)
-        if ($report.ServiceLevels.State -contains 'Unknown') { $report.Gaps += 'Service levels' }
+    Add-SHIRSourceEvidence $report $target $ActivityRoles $MaxRuns $WorkspaceId
+    Add-SHIRDailyCheck $report $target $PSBoundParameters $cache $VMCPUWarning $NodeVMMap
+
+    # Collect audit rows before comparing configuration with yesterday.
+    if ($IncludeAudit) {
+        $audit = @(Get-SHIRAudit $report $Context -FactoryGroupAlertsOnly:$FactoryGroupAlertsOnly)
+        $report | Add-Member -NotePropertyName Audit -NotePropertyValue $audit
     }
-    if ($IncludeNodeWorkload -or $NodeVMMap.psbase.Count) {
-        Add-SHIRNodeEvidence $report $target $NodeVMMap $VMResourceGroup
-    }
-    if ($null -ne $Policy) {
-        $checks = @(Test-SHIRPolicy $report $Policy -GuestVolumes $GuestVolumes)
-        $report | Add-Member -NotePropertyName PolicyResults -NotePropertyValue $checks
-        if ($checks.State -contains 'Unknown') { $report.Gaps += 'Policy evidence' }
-    }
-    if ($IncludeDependencies) {
-        $map = Get-SHIRDependencyMap $ResourceGroupName $DataFactoryName $Context
-        $report | Add-Member -NotePropertyName Dependencies -NotePropertyValue $map
-        if ($map.Errors -or $map.Unresolved) { $report.Gaps += 'Factory references' }
-    }
-    $timeline = Get-SHIRTimeline $report $cache $VMCPUWarning $Context $IncludeActivityLog
-    $report | Add-Member -NotePropertyName Timeline -NotePropertyValue $timeline
-    if ($timeline.Errors) { $report.Gaps += 'Activity log' }
-    $report.Complete = !$report.Gaps
-    Add-SHIRComponentHealth $report $GuestMemoryFloorMB $GuestDiskFloorMB $GuestVolumes
 
     $nodeLimits = @($report.Nodes | Sort-Object Name | ForEach-Object { "$($_.Name):$($_.Limit)" })
     $comparisonKey = @(
@@ -164,11 +99,12 @@ function Invoke-SHIRDailyReport {
         $VMResourceGroup, $VMName, ($GuestVolumes -join ','), $nodeLimits
     ) | ConvertTo-Json -Compress
     $report | Add-Member -NotePropertyName ComparisonProfile -NotePropertyValue $comparisonKey
-    if ($PSBoundParameters.ContainsKey('History')) {
+    if ($report.Requested.History) {
         $History = @(Add-SHIRHistoryEvidence $report $History $BaselineDays $VMCPUWarning $QueueWarning)
     }
     if ($IncludeCapacityAnalysis -or $CostScenario) {
-        $plan = Get-SHIRPlan -Report $report -History $History -Days $BaselineDays @options
+        $planOptions = $CostScenario ?? @{}
+        $plan = Get-SHIRPlan -Report $report -History $History -Days $BaselineDays @planOptions
         $report | Add-Member -NotePropertyName Plan -NotePropertyValue $plan
     }
     $report | Add-Member -NotePropertyName Findings -NotePropertyValue @(Get-SHIRFinding $report)
@@ -176,18 +112,16 @@ function Invoke-SHIRDailyReport {
         $dashboard = Get-SHIRDashboard $report $History $BaselineDays
         $report | Add-Member -NotePropertyName Dashboard -NotePropertyValue $dashboard
     }
-    if ($VMName -and $pipeline.Copies) {
-        $windows = @(Get-SHIRCopyWindow $pipeline.Copies $cache -CPUWarning $VMCPUWarning)
+
+    if ($VMName -and $report.Pipeline.Copies) {
+        $windows = @(Get-SHIRCopyWindow $report.Pipeline.Copies $cache -CPUWarning $VMCPUWarning)
         $report | Add-Member -NotePropertyName CopyWindows -NotePropertyValue $windows
     }
-    if ($IncludeAudit) {
-        $audit = @(Get-SHIRAudit $report $Context -FactoryGroupAlertsOnly:$FactoryGroupAlertsOnly)
-        $report | Add-Member -NotePropertyName Audit -NotePropertyValue $audit
-    }
-    if ($pipeline) {
-        $report | Add-Member -NotePropertyName Recovery -NotePropertyValue (Get-SHIRRecovery $pipeline)
+    if ($report.Pipeline) {
+        $report | Add-Member -NotePropertyName Recovery -NotePropertyValue (Get-SHIRRecovery $report.Pipeline)
         $report | Add-Member -NotePropertyName Contention -NotePropertyValue (Get-SHIRContention $report $cache)
     }
+
     $report | Add-Member -NotePropertyName Reliability -NotePropertyValue @(Get-SHIRScorecard $report $Objectives)
     $report | Add-Member -NotePropertyName Coverage -NotePropertyValue @(Get-SHIRCoverage $report $IncludeActivityLog)
     if ($FleetTargets) {

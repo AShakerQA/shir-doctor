@@ -8,6 +8,7 @@ $inventory = @(
     'Private/Cost.ps1'
     'Private/Coverage.ps1'
     'Private/DailyEvidence.ps1'
+    'Private/DailyRequest.ps1'
     'Private/Dashboard.ps1'
     'Private/Dependencies.ps1'
     'Private/Drift.ps1'

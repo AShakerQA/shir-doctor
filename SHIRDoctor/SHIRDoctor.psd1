@@ -14,7 +14,7 @@
             Tags         = @('Azure', 'DataFactory', 'SHIR', 'Monitoring', 'AzureMonitor', 'LogAnalytics', 'Reporting')
             ProjectUri   = 'https://github.com/AShakerQA/shir-doctor'
             LicenseUri   = 'https://github.com/AShakerQA/shir-doctor/blob/main/LICENSE'
-            ReleaseNotes = '2.30.2 Simplify daily reporting and dashboard rendering. Clarify evidence checks and split the quick start from the reference guides. See https://github.com/AShakerQA/shir-doctor/blob/main/CHANGELOG.md#2302'
+            ReleaseNotes = '2.30.2 Simplify daily reporting and dashboard rendering. Compare audit evidence before calculating drift. Tighten gate checks and split the quick start from the reference guides. See https://github.com/AShakerQA/shir-doctor/blob/main/CHANGELOG.md#2302'
         }
     }
 }
