@@ -119,24 +119,3 @@ function Assert-SHIRSnapshot {
         throw 'History window mismatch.'
     }
 }
-
-function Test-SHIRDailyEvidence {
-    param($Report)
-
-    if ($Report.Complete -isnot [bool] -or $Report.Gaps -isnot [array]) { return $false }
-    if ($Report.Complete -ne ($Report.Gaps.Count -eq 0)) { return $false }
-    foreach ($field in 'Critical', 'Warnings', 'Missing', 'Cautions') {
-        $items = $Report.Assessment.$field
-        if ($items -isnot [array]) { return $false }
-        foreach ($item in $items) {
-            if ($item -isnot [string] -or !$item.Trim()) { return $false }
-        }
-    }
-    if ($null -ne $Report.Pipeline -and $Report.Pipeline.Incomplete -isnot [bool]) { return $false }
-    if (!$Report.Complete) { return $true }
-    if ($Report.Assessment.Missing.Count -or $Report.Pipeline.Incomplete) { return $false }
-    foreach ($source in 'Pipeline', 'Guest', 'VM') {
-        if ($Report.Requested.$source -and $null -eq $Report.$source) { return $false }
-    }
-    return $true
-}

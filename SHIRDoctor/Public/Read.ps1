@@ -5,7 +5,7 @@ function Get-SHIRInventory {
     .EXAMPLE
     Get-SHIRInventory -ResourceGroupName rg-demo
     #>
-    param([Parameter(Mandatory)][string]$ResourceGroupName, $Context = (Get-AzContext))
+    param([Parameter(Mandatory)][string]$ResourceGroupName, $Context = (Get-SHIRAzContext))
     Assert-SHIRResourceName Group $ResourceGroupName
     $query = @{ResourceGroupName = $ResourceGroupName }
     foreach ($factory in Invoke-SHIRRead Get-AzDataFactoryV2 $query $Context) {
@@ -30,7 +30,7 @@ function Get-SHIRNode {
         [string]$ResourceGroupName,
         [string]$DataFactoryName,
         [string]$IntegrationRuntimeName,
-        $Context = (Get-AzContext)
+        $Context = (Get-SHIRAzContext)
     )
     Assert-SHIRTarget $ResourceGroupName $DataFactoryName $IntegrationRuntimeName
     $scope = @{
@@ -67,7 +67,7 @@ function Get-SHIRMetric {
         [string]$DataFactoryName,
         [ValidatePattern('^[A-Za-z0-9-]+$')][string]$IntegrationRuntimeName,
         [ValidateRange(1, 168)][int]$LookbackHours = 24,
-        $Context = (Get-AzContext),
+        $Context = (Get-SHIRAzContext),
         [datetime]$End = [datetime]::UtcNow
     )
     Assert-SHIRTarget $ResourceGroupName $DataFactoryName $IntegrationRuntimeName
@@ -97,7 +97,7 @@ function Get-SHIRVMHealth {
         [string]$ResourceGroupName,
         [string]$VMName,
         [ValidateRange(1, 168)][int]$LookbackHours = 24,
-        $Context = (Get-AzContext),
+        $Context = (Get-SHIRAzContext),
         [datetime]$End = [datetime]::UtcNow,
         [hashtable]$MinuteCache
     )

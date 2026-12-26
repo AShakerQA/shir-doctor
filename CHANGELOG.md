@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.32.1
+
+Reject malformed daily evidence and noncanonical health and policy states. Keep Azure modules optional and show installation guidance for missing commands. Restrict direct script-module imports to the manifest command list. Verify both packaged entry points, test parallel fleet collection offline and require the release tag to match the manual Gallery dispatch commit.
+
 ## 2.32.0
 
 Generate an optional [HTML email body](docs/operations.md#email-and-print) with `include-email-report: "true"` or `Export-SHIRReport -Format Email`. Choose `print-style: Branded` for colour in dashboard printouts. Defaults remain plain printing and no email file. Aggregate exports now reject hidden characters in health labels. No new Azure reads, permissions, mail delivery or schema changes.

@@ -16,19 +16,19 @@ function Test-SHIRPrerequisite {
         [string]$SubscriptionId,
         $Context
     )
-    if (!$Context) {
-        try { $Context = Get-AzContext -ErrorAction Stop }
-        catch { throw 'Unable to read the Azure context. Check Az.Accounts and sign in.' }
-    }
+    if (!$Context) { $Context = Get-SHIRAzContext }
     if (!$Context.Subscription.Id -or ($SubscriptionId -and $SubscriptionId -ne $Context.Subscription.Id)) {
         throw 'Missing or unexpected Azure subscription.'
     }
-    $modules = @('Az.Accounts', 'Az.Monitor', 'Az.DataFactory')
-    if ($VMName) { $modules += 'Az.Compute' }
-    if ($WorkspaceId) { $modules += 'Az.OperationalInsights' }
+    $modules = Get-SHIRAzModuleName $VMName $WorkspaceId
     $dependencies = @(foreach ($name in $modules) {
             $installed = Get-Module -ListAvailable -Name $name | Sort-Object Version -Descending | Select-Object -First 1
-            [pscustomobject]@{Name = $name; Available = [bool]$installed; Version = $installed.Version }
+            [pscustomobject]@{
+                Name      = $name
+                Available = [bool]$installed
+                Version   = $installed.Version
+                Guidance  = if (!$installed) { "Install $name from your approved source and rerun Test-SHIRPrerequisite." }
+            }
         })
     $params = @{
         ResourceGroupName      = $ResourceGroupName

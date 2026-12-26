@@ -11,7 +11,7 @@ function Get-SHIRPipelinePerformance {
         [string]$IntegrationRuntimeName,
         [ValidateRange(1, 168)][int]$LookbackHours = 24,
         [ValidateRange(1, 5000)][int]$MaxRuns = 100,
-        $Context = (Get-AzContext),
+        $Context = (Get-SHIRAzContext),
         [datetime]$End = [datetime]::UtcNow,
         [hashtable]$ActivityRoles = @{}
     )

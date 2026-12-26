@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       expected_version:
-        description: Version already set in the module manifest
+        description: Module version matching the v-prefixed tag at the selected main commit
         required: true
         type: string
 permissions:
@@ -18,6 +18,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - name: Verify and package
         shell: pwsh
@@ -25,9 +26,7 @@ jobs:
           EXPECTED_VERSION: ${{ inputs.expected_version }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $version = (Test-ModuleManifest ./SHIRDoctor/SHIRDoctor.psd1).Version
-          if ($version.ToString() -ne $env:EXPECTED_VERSION) { throw 'Expected version does not match the module manifest.' }
-          if ($version -le [version]'1.0.0') { throw 'Update the module version before publishing.' }
+          $version = ./.github/scripts/Assert-Release.ps1 -ExpectedVersion $env:EXPECTED_VERSION -DispatchSha $env:GITHUB_SHA
           $root = Join-Path $env:RUNNER_TEMP modules
           $env:PSModulePath = "$root$([IO.Path]::PathSeparator)$env:PSModulePath"
           $pins = @{

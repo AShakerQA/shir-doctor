@@ -4,7 +4,7 @@
 
 ## Daily operations quick start
 
-Use PowerShell 7.4+ with Az.Accounts, Az.DataFactory, Az.Monitor and Az.Compute on an authorised runner. Start with a sandbox. Authenticate through an approved federated identity with Azure PowerShell enabled. Keep the production report inside your private workflow.
+Use PowerShell 7.4+ on an authorised runner with the [Az modules for your checks](#test-shirprerequisite). Start with a sandbox. Authenticate through an approved federated identity with Azure PowerShell enabled. Keep the production report inside your private workflow.
 
 ~~~powershell
 Import-Module ./SHIRDoctor/SHIRDoctor.psd1
@@ -35,6 +35,10 @@ Preview both with synthetic data from the repository root.
 Run `Get-SHIRGuestHealth rg-demo vm-demo` to inspect Azure Monitor Agent extension provisioning via Az.Compute. Add `-WorkspaceId $workspaceGuid` with Az.OperationalInsights and workspace query access to read existing Perf and InsightsMetrics series. The two sources are shown separately. QueryFailed may indicate a missing table, unavailable cmdlet or denied query. NoData means the query returned no matching rows. Neither proves a permissions fault. Extension presence alone does not establish data collection. Queries can incur workspace costs. No agents, rules or permissions are changed. Guest counters report minimum MB by volume or memory signal and distinct observed minutes.
 
 ## Test-SHIRPrerequisite
+
+Offline analysis and export work without Az. For Azure collection, install Az.Accounts, Az.DataFactory and Az.Monitor from an approved source. Add Az.Compute for VM reads and Az.OperationalInsights for workspace queries. SHIRDoctor never installs these modules.
+
+After sign-in, inspect `Dependencies` for each module's availability, local version and installation guidance. An unavailable command can also indicate an incompatible module version. A permission failure requires a separate access check.
 
 Run `Test-SHIRPrerequisite rg-demo adf-demo ir-demo -SubscriptionId $env:SUBSCRIPTION_ID -VMName vm-demo -IncludePipeline` after login. Add -WorkspaceId for guest reads. This queries an hour of metrics, factory runs updated in that hour and at most one run for activity access. Ready describes evidence collection only. NoRecentRun means activity permissions remain untested. Review Checks and Gaps for partial access. Optional fallback source failures can coexist with sufficient observations. Dependency versions are the highest installed versions discovered locally.
 
@@ -78,11 +82,15 @@ Use Export-SHIRReport -Format Html for standalone output. Send-SHIRDigest takes 
 
 Pass an array of hashtables with Environment, Context, SubscriptionId, ResourceGroupName, DataFactoryName, IntegrationRuntimeName and optional VMName / VMResourceGroup / VMCPUWarning. Each supplied Az context must match its subscription. ThrottleLimit defaults to 1, up to 8. Results include per-environment peak queue depth and status for comparison. Use ConvertTo-Json -Depth 16 on the combined output.
 
+Parallel checks use a separate PowerShell runspace for each concurrent request. Offline tests exercise distinct synthetic contexts and isolated failures. Verify session behaviour with your installed Az versions before increasing the limit. The daily Action collects its fleet targets sequentially.
+
 ## Test-SHIRConfiguration
 
 Audit direct factory-scoped metric alert candidates, enabled diagnostic logs, online node redundancy and version drift against an optional ExpectedVersion. Subscription-wide read visibility affects alert discovery. Review rule dimensions and action routing separately. An enabled rule does not prove delivery.
 
 ## Test-SHIRGate
+
+Use the original report or a complete JSON round trip. For schema 2, the gate checks the daily envelope, required observations, requested sources and exact health and policy labels. It ignores unrelated presentation data. `-AllowPartial` permits declared collection gaps while retaining the structural checks. Legacy health assessments remain supported. An aggregate export omits the evidence needed for evaluation.
 
 See examples for opt-in scheduled GitHub Actions and Azure DevOps jobs. Provide an approved runner with Az modules, a federated identity scoped to the scheduled repository branch, and read access. Verify context propagation between steps. The composite action writes a Markdown job summary. FailOn Warning includes critical findings. Missing evidence fails by default. No production schedule is installed.
 
@@ -96,12 +104,18 @@ Load schema 1 from examples/health.json. Pass the resulting hashtable to Invoke-
 
 ## Module layout and compatibility
 
-Keep both `SHIRDoctor/Public` and `SHIRDoctor/Private` in source and in the package. The loader reads both. The manifest exports the public commands. Private helpers are readable implementation details and may change between releases. Never store secrets in either folder.
+Keep both `SHIRDoctor/Public` and `SHIRDoctor/Private` in source and in the package. The loader reads both. Both entry points export only the public commands declared in the manifest. Import the manifest to get normal PowerShell version metadata. Private helpers are readable implementation details and may change between releases. Never store secrets in either folder.
 
 For a 2.x upgrade, run the new commit in Report mode first. Compare the same UTC interval, check `Complete` and the component states, then update your pinned SHA. Allow additional JSON fields in consumers of schema 2. Run `./verify.ps1` to test the action offline and check the packaged exports.
 
 ## Verification and packaging
 
-Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer 1.24.0. Offline tests use synthetic fixtures. CI checks the manifest, changelog, static analysis, 95% command coverage and packaged module import. Packaging writes dist/SHIRDoctor. The [Publish SHIRDoctor workflow](../.github/workflows/publish.yml) runs manually on `main`. For 2.32.0 enter `2.32.0` in `expected_version`. The workflow verifies and publishes the package to PowerShell Gallery. A GitHub release and optional Marketplace listing are separate steps.
+Run `./verify.ps1` from the repository root with Git, Pester 5.7.1 and PSScriptAnalyzer 1.24.0. CI checks the manifest, changelog, static analysis, 95% command coverage and the public exports of both packaged entry points. Packaging writes `dist/SHIRDoctor`. Tests use local fixtures.
+
+### Manual Gallery publication
+
+1. Verify the reviewed merge commit on `main` and create its matching tag, such as `v2.32.1`. Lightweight and annotated tags both work.
+2. Dispatch [Publish SHIRDoctor](../.github/workflows/publish.yml) on `main` with `expected_version` set to `2.32.1` for this version. The workflow requires the dispatch commit, checkout and tag commit to agree and checks the manifest version before building.
+3. If `main` has moved beyond the tag, stop and prepare a new reviewed version. Keep published tags immutable. The workflow publishes to PowerShell Gallery only. GitHub releases and Marketplace listings remain separate.
 
 For optional browser checks, run `python tests/report_layout.py` and `python tests/email_layout.py` in a development environment with Python Playwright, its Chromium browser and PowerShell installed. These checks cover offline rendering, keyboard controls, print styles, email contrast fallbacks and page widths from 320 to 1280 pixels. The module and action do not depend on Python.

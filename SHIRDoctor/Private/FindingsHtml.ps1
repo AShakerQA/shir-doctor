@@ -41,7 +41,8 @@ function Get-SHIRReviewItem($Report, $Gaps) {
     $otherGaps = @($Gaps | Where-Object { !$rejected -or $_ -notin 'AvailableMemory', 'AvailableMemory validity' })
     if ($otherGaps -or (!$Gaps -and ($rules['DATA001'] -or $Report.Complete -eq $false))) {
         $title = if ($otherGaps.Count -eq 1) { "Incomplete: $($otherGaps[0])" } else { 'Incomplete evidence' }
-        Add-ReviewItem Warning $title 'Review collection issues and run Test-SHIRPrerequisite.'
+        $advice = $rules['DATA001'].Recommendation ?? 'Review collection issues and run Test-SHIRPrerequisite.'
+        Add-ReviewItem Warning $title $advice
     }
 
     $cpu = $Report.Capacity.Pressure | Where-Object Metric -EQ CpuPercentage

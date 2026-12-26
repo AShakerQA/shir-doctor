@@ -77,9 +77,17 @@ function Get-SHIRFinding {
     }
     $missing = @($Report.Gaps ?? $assessment.Missing ?? @())
     if ($missing.Count) {
+        $advice = 'Review collection errors and run Test-SHIRPrerequisite.'
+        if ($Report.CollectionErrors.Code -contains 'MissingCommand' -or
+            $missing -contains 'Pipeline query failed (MissingCommand)' -or $pipeline.InspectionErrors.MissingCommand -or
+            $Report.Guest.QueryErrors.Perf -eq 'MissingCommand' -or $Report.Guest.QueryErrors.InsightsMetrics -eq 'MissingCommand' -or
+            $Report.Dependencies.Errors -like '*/MissingCommand' -or $Report.Timeline.Errors -like '*/MissingCommand') {
+            $modules = Get-SHIRAzModuleName $Report.Requested.VM $Report.Requested.Guest
+            $advice = "Azure command unavailable. Check $($modules -join ', ') on the runner. Install missing modules from your approved source and rerun Test-SHIRPrerequisite."
+        }
         Format-Finding DATA001 Warning 'Incomplete evidence' @{
             Gaps = $missing
-        } 'Review collection errors and run Test-SHIRPrerequisite.'
+        } $advice
     }
     if ($assessment.Critical) {
         Format-Finding OPS001 Critical 'Critical infrastructure observation' @{

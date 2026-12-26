@@ -48,7 +48,11 @@ function ConvertFrom-ActionJson([string]$Value, [string]$Name) {
 $includeEmail = ConvertTo-ActionFlag ($env:SHIR_INCLUDE_EMAIL_REPORT ?? 'false')
 $printStyle = $env:SHIR_PRINT_STYLE ?? 'Plain'
 if ($printStyle -notmatch '\A(?:Plain|Branded)\z') { throw 'Invalid print style. Use Plain or Branded.' }
-$ctx = Get-AzContext
+try { $ctx = Get-AzContext -ErrorAction Stop }
+catch [System.Management.Automation.CommandNotFoundException] {
+    throw 'Install Az.Accounts on the runner from your approved source and enable Azure PowerShell login.'
+}
+catch { throw 'Unable to read the Azure context. Check Az.Accounts and Azure PowerShell login.' }
 if (!$env:SHIR_SUB -or $ctx.Subscription.Id -ne $env:SHIR_SUB) { throw 'Check Azure login and subscription' }
 if ($env:SHIR_MODE -notin 'Gate', 'Report') { throw 'Invalid mode' }
 if ($env:SHIR_GATE -notin 'Critical', 'Warning') { throw 'Invalid severity' }
@@ -150,8 +154,11 @@ if ($env:SHIR_HISTORY) {
 }
 
 $health = $report.Assessment.Health
-if ($health -isnot [string] -or $health -cnotin 'Healthy', 'Warning', 'Critical', 'Unknown' -or
+if ($health -isnot [string] -or $health -cnotmatch '\A(?:Healthy|Warning|Critical|Unknown)\z' -or
     $report.Complete -isnot [bool]) { throw 'Unexpected action output.' }
+foreach ($result in $report.PolicyResults) {
+    if ($result.State -isnot [string] -or $result.State -cnotmatch '\A(?:Pass|Breach|Unknown)\z') { throw 'Unexpected action output.' }
+}
 $complete = $report.Complete.ToString().ToLowerInvariant()
 @("directory=$directory", "health=$health", "complete=$complete") | Add-Content -LiteralPath $env:GITHUB_OUTPUT
 @(

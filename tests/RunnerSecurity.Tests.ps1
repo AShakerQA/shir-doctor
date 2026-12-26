@@ -10,7 +10,9 @@ function Get-AzContext {
 }
 function Import-SHIRHistory { throw 'private-canary' }
 function Invoke-SHIRDailyReport {
-    @{Complete=$true; Assessment=@{Health='Healthy'; Critical=@(); Warnings=@(); Cautions=@()}}
+    $health = $env:SHIR_TEST_HEALTH ?? 'Healthy'
+    $policy = $env:SHIR_TEST_POLICY ?? 'Pass'
+    @{Complete=$true; Assessment=@{Health=$health; Critical=@(); Warnings=@(); Cautions=@()}; PolicyResults=@(@{State=$policy})}
 }
 function Export-SHIRReport($report,$path,$format) { Set-Content -LiteralPath $path -Value $format }
 '@ | Set-Content "$TestDrive/SHIRDoctor/mock.psm1"
@@ -54,6 +56,8 @@ Test-Rejection SHIR_SCHEDULE '[{"name":"A","name":"B"}]' 'Invalid JSON for Pipel
 Test-Rejection SHIR_POLICY '{"thresholds":{"A":2,"a":3}}' 'Invalid JSON for Policy.'
 Test-Rejection SHIR_COST ('{"a":"' + ('文' * 22000) + '"}') 'Invalid JSON for CostScenario.'
 Test-Rejection SHIR_NODE_MAP ('{"a":' + ('[' * 10) + (']' * 10) + '}') 'Invalid JSON for NodeVMMap.'
+Test-Rejection SHIR_TEST_HEALTH "Healthy$([char]0x200b)" '*Unexpected action output*'
+Test-Rejection SHIR_TEST_POLICY "Pass$([char]0x2066)" '*Unexpected action output*'
 Test-Rejection RUNNER_TEMP "$PSScriptRoot`nbad" '*directory path*'
 if (Test-Path $env:GITHUB_OUTPUT) { throw 'Unexpected output' }
 $env:SHIR_OUTPUT_DIRECTORY = 'reports'

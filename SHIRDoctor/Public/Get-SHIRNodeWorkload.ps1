@@ -13,7 +13,7 @@ function Get-SHIRNodeWorkload {
         [string]$VMResourceGroup = $ResourceGroupName,
         [ValidateRange(1, 168)][int]$LookbackHours = 24,
         [datetime]$End = [datetime]::UtcNow,
-        $Context = (Get-AzContext),
+        $Context = (Get-SHIRAzContext),
         [array]$Nodes
     )
     Assert-SHIRTarget $ResourceGroupName $DataFactoryName $IntegrationRuntimeName

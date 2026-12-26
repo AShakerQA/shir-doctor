@@ -12,7 +12,17 @@ function Assert-SHIRPolicy([hashtable]$Policy) {
     }
     foreach ($key in $Policy.thresholds.psbase.Keys) {
         $v = $Policy.thresholds[$key]
-        if ($key -cnotin $limits.Keys -or ($v -isnot [int] -and $v -isnot [long]) -or
+        if ($key -isnot [string] -or [array]::IndexOf([string[]]$limits.Keys, $key) -lt 0 -or
+            ($v -isnot [int] -and $v -isnot [long]) -or
             $v -lt 0 -or $v -gt $limits[$key] -or (!$v -and $key -like 'minimum*')) { throw 'Invalid policy threshold.' }
     }
+}
+
+function Get-SHIRPolicyState($Rule, $Observed, $Limit) {
+    if ($null -eq $Observed) { return 'Unknown' }
+    if ($Rule -like 'minimum*') {
+        if ($Observed -lt $Limit) { return 'Breach' }
+    }
+    elseif ($Observed -gt $Limit) { return 'Breach' }
+    return 'Pass'
 }

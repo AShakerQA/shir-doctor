@@ -14,4 +14,72 @@ Describe 'Invoke-SHIRFleetReport' {
         { Invoke-SHIRFleetReport @{} } | Should -Throw '*Missing*'
         Should -Invoke Invoke-SHIRHealthReport -ModuleName SHIRDoctor -Times 1 -Exactly
     }
+
+    It 'isolates contexts and failures in parallel with the same results as serial collection' {
+        # Worker runspaces cannot see Pester mocks. Give the child process a local-only Az stub.
+        $null = New-Item "$TestDrive/FleetAz" -ItemType Directory
+        @'
+function Get-AzDataFactoryV2IntegrationRuntime($DefaultProfile) {
+    if ($DefaultProfile.Denied) { throw 'private-canary' }
+    $node = [pscustomobject]@{
+        NodeName = $DefaultProfile.Subscription.Id
+        Status = 'Online'
+        Version = [runspace]::DefaultRunspace.Id
+    }
+    @{Nodes = @($node)}
+}
+function Get-AzDataFactoryV2IntegrationRuntimeMetric($DefaultProfile) {
+    @{Nodes = @([pscustomobject]@{
+        NodeName = $DefaultProfile.Subscription.Id
+        ConcurrentJobsRunning = 0
+        ConcurrentJobsLimit = 4
+    })}
+}
+function Get-AzMetric($DefaultProfile, $MetricName, $StartTime) {
+    $value = if ($MetricName -eq 'IntegrationRuntimeQueueLength') { $DefaultProfile.Queue } else { 1 }
+    @{Data = @(foreach ($i in 0..59) {
+        [pscustomobject]@{TimeStamp = $StartTime.AddMinutes($i); Average = $value}
+    })}
+}
+'@ | Set-Content "$TestDrive/FleetAz/FleetAz.psm1"
+        @'
+$ErrorActionPreference = 'Stop'
+$env:PSModulePath = $PSScriptRoot, "$PSHOME/Modules" -join [IO.Path]::PathSeparator
+Import-Module $args[0]
+$targets = foreach ($n in 3, 1, 4, 2) {
+    @{
+        Environment = "env-$n"
+        SubscriptionId = "sub-$n"
+        Context = @{
+            Subscription = @{Id = "sub-$n"}
+            Queue = if ($n -eq 2) { 10 } else { $n }
+            Denied = $n -eq 3
+        }
+        ResourceGroupName = 'rg'
+        DataFactoryName = 'factory'
+        IntegrationRuntimeName = "ir-$n"
+        VMCPUWarning = if ($n -eq 4) { 101 } else { 85 } # Fail binding in one worker.
+    }
+}
+foreach ($limit in 1, 2) {
+    foreach ($row in Invoke-SHIRFleetReport $targets -LookbackHours 1 -ThrottleLimit $limit) {
+        $node = $row.Report.Nodes | Select-Object -First 1
+        if ($node -and (($node.Version -eq [runspace]::DefaultRunspace.Id) -ne ($limit -eq 1))) {
+            throw 'Unexpected collection runspace.'
+        }
+        $row.Environment, $row.Health, $row.Report.Runtime, $node.Name, $row.PeakQueue, $row.Report.CollectionErrors.Code -join '/'
+    }
+}
+'@ | Set-Content "$TestDrive/fleet.ps1"
+        $module = Join-Path $PSScriptRoot '../SHIRDoctor/SHIRDoctor.psd1'
+        $results = & pwsh -NoProfile -NonInteractive -File "$TestDrive/fleet.ps1" $module 2>&1
+        $LASTEXITCODE | Should -Be 0 -Because "$results"
+        $expected = @(
+            'env-1/Healthy/ir-1/sub-1/1/'
+            'env-2/Warning/ir-2/sub-2/10/'
+            'env-3/Unknown/ir-3//3/CollectionFailed'
+            'env-4/Unknown////'
+        )
+        $results | Should -Be ($expected + $expected)
+    }
 }
