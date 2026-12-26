@@ -1,0 +1,109 @@
+function Get-SHIRReviewItem($Report, $Gaps) {
+    $items = [ordered]@{}
+    $rank = @{Critical = 1; Warning = 2; Advisory = 3}
+    function Add-ReviewItem($Level, $Title, $Action) {
+        if (!$Title) { return }
+        if ($Level -notin $rank.Keys) { $Level = 'Warning' }
+        $existing = $items[$Title]
+        if (!$existing -or $rank[$Level] -lt $existing.Rank) {
+            $items[$Title] = [pscustomobject]@{Level = $Level; Title = $Title; Action = $Action; Rank = $rank[$Level]}
+        }
+    }
+
+    $assessment = $Report.Assessment
+    $rules = @{}
+    foreach ($finding in $Report.Findings) { $rules[[string]$finding.RuleId] = $finding }
+    $critical = @($assessment.Critical | Select-Object -Unique)
+    if ($critical) {
+        Add-ReviewItem Critical ($critical -join ' / ') 'Confirm node and VM availability and follow the incident procedure.'
+    }
+
+    # Group related observations without assuming that the underlying cause is known.
+    $telemetry = @{
+        SHIR001 = 'Constant runtime CPU. Compare with VM telemetry.'
+        SHIR003 = 'Constant runtime CPU exceeds the observed VM peak.'
+        SHIR002 = 'Available memory is zero or negative; verify runtime telemetry'
+    }
+    $messages = @($assessment.Warnings) + @($assessment.Cautions)
+    $flat = $rules['SHIR001'] -or $messages -contains $telemetry.SHIR001
+    $mismatch = $rules['SHIR003'] -or $messages -contains $telemetry.SHIR003
+    $rejected = $rules['SHIR002'] -or $messages -contains $telemetry.SHIR002
+    if ($flat -or $mismatch -or $rejected) {
+        $title = if ($rejected -and ($flat -or $mismatch)) { 'Flat runtime CPU and rejected memory readings' }
+        elseif ($rejected) { 'Rejected runtime memory readings' }
+        elseif ($mismatch) { 'Flat runtime CPU above the VM peak' }
+        else { 'Flat runtime CPU' }
+        $check = 'Check host performance counters and the Integration Runtime event log.'
+        if ($rejected) { $check += ' Verify service access to the counters.' }
+        if ($mismatch) { $check += ' Confirm the VM mapping and time window before sizing.' }
+        Add-ReviewItem Warning $title $check
+    }
+    $otherGaps = @($Gaps | Where-Object { !$rejected -or $_ -notin 'AvailableMemory', 'AvailableMemory validity' })
+    if ($otherGaps -or (!$Gaps -and ($rules['DATA001'] -or $Report.Complete -eq $false))) {
+        $title = if ($otherGaps.Count -eq 1) { "Incomplete: $($otherGaps[0])" } else { 'Incomplete evidence' }
+        Add-ReviewItem Warning $title 'Review collection issues and run Test-SHIRPrerequisite.'
+    }
+
+    $cpu = $Report.Capacity.Pressure | Where-Object Metric -EQ CpuPercentage
+    $queuedCPU = $rules['SHIR005'] -and $Report.Capacity.SustainedMinutes -gt 0 -and
+        $cpu.LongestQueuedPressureMinutes -ge $Report.Capacity.SustainedMinutes
+    foreach ($finding in $Report.Findings) {
+        $grouped = $finding.RuleId -in $telemetry.Keys -or $finding.RuleId -eq 'DATA001'
+        if ($grouped -and $finding.Severity -ne 'Critical') { continue }
+        if ($finding.RuleId -eq 'OPS001' -and $critical) { continue }
+        $title = if ($queuedCPU -and $finding.RuleId -eq 'SHIR005') {
+            "High runtime CPU with queued work for $($cpu.LongestQueuedPressureMinutes) consecutive minutes"
+        } else { $finding.Title }
+        Add-ReviewItem $finding.Severity $title $finding.Recommendation
+    }
+    foreach ($message in $messages) {
+        if ($message -in $telemetry.Values -or ($queuedCPU -and $message -eq 'CPU threshold reached')) { continue }
+        Add-ReviewItem Warning $message 'Check the affected signal and its threshold in the reporting window.'
+    }
+
+    if ($Report.Pipeline.FactoryFailures -gt 0 -and !$rules['ADF001']) {
+        Add-ReviewItem Warning 'Failed factory runs' 'Review failures in ADF Studio and confirm which runtime was used.'
+    }
+    if ($Report.PolicyResults.State -contains 'Breach') {
+        Add-ReviewItem Warning 'Monitoring policy breached' 'Compare observed values with the configured limits in the policy table.'
+    }
+    if ($Report.ServiceLevels | Where-Object { $_.State -notin 'Met', 'Unknown' }) {
+        Add-ReviewItem Warning 'Daily service level missed' 'Check the schedule and observed pipeline runs in ADF Studio.'
+    }
+    if ($Report.Reliability.State -contains 'Missed') {
+        Add-ReviewItem Warning 'Reliability target missed' 'Compare observed success and availability with the configured objectives.'
+    }
+    $items.psbase.Values | Sort-Object Rank -Stable
+}
+
+function Format-SHIRAttention($Report, $Detailed) {
+    $assessment = $Report.Assessment
+    $gaps = @(($Report.Gaps + $assessment.Missing) | Where-Object { $_ } | Select-Object -Unique)
+    $items = @(Get-SHIRReviewItem $Report $gaps)
+    if (!$items) { return }
+
+    foreach ($item in $items) {
+        $tone = switch ($item.Level) { Critical { 'bad' } Advisory { 'info' } default { 'warn' } }
+        "<div class='finding'><span class='badge $tone'>$(Format-SHIRCell $item.Level)</span>"
+        "<div><h3>$(Format-SHIRCell $item.Title)</h3><p>$(Format-SHIRCell $item.Action)</p></div></div>"
+    }
+    if ($Report.Findings -or $gaps.Count -gt 1) {
+        Format-SHIRDisclosure 'Diagnostic evidence' $Detailed
+        '<ul>'
+        foreach ($finding in $Report.Findings) {
+            $evidence = $finding.Evidence
+            $detail = switch ($finding.RuleId) {
+                'SHIR001' { "Runtime CPU stayed at $(Format-SHIRCell $evidence.Percent)% for $(Format-SHIRCell $evidence.Minutes) minutes" }
+                'SHIR002' { "$(Format-SHIRCell $evidence.Rejected) rejected memory samples" }
+                'SHIR003' { "Runtime $(Format-SHIRCell $evidence.Runtime)% vs VM peak $(Format-SHIRCell $evidence.VM)%" }
+                'DATA001' { "Incomplete: $(Format-SHIRCell ($gaps -join ', '))" }
+                default { Format-SHIRCell $finding.Title }
+            }
+            "<li><code>$(Format-SHIRCell $finding.RuleId)</code> $detail</li>"
+        }
+        if ($gaps.Count -gt 1 -and $Report.Findings.RuleId -notcontains 'DATA001') {
+            "<li>Incomplete: $(Format-SHIRCell ($gaps -join ', '))</li>"
+        }
+        '</ul></details>'
+    }
+}

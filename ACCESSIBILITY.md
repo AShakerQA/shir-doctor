@@ -4,7 +4,7 @@ SHIRDoctor aims to make an operational report usable with a keyboard, at increas
 
 ## Reading the report
 
-Use Tab to reach disclosure controls and scrolling tables. Press Enter or Space on a summary to show details. On a narrow screen, scroll the table horizontally. JSON provides the structured data for alternative presentations. Markdown provides a shorter summary.
+Use Tab to reach section links, disclosure controls and scrolling tables. The Detailed view opens all sections for reading or printing. Press Enter or Space on a summary to show details. On a narrow screen, scroll the table horizontally. JSON provides the structured data for alternative presentations. Markdown provides a shorter summary.
 
 ## Support and known limitations
 

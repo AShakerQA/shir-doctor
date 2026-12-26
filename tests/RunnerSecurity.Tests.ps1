@@ -37,6 +37,7 @@ function Test-Rejection($Key, $Value, $Expected) {
 }
 Test-Rejection SHIR_LOOKBACK_HOURS '1.5' '*numeric*'
 Test-Rejection SHIR_MAX_RUNS 'private-canary' '*numeric*'
+Test-Rejection SHIR_HTML_VIEW 'private-canary' '*Invalid HTML view*'
 Test-Rejection SHIR_WORKSPACE_ID 'private-canary' '*workspace ID*'
 Test-Rejection SHIR_REDACT 'private-canary' '*true or false*'
 Test-Rejection SHIR_VOLUMES 'C:,' '*drive labels*'

@@ -41,7 +41,14 @@ Daily reports separate node status, VM power, core telemetry confidence, guest o
 
 ## Reading the offline dashboard
 
-Hourly bins start at the requested UTC window boundary. Each chart uses its own vertical scale. Inspect the expandable table for partial hours and rejected readings in the runtime summary. Activity bars compare lengths within one run and may overlap in time. Rendering requires no script, CDN, network or external analytics.
+**Compact** opens with the most important numbers and actions. **Detailed** expands all sections and includes the single-copy peak even when there was no overlap. Both work offline without scripts or external assets. Collapsed details remain in the file.
+
+- **Attention required** groups related symptoms. Expand diagnostic evidence for the rule IDs and measurements. A warning about counters does not identify a permissions fault.
+- **Infrastructure** separates runtime readings from the mapped VM. Charts start at the UTC window boundary and use independent scales. Check sample counts and quality labels. Optional signals can have gaps even when required data is complete.
+- **Pipelines and transfers** counts factory runs updated during the window, including active and cancelled runs. Expand a run for its stages, retry attempts, paired VM minutes and timing across all runtimes. Activity intervals may overlap. P95 is the maximum with fewer than 20 observations.
+- **Writes** count bytes reported by successful stages. When at least one [mapped delivery](operations.md#delivery-and-archive) succeeds, the headline counts successful delivery writes only. If only other stages succeed, the headline shows their combined writes. A 1 GB delivery followed by a 1 GB archive yields 2 GB of total writes. Neither figure proves receipt by the destination.
+
+Storage and rates use decimal KB, MB and GB. Memory marked GiB uses powers of 1024. Per-copy details retain exact byte counts. Use the full JSON for calculations.
 
 ## Observed availability
 
@@ -61,7 +68,7 @@ Pipeline.FailureDiagnostics groups failed activity observations across inspected
 
 ## Transfer journeys
 
-For one delivery and one archive per run, map both activity names to Delivery and Archive. Pipeline.Journeys groups attributed stages within each run. BothSucceeded describes observed activity outcomes only. CombinedBytes sums both writes. Repeated roles, loops or retries are ambiguous. ArchiveNotObserved means a completed run with no matching archive in the inspected scope. Check the mapping, window and runtime before treating it as missing. For delivery-only workflows ignore the archive column. No files are opened or matched by size.
+For one delivery and one archive per run, map both activity names to Delivery and Archive. Pipeline.Journeys groups attributed stages within each run. BothSucceeded describes observed activity outcomes only. CombinedBytes sums both writes. Repeated roles, loops or retries are ambiguous. ArchiveNotObserved means a completed run with no matching archive in the inspected scope. Check the mapping, window and runtime before treating it as missing. For delivery-only workflows use the delivery stage outcome. No files are opened or matched by size.
 
 ## Recovery evidence
 

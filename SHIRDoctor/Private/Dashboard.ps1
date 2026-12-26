@@ -45,11 +45,11 @@ function Get-SHIRDashboard($Report, $History, $Days) {
 }
 
 function ConvertTo-SHIRHeatmap($Rows) {
-    '<section><h2>Mean queue by hour</h2><p>Hours since each UTC start. A dash means incomplete coverage.</p><div class="scroll" tabindex="0" role="region" aria-label="Hourly queue means"><table><thead><tr><th>Start UTC</th>'
-    foreach ($i in 0..23) { "<th>+$i</th>" }
+    '<div class="table heatmap"><h3>Mean queue by hour</h3><p>Hours since each UTC start. A dash means incomplete coverage.</p><div class="scroll" tabindex="0" role="region" aria-label="Hourly queue means"><table><thead><tr><th scope="col">Start UTC</th>'
+    foreach ($i in 0..23) { "<th scope='col'>+$i</th>" }
     '</tr></thead><tbody>'
     foreach ($row in $Rows) {
-        "<tr><th>$(([datetimeoffset]$row.StartUtc).UtcDateTime.ToString('MM-dd HH:mm'))</th>"
+        "<tr><th scope='row'>$(([datetimeoffset]$row.StartUtc).UtcDateTime.ToString('MM-dd HH:mm', [cultureinfo]::InvariantCulture))</th>"
         foreach ($i in 0..23) {
             $v = $row.Queue[$i]
             if ($null -eq $v) { '<td>&mdash;</td>'; continue }
@@ -58,5 +58,5 @@ function ConvertTo-SHIRHeatmap($Rows) {
         }
         '</tr>'
     }
-    '</tbody></table></div></section>'
+    '</tbody></table></div></div>'
 }

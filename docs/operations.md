@@ -5,10 +5,14 @@
 ## Daily GitHub Action rollout
 
 1. Start with [daily.yml](../examples/daily.yml) in an authorised private repository. Pin the external action to the reviewed 40-character commit. Use Report mode and workflow_dispatch first. The example schedules 07:15 UTC and leaves report retention to your workflow.
-2. Set SHIR_ACTIVITY_ROLES to a JSON object such as `{"Export/Send":"Delivery","Export/Archive":"Archive"}`. Enable pipelines and map the VM. Verify a known run against ADF Studio. The job summary includes evidence gaps and observed reliability. The HTML contains the detailed timeline, recovery and overlap tables.
+2. Set SHIR_ACTIVITY_ROLES to a JSON object such as `{"Export/Send":"Delivery","Export/Archive":"Archive"}`. Enable pipelines and map the VM. Verify a known run against ADF Studio. The job summary includes evidence gaps and observed reliability. Expand a run in the HTML to inspect its activity durations and VM observations.
 3. To compare additional targets set SHIR_FLEET_TARGETS. Use SHIR_OBJECTIVES for optional percentage targets. The example does not enable extra reads of definitions, Azure Activity Logs or audit settings.
 4. For multi-day comparisons restore a trusted, private snapshot directory before the action and persist it afterwards. Set history-directory to that folder name. A new hosted runner starts without those snapshots. History switches to completed UTC days. Collect eight comparable windows before relying on the first forecast.
 5. Consume `steps.daily.outputs.directory` in the same job. Reports stay on the runner. The GitHub job summary contains aggregate counts, findings and evidence gaps. The example does not upload report artifacts.
+
+## Choose a report view
+
+The default `html-view: Compact` keeps issues and key measurements visible. Set `html-view: Detailed` to open the [diagnostic sections](reports.md#reading-the-offline-dashboard) on load. Both views use the same Azure reads, permissions, gate and output directory. The choice has no effect on JSON, Markdown, the GitHub summary or aggregate exports.
 
 ## Consuming the composite action
 
@@ -31,7 +35,7 @@ Reduce the window or narrow collection when a limit is reached. For daily histor
 
 ## Aggregate exports
 
-Set `redact-identifiers: "true"` on the action or use `Export-SHIRReport $report ./summary.md Markdown -RedactIdentifiers` with a daily report. This selects an aggregate allowlist for HTML, Markdown and JSON. The action also shortens the job summary and rejects history in this mode. The reduced JSON contains `Health`, `Complete`, `OnlineNodes` and `EvidenceGaps`. When pipeline evidence is available it also contains `FactoryRuns`, `FactoryFailures` and `SuccessfulCopies`. Keep the default detailed export for schema 2 consumers. Gate decisions still use the full in-memory report.
+Set `redact-identifiers: "true"` on the action or use `Export-SHIRReport $report ./summary.md Markdown -RedactIdentifiers` with a daily report. This selects an aggregate allowlist for HTML, Markdown and JSON. The action also shortens the job summary and rejects history in this mode. The reduced JSON contains `Health`, `Complete`, `OnlineNodes` and `EvidenceGaps`. When pipeline evidence is available it also contains `FactoryRuns`, `FactoryFailures` and `SuccessfulCopies`. Leave redaction off for schema 2 consumers. Gate decisions still use the full in-memory report.
 
 For a private Teams message, a separate step can pass `steps.daily.outputs.health` and `steps.daily.outputs.complete` to an approved request-triggered workflow. Treat missing outputs as a collection failure. See [security guidance](../SECURITY.md).
 

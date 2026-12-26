@@ -19,6 +19,7 @@ Start with the [daily workflow](examples/daily.yml). Use a private repository, P
     include-pipelines: "true"
     mode: Report
     format: All
+    html-view: Compact
 ~~~
 
 Run manually before enabling the schedule. The action bundles SHIRDoctor. Install the required Az modules on the runner. HTML, JSON and Markdown files stay in `steps.daily.outputs.directory` for later steps in the same job.
@@ -27,13 +28,11 @@ Check **both** `health` and `complete`. A healthy runtime can still have missing
 
 ## Example report
 
-Synthetic data for one factory run with delivery and archive copies.
+![Sample dashboard with four successful runs, 6.40 GB of delivery writes and six minutes of queued work at high CPU](docs/report-preview.png)
 
-| Health | Complete | Online nodes | Evidence gaps | Factory runs | Failures | Successful copies |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Warning | False | 1 | 2 | 1 | 0 | 2 |
+Try the [offline example](examples/showcase.ps1) with `pwsh -NoProfile -File ./examples/showcase.ps1`. Open `showcase.html` locally. All data is synthetic.
 
-Set `redact-identifiers: "true"` for [aggregate exports](docs/operations.md#aggregate-exports). Detailed reports contain resource names and should stay private.
+[Compact and Detailed views](docs/reports.md#reading-the-offline-dashboard) both contain identifiers. Keep them private or set `redact-identifiers: "true"` for [aggregate exports](docs/operations.md#aggregate-exports).
 
 ## Run in PowerShell
 
@@ -46,11 +45,11 @@ $report = Invoke-SHIRDailyReport rg-demo adf-demo ir-demo -VMName vm-demo -Inclu
 Export-SHIRReport $report ./daily.html Html
 ~~~
 
-For the [PowerShell Gallery package](https://www.powershellgallery.com/packages/SHIRDoctor), once 2.30.3 is published, use the following in place of the local import.
+For the [PowerShell Gallery package](https://www.powershellgallery.com/packages/SHIRDoctor), once 2.31.0 is published, use the following in place of the local import.
 
 ~~~powershell
-Install-PSResource SHIRDoctor -Version 2.30.3 -Repository PSGallery -Scope CurrentUser
-Import-Module SHIRDoctor -RequiredVersion 2.30.3
+Install-PSResource SHIRDoctor -Version 2.31.0 -Repository PSGallery -Scope CurrentUser
+Import-Module SHIRDoctor -RequiredVersion 2.31.0
 ~~~
 
 ## Guides
@@ -59,4 +58,4 @@ Import-Module SHIRDoctor -RequiredVersion 2.30.3
 - [Reading reports](docs/reports.md) explains schema 2, thresholds, reliability and capacity.
 - [PowerShell reference](docs/powershell.md) covers prerequisites, guest monitoring, commands and verification.
 
-[Changes](CHANGELOG.md#2303) · [Security](SECURITY.md) · [Accessibility](ACCESSIBILITY.md) · [Code of conduct](CODE_OF_CONDUCT.md)
+[Changes](CHANGELOG.md#2310) · [Security](SECURITY.md) · [Accessibility](ACCESSIBILITY.md) · [Code of conduct](CODE_OF_CONDUCT.md)

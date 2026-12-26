@@ -36,6 +36,7 @@ jobs:
           objectives: ${{ vars.SHIR_OBJECTIVES }}
           mode: Report
           format: All
+          html-view: Compact
         id: daily
       - name: List report files
         shell: pwsh

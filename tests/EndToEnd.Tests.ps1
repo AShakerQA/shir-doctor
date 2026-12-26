@@ -16,6 +16,7 @@ $env:SHIR_OBJECTIVES='{"DeliverySuccess":99}'
 $env:SHIR_MODE='Report'
 $env:SHIR_GATE='Critical'
 $env:SHIR_FORMAT='All'
+$env:SHIR_HTML_VIEW='Detailed'
 $env:SHIR_OUTPUT_DIRECTORY='reports'
 $env:SHIR_GROUP='rg'
 $env:SHIR_FACTORY='factory'
@@ -83,6 +84,7 @@ if ($global:sent) { throw 'Unexpected outbound request' }
         $r.Fleet[1].Target | Should -Be 'rg/secondary/other'
         $r.Fleet[1].Copies | Should -Be 0
         Get-Content "$TestDrive/reports/shir-doctor.html" -Raw | Should -Match 'Fleet comparison'
+        Get-Content "$TestDrive/reports/shir-doctor.html" -Raw | Should -Match '<details open>'
         Get-Content "$TestDrive/summary" -Raw | Should -Not -Match 'secondary'
         $r.PolicyResults[0].State | Should -Be Breach
         $r.Findings.RuleId | Should -Contain SHIR003
