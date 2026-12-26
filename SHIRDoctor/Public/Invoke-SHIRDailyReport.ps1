@@ -22,7 +22,7 @@ function Invoke-SHIRDailyReport {
         [ValidateRange(1, 100)][int]$CPUWarning = 85,
         [ValidateRange(1, 100)][int]$VMCPUWarning = 85,
         [ValidateRange(1, 100000)][int]$QueueWarning = 10,
-        $Context = (Get-AzContext),
+        $Context = (Get-SHIRAzContext),
         [array]$History,
         [ValidateSet(7, 30)][int]$BaselineDays = 7,
         [ValidateRange(0, 2147483647)][int]$GuestMemoryFloorMB = 0,
@@ -67,7 +67,7 @@ function Invoke-SHIRDailyReport {
 
     $report | Add-Member -NotePropertyName Schema -NotePropertyValue 2 -Force
     $report | Add-Member -NotePropertyMembers @{
-        ModuleVersion   = $ExecutionContext.SessionState.Module.Version.ToString()
+        ModuleVersion   = $script:moduleMetadata.ModuleVersion
         StartUtc        = $end.AddHours(-$LookbackHours)
         VMName          = $VMName
         VMResourceGroup = $VMResourceGroup

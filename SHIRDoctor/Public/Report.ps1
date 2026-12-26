@@ -94,7 +94,7 @@ function Invoke-SHIRHealthReport {
         [ValidateRange(1, 168)][int]$LookbackHours = 24,
         [string]$VMName,
         [string]$VMResourceGroup = $ResourceGroupName,
-        $Context = (Get-AzContext),
+        $Context = (Get-SHIRAzContext),
         [int]$CPUWarning = 85,
         [int]$QueueWarning = 10,
         [ValidateRange(1, 100)][int]$VMCPUWarning = 85,

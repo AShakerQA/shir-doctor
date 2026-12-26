@@ -27,6 +27,10 @@ The optional email file can contain runtime names, activities, findings and oper
 
 Redaction limits exported fields. It does not anonymise input settings, Azure activity, runner logs, previous reports or in-memory data. Aggregate counts can still be sensitive. Use synthetic data for public examples.
 
+## Release verification
+
+The manual Gallery workflow checks the release tag against the dispatched commit on `main` before packaging. Protect the branch and release tags against unauthorised changes. A matching tag establishes commit identity, without proving who approved the code. The Gallery credential is scoped to the final publishing step.
+
 ## Trust and limits
 
 Run reviewed code on an isolated runner. Only use trusted settings and snapshots. The gate checks the consistency of evidence produced by SHIRDoctor. It cannot authenticate an edited report or protect against another process with the same account. Restrict who can modify workflows, history and runner images.

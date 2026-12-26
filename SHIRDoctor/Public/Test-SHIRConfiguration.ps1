@@ -11,7 +11,7 @@ function Test-SHIRConfiguration {
         [string]$IntegrationRuntimeName,
         [ValidateRange(1, 100)][int]$MinimumOnline = 2,
         [string]$ExpectedVersion,
-        $Context = (Get-AzContext),
+        $Context = (Get-SHIRAzContext),
         [switch]$FactoryGroupAlertsOnly
     )
     $scope = Get-SHIRAlertScope $ResourceGroupName -FactoryGroupAlertsOnly:$FactoryGroupAlertsOnly

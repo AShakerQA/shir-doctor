@@ -1,3 +1,17 @@
+function Get-SHIRAzContext {
+    try { Get-AzContext -ErrorAction Stop }
+    catch [System.Management.Automation.CommandNotFoundException] {
+        throw 'Get-AzContext is unavailable. Install Az.Accounts from your approved source and sign in.'
+    }
+    catch { throw 'Unable to read the Azure context. Check Az.Accounts and sign in.' }
+}
+
+function Get-SHIRAzModuleName($VM, $Guest) {
+    'Az.Accounts', 'Az.Monitor', 'Az.DataFactory'
+    if ($VM) { 'Az.Compute' }
+    if ($Guest) { 'Az.OperationalInsights' }
+}
+
 function Invoke-SHIRRead {
     param(
         [ValidateSet(

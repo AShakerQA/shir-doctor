@@ -11,7 +11,7 @@ function Get-SHIRGuestHealth {
         [guid]$WorkspaceId,
         [ValidateRange(1, 168)][int]$LookbackHours = 24,
         [datetime]$End = [datetime]::UtcNow,
-        $Context = (Get-AzContext)
+        $Context = (Get-SHIRAzContext)
     )
     Assert-SHIRResourceName Group $ResourceGroupName
     Assert-SHIRResourceName VM $VMName

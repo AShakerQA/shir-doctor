@@ -5,7 +5,11 @@ Describe 'Action adapter' {
         $null=New-Item "$sandbox/SHIRDoctor" -ItemType Directory -Force
         "@{RootModule='mock.psm1';ModuleVersion='1.0.0'}" | Set-Content "$sandbox/SHIRDoctor/SHIRDoctor.psd1"
         @'
-function Get-AzContext { @{Subscription=@{Id='sub'}} }
+function Get-AzContext {
+    if ($env:SHIR_SUB -eq 'missing') { throw [System.Management.Automation.CommandNotFoundException]::new('private-canary') }
+    if ($env:SHIR_SUB -eq 'broken') { throw 'private-canary' }
+    @{Subscription=@{Id='sub'}}
+}
 function Invoke-SHIRDailyReport {param([switch]$IncludePipeline)
     if (!$IncludePipeline) {throw 'Missing pipeline request'}
     if ($script:collected) {throw 'Repeated collection'}
@@ -44,6 +48,17 @@ if ($Email) { $env:SHIR_INCLUDE_EMAIL_REPORT=$Email }
             $log = & pwsh -NoProfile -File "$sandbox/entry.ps1" @inputs 2>&1 | Out-String
             @{ Code=$LASTEXITCODE; Log=$log }
         }
+    }
+
+    It 'reports the context dependency without leaking runner errors' {
+        $missing = Invoke-TestAction absent -Subscription missing
+        $missing.Code | Should -Be 1
+        $missing.Log | Should -Match 'Install Az.Accounts'
+        $missing.Log | Should -Not -Match 'private-canary'
+        $broken = Invoke-TestAction fault -Subscription broken
+        $broken.Code | Should -Be 1
+        $broken.Log | Should -Match 'Unable to read the Azure context'
+        $broken.Log | Should -Not -Match 'private-canary'
     }
 
     It 'rejects the wrong subscription and unsafe output directories' {

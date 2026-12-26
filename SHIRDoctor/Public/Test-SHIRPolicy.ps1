@@ -42,14 +42,11 @@ function Test-SHIRPolicy {
                 if ($mins.Count -and $mins.Count -eq $GuestVolumes.Count) { $value = ($mins | Measure-Object -Minimum).Minimum / 1024 }
             }
         }
-        $state = if ($null -eq $value) { 'Unknown' }
-        elseif ($key -like 'minimum*') { if ($value -lt $limit) { 'Breach' } else { 'Pass' } }
-        elseif ($value -gt $limit) { 'Breach' } else { 'Pass' }
         [pscustomobject]@{
             Rule     = $key
             Limit    = $limit
             Observed = $value
-            State    = $state
+            State    = Get-SHIRPolicyState $key $value $limit
         }
     }
 }

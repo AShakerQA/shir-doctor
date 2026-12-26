@@ -5,7 +5,7 @@ function Get-SHIRAudit {
     .EXAMPLE
     Get-SHIRAudit $report -Context $ctx
     #>
-    param([Parameter(Mandatory)]$Report, $Context = (Get-AzContext), [switch]$FactoryGroupAlertsOnly)
+    param([Parameter(Mandatory)]$Report, $Context = (Get-SHIRAzContext), [switch]$FactoryGroupAlertsOnly)
     if ($Report.Target -isnot [string] -or ($Report.Target -split '/').Count -ne 3) {
         throw 'Check audit subscription and target.'
     }

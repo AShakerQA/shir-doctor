@@ -1,3 +1,8 @@
+$moduleMetadata = Import-PowerShellDataFile -LiteralPath "$PSScriptRoot/SHIRDoctor.psd1" -ErrorAction Stop
+if (!$moduleMetadata.FunctionsToExport -or @($moduleMetadata.FunctionsToExport -notmatch '\A[A-Z]+-SHIR[A-Z0-9]+\z').Count) {
+    throw 'Expected explicit SHIRDoctor command names in the module manifest.'
+}
+
 $inventory = @(
     'Private/Anomalies.ps1'
     'Private/Assert-SHIRRoleMap.ps1'
@@ -18,6 +23,7 @@ $inventory = @(
     'Private/FindingsHtml.ps1'
     'Private/FleetDashboard.ps1'
     'Private/Forecast.ps1'
+    'Private/Gate.ps1'
     'Private/Host.ps1'
     'Private/Html.ps1'
     'Private/InfrastructureHtml.ps1'
@@ -69,3 +75,5 @@ foreach ($relative in $inventory) {
     }
     . $source.FullName
 }
+
+Export-ModuleMember -Function $moduleMetadata.FunctionsToExport
