@@ -31,7 +31,7 @@ function Export-SHIREvidence {
      $complete = $Report.Nodes -and !@($Report.Nodes | Where-Object { !$_.Limit -or $null -eq $_.Jobs }).Count
     $bundle = [ordered]@{
         Schema=1;EndUtc=[datetime]$Report.EndUtc;Hours=[int]$Report.Hours
-        MissingCount=@($Report.Assessment.Missing).Count
+        MissingCount=@($Report.Gaps ?? $Report.Assessment.Missing).Count
         Findings=@($signals | Select-Object Signal,State,Matched,Intervals)
         JobSlotsInUse=$(if ($complete) { ($Report.Nodes | Measure-Object Jobs -Sum).Sum })
         KnownLimits=$(if ($complete) { ($Report.Nodes | Measure-Object Limit -Sum).Sum })

@@ -27,11 +27,12 @@ function Get-SHIRNode {
     param([string]$ResourceGroupName, [string]$DataFactoryName, [string]$IntegrationRuntimeName, $Context = (Get-AzContext))
     $scope = @{ResourceGroupName = $ResourceGroupName; DataFactoryName = $DataFactoryName; Name = $IntegrationRuntimeName }
     $status = Invoke-SHIRRead Get-AzDataFactoryV2IntegrationRuntime ($scope + @{Status = $true }) $Context
+    $jobError = $null
     try { $jobs = (Invoke-SHIRRead Get-AzDataFactoryV2IntegrationRuntimeMetric $scope $Context).Nodes }
-    catch { $jobs = @() }
+    catch { $jobError = Get-SHIRFailureCode $_; $jobs = @() }
     foreach ($node in $status.Nodes) {
         $match = $jobs | Where-Object NodeName -EQ $node.NodeName | Select-Object -First 1
-        [pscustomobject]@{Name = $node.NodeName; Status = $node.Status; Version = $node.Version; Jobs = $match.ConcurrentJobsRunning; Limit = $match.ConcurrentJobsLimit }
+        [pscustomobject]@{JobError=$jobError; Name = $node.NodeName; Status = $node.Status; Version = $node.Version; Jobs = $match.ConcurrentJobsRunning; Limit = $match.ConcurrentJobsLimit }
     }
 }
 

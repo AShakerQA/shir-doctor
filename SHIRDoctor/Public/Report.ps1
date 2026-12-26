@@ -69,15 +69,18 @@ function Invoke-SHIRHealthReport {
         [ValidateRange(1, 100)][int]$VMCPUWarning = 85, [datetime]$EndUtc = [datetime]::UtcNow, [switch]$IncludeCapacityAnalysis)
     $end = Get-SHIRMinute $EndUtc
     $target = @{ResourceGroupName = $ResourceGroupName; DataFactoryName = $DataFactoryName; IntegrationRuntimeName = $IntegrationRuntimeName; Context = $Context }
-    try { $nodes = @(Get-SHIRNode @target) } catch { $nodes = @() }
+    $nodeErrors = @()
+    try { $nodes = @(Get-SHIRNode @target) } catch { $nodes = @(); $nodeErrors += @{Metric="Nodes";Code=(Get-SHIRFailureCode $_)} }
     $metrics = @(Get-SHIRMetric @target -LookbackHours $LookbackHours -End $end)
     $errors = @(foreach ($metric in $metrics) {
         if ($metric.ErrorCode) { [pscustomobject]@{Metric=$metric.Name;Code=$metric.ErrorCode} }
     })
+    $errors += $nodeErrors
+    foreach ($code in @($nodes.JobError | Where-Object { $_ } | Sort-Object -Unique)) { $errors += @{Metric="Job snapshot";Code=$code} }
     $vm = $null
     if ($VMName) {
         try { $vm = Get-SHIRVMHealth $VMResourceGroup $VMName $LookbackHours $Context $end }
-        catch { $vm = [pscustomobject]@{Power = $null; PeakCPU = $null } }
+        catch { $vm = [pscustomobject]@{Power = $null; PeakCPU = $null; CollectionErrors=@(@{Metric="VM"; Code=(Get-SHIRFailureCode $_)}) } }
     }
     if ($vm.CollectionErrors) { $errors += $vm.CollectionErrors }
     $result = Test-SHIRHealth -Nodes $nodes -Metrics $metrics -VM $vm -CPUWarning $CPUWarning -VMCPUWarning $VMCPUWarning -QueueWarning $QueueWarning -WindowStart $end.AddHours(-$LookbackHours) -WindowEnd $end -ExpectedSamples ([math]::Ceiling(0.95 * 60 * $LookbackHours))
