@@ -51,6 +51,11 @@ if ($env:SHIR_HISTORY) {
     $params.BaselineDays=[int]$env:SHIR_DAYS
     $params.History=@(Import-SHIRHistory $historyPath $params.EndUtc $params.BaselineDays)
 }
+if ($env:SHIR_OBJECTIVES) {
+    $objectives=ConvertFrom-Json $env:SHIR_OBJECTIVES -AsHashtable -NoEnumerate
+    if ($objectives -isnot [hashtable]) { throw 'Use a JSON object for objectives.' }
+    $params.Objectives=$objectives
+}
 if ($env:SHIR_POLICY) {
     $policy=ConvertFrom-Json $env:SHIR_POLICY -AsHashtable -NoEnumerate
     if ($policy -isnot [hashtable]) { throw 'Use a JSON object for policy.' }
@@ -90,6 +95,7 @@ $complete = $report.Complete.ToString().ToLowerInvariant()
     if ($report.Drift.HasPrevious) { "Observed configuration differences: $($report.Drift.Changes.Count)" }
     if ($report.Recovery) { "Observed recovered groups: $($report.Recovery.Recovered). Copies without attempt data: $($report.Recovery.CopiesWithoutAttempt)." }
     if ($null -ne $report.Contention.Peak) { "Peak overlapping copies: $($report.Contention.Peak), overlap seconds: $($report.Contention.OverlapSeconds)" }
+    foreach ($score in $report.Reliability) { "- $($score.Signal) $($score.Good) / $($score.Total) ($($score.State))" }
     foreach ($check in $report.PolicyResults) { "- $($check.Rule) $($check.State)" }
     foreach ($item in $report.Findings) { "- $($item.RuleId) $($item.Recommendation)" }
     foreach ($gap in $report.Gaps) { "- Missing: $gap" }

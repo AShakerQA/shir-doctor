@@ -4,18 +4,18 @@ Generate daily health reports for Azure Data Factory self-hosted integration run
 
 [Accessibility](ACCESSIBILITY.md) · [Security](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Changelog](CHANGELOG.md)
 
-## Choose how to run 2.27.0
+## Choose how to run 2.28.0
 
 - **GitHub Actions** — Start with [the daily workflow](examples/daily.yml). In another repository replace `uses: ./` with `uses: AShakerQA/shir-doctor@<full-reviewed-commit-sha>`. The action includes the module. No Marketplace listing or Gallery installation is required.
 - **PowerShell from source** — Run the quick start below from the repository root.
-- **PowerShell Gallery** — Once [SHIRDoctor 2.27.0](https://www.powershellgallery.com/packages/SHIRDoctor) is published, use the following commands instead of the relative import.
+- **PowerShell Gallery** — Once [SHIRDoctor 2.28.0](https://www.powershellgallery.com/packages/SHIRDoctor) is published, use the following commands instead of the relative import.
 
 ~~~powershell
-Install-PSResource -Name SHIRDoctor -Version 2.27.0 -Repository PSGallery -Scope CurrentUser
-Import-Module SHIRDoctor -RequiredVersion 2.27.0
+Install-PSResource -Name SHIRDoctor -Version 2.28.0 -Repository PSGallery -Scope CurrentUser
+Import-Module SHIRDoctor -RequiredVersion 2.28.0
 ~~~
 
-Upgrading from 1.x? Existing health reports and configuration retain schema 1. Use `Invoke-SHIRDailyReport` for [schema 2](SHIRDoctor/daily.schema.json) and check both `Complete` and `Assessment.Health`. See the [changelog](CHANGELOG.md#2270).
+Upgrading from 1.x? Existing health reports and configuration retain schema 1. Use `Invoke-SHIRDailyReport` for [schema 2](SHIRDoctor/daily.schema.json) and check both `Complete` and `Assessment.Health`. See the [changelog](CHANGELOG.md#2280).
 
 ## Module layout and compatibility
 
@@ -72,7 +72,7 @@ One-minute runtime averages cover the last 24 hours by default. Memory is in byt
 
 CPUWarning (85 percent) applies to peak runtime CPU; VMCPUWarning (85 percent) separately applies to peak VM platform CPU when a VM is supplied. QueueWarning (10 tasks) applies to peak queue depth. Set either CPU threshold independently; fleet targets may include VMCPUWarning and the composite action accepts vm-cpu-warning. These are review cues, not sizing recommendations. A constant CPU value can also indicate suspect data, but the default assessment does not establish whether a constant value is genuine.
 
-Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer 1.24.0. Offline tests use synthetic fixtures. CI checks the manifest, changelog, static analysis, 95% command coverage and packaged module import. Packaging writes dist/SHIRDoctor. The [Publish SHIRDoctor workflow](.github/workflows/publish.yml) runs manually on `main`. For 2.27.0 enter `2.27.0` in `expected_version`. The workflow verifies and publishes the package to PowerShell Gallery. A GitHub release and optional Marketplace listing are separate steps.
+Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer 1.24.0. Offline tests use synthetic fixtures. CI checks the manifest, changelog, static analysis, 95% command coverage and packaged module import. Packaging writes dist/SHIRDoctor. The [Publish SHIRDoctor workflow](.github/workflows/publish.yml) runs manually on `main`. For 2.28.0 enter `2.28.0` in `expected_version`. The workflow verifies and publishes the package to PowerShell Gallery. A GitHub release and optional Marketplace listing are separate steps.
 
 ## Get-SHIRPipelinePerformance
 
@@ -267,3 +267,7 @@ Pipeline collection groups explicitly correlated factory reruns only when group 
 ## Concurrent activity
 
 Pipeline reports show peak observed overlapping copy intervals, the first peak and its pipelines, and total wall seconds with at least two observed copies. Queue depth and primary VM CPU are minute averages for the first peak. The sweep clips to the report window and excludes unfinished or untimed intervals. It includes activity queue time. Partial inspection can undercount overlap. These are activity intervals, not measured SHIR job slots.
+
+## Window reliability
+
+The daily scorecard shows observed good and total counts. Optional action input objectives accepts JSON such as `{"NodeAvailability":99.9,"FactorySuccess":99,"DeliverySuccess":99,"ServiceLevels":95}`. PowerShell accepts -Objectives with a hashtable. Each target is a percentage. Denominators are classified minutes, completed successful or failed factory runs, successful or failed Delivery copies, and assessed schedule rules. Cancellations and pending runs do not count as completed successes or failures. Missing data withholds the applicable verdict. Budget left is allowable failures minus observed failures in that window, in minutes or counts. Burn is observed divided by allowed failures, undefined for 100% targets. Targets are advisory and do not change Gate mode.

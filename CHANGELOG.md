@@ -1,4 +1,8 @@
 # Changelog
+## 2.28.0
+
+Add daily reliability denominators, optional targets and observed budget consumption without changing gate policy.
+
 ## 2.27.0
 
 Show peak concurrent activity windows and matched queue and VM readings without treating copies as job slots.
