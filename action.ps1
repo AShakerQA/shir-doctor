@@ -30,22 +30,32 @@ $strict = $env:SHIR_STRICT -and [bool]::Parse($env:SHIR_STRICT)
 if ($env:SHIR_MEMORY_MB) { $params.GuestMemoryFloorMB = [int]$env:SHIR_MEMORY_MB }
 if ($env:SHIR_DISK_MB) { $params.GuestDiskFloorMB = [int]$env:SHIR_DISK_MB }
 if ($env:SHIR_VOLUMES) { $params.GuestVolumes = $env:SHIR_VOLUMES -split ", *" }
-if ($env:SHIR_ROLES) {
-    $roles = ConvertFrom-Json -InputObject $env:SHIR_ROLES -AsHashtable -NoEnumerate
-    if ($roles -isnot [hashtable]) { throw "Activity roles must be an object" }
-    $params.ActivityRoles = $roles
+
+$jsonInputs = @{
+    ActivityRoles    = $env:SHIR_ROLES
+    CostScenario     = $env:SHIR_COST
+    NodeVMMap        = $env:SHIR_NODE_MAP
+    FleetTargets     = $env:SHIR_FLEET
+    Objectives       = $env:SHIR_OBJECTIVES
+    Policy           = $env:SHIR_POLICY
+    PipelineSchedule = $env:SHIR_SCHEDULE
 }
-if ($env:SHIR_COST) {
-    $scenario = ConvertFrom-Json -InputObject $env:SHIR_COST -AsHashtable -NoEnumerate
-    if ($scenario -isnot [hashtable]) { throw 'Use a JSON object for cost assumptions' }
-    $params.CostScenario = $scenario
+foreach ($name in $jsonInputs.Keys) {
+    if (!$jsonInputs[$name]) { continue }
+    try {
+        $value = ConvertFrom-Json -InputObject $jsonInputs[$name] -AsHashtable -NoEnumerate -ErrorAction Stop
+    }
+    catch { throw "Invalid JSON for $name." }
+
+    if ($name -in 'FleetTargets', 'PipelineSchedule') {
+        if ($value -isnot [array] -or !$value.Count) { throw "Use a nonempty array for $name." }
+    }
+    elseif ($value -isnot [hashtable]) { throw "Use a JSON object for $name." }
+    $params[$name] = $value
 }
+
 if ($env:SHIR_NODE_STATS) { $params.IncludeNodeWorkload = [bool]::Parse($env:SHIR_NODE_STATS) }
-if ($env:SHIR_NODE_MAP) {
-    $map = ConvertFrom-Json -InputObject $env:SHIR_NODE_MAP -AsHashtable -NoEnumerate
-    if ($map -isnot [hashtable]) { throw 'Use a JSON object for the node VM map' }
-    $params.NodeVMMap = $map
-}
+if ($params.PipelineSchedule) { $params.EndUtc = [datetime]::UtcNow.Date }
 $redact = $env:SHIR_REDACT -and [bool]::Parse($env:SHIR_REDACT)
 if ($env:SHIR_HISTORY) {
     if ($redact) { throw 'Redacted exports cannot use detailed history.' }
@@ -57,33 +67,14 @@ if ($env:SHIR_HISTORY) {
     $params.BaselineDays = [int]$env:SHIR_DAYS
     $params.History = @(Import-SHIRHistory $historyPath $params.EndUtc $params.BaselineDays)
 }
-if ($env:SHIR_FLEET) {
-    $fleet = ConvertFrom-Json $env:SHIR_FLEET -AsHashtable -NoEnumerate
-    if ($fleet -isnot [array] -or !$fleet.Count) { throw 'Use a nonempty fleet target array.' }
-    $params.FleetTargets = $fleet
-}
-if ($env:SHIR_OBJECTIVES) {
-    $objectives = ConvertFrom-Json $env:SHIR_OBJECTIVES -AsHashtable -NoEnumerate
-    if ($objectives -isnot [hashtable]) { throw 'Use a JSON object for objectives.' }
-    $params.Objectives = $objectives
-}
-if ($env:SHIR_POLICY) {
-    $policy = ConvertFrom-Json $env:SHIR_POLICY -AsHashtable -NoEnumerate
-    if ($policy -isnot [hashtable]) { throw 'Use a JSON object for policy.' }
-    $params.Policy = $policy
-}
 if ($env:SHIR_DEPENDENCIES) { $params.IncludeDependencies = [bool]::Parse($env:SHIR_DEPENDENCIES) }
 if ($env:SHIR_LOG) { $params.IncludeActivityLog = [bool]::Parse($env:SHIR_LOG) }
 if ($env:SHIR_AUDIT) { $params.IncludeAudit = [bool]::Parse($env:SHIR_AUDIT) }
-if ($env:SHIR_SCHEDULE) {
-    $schedule = ConvertFrom-Json $env:SHIR_SCHEDULE -AsHashtable -NoEnumerate
-    if ($schedule -isnot [array] -or !$schedule.Count) { throw 'Use a nonempty pipeline schedule array.' }
-    $params.PipelineSchedule = $schedule
-    $params.EndUtc = [datetime]::UtcNow.Date
-}
 if ($env:SHIR_FACTORY_ALERTS) { $params.FactoryGroupAlertsOnly = [bool]::Parse($env:SHIR_FACTORY_ALERTS) }
+
 try { $report = Invoke-SHIRDailyReport @params }
 catch { throw 'Daily report collection failed. Verify inputs and Azure read permissions.' }
+
 $null = New-Item -ItemType Directory -Path $directory
 foreach ($format in $extensions.Keys) {
     if ($env:SHIR_FORMAT -in 'All', $format) {
@@ -91,6 +82,7 @@ foreach ($format in $extensions.Keys) {
     }
 }
 if ($env:SHIR_HISTORY) { $null = Save-SHIRHistory $report $historyPath -KeepExisting }
+
 $health = $report.Assessment.Health
 $complete = $report.Complete.ToString().ToLowerInvariant()
 @("directory=$directory", "health=$health", "complete=$complete") | Add-Content -LiteralPath $env:GITHUB_OUTPUT

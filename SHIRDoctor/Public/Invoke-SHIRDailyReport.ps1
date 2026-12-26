@@ -171,9 +171,14 @@ function Invoke-SHIRDailyReport {
         $windows = @(Get-SHIRCopyWindow $pipeline.Copies $cache -CPUWarning $VMCPUWarning)
         $report | Add-Member -NotePropertyName CopyWindows -NotePropertyValue $windows
     }
-    if ($IncludeAudit) { $report | Add-Member -NotePropertyName Audit -NotePropertyValue @(Get-SHIRAudit $report $Context -FactoryGroupAlertsOnly:$FactoryGroupAlertsOnly) }
-    if ($pipeline) { $report | Add-Member -NotePropertyName Recovery -NotePropertyValue (Get-SHIRRecovery $pipeline) }
-    if ($pipeline) { $report | Add-Member -NotePropertyName Contention -NotePropertyValue (Get-SHIRContention $report $cache) }
+    if ($IncludeAudit) {
+        $audit = @(Get-SHIRAudit $report $Context -FactoryGroupAlertsOnly:$FactoryGroupAlertsOnly)
+        $report | Add-Member -NotePropertyName Audit -NotePropertyValue $audit
+    }
+    if ($pipeline) {
+        $report | Add-Member -NotePropertyName Recovery -NotePropertyValue (Get-SHIRRecovery $pipeline)
+        $report | Add-Member -NotePropertyName Contention -NotePropertyValue (Get-SHIRContention $report $cache)
+    }
     $report | Add-Member -NotePropertyName Reliability -NotePropertyValue @(Get-SHIRScorecard $report $Objectives)
     $report | Add-Member -NotePropertyName Coverage -NotePropertyValue @(Get-SHIRCoverage $report $IncludeActivityLog)
     if ($FleetTargets) {

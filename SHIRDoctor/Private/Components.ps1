@@ -1,7 +1,7 @@
 function Add-SHIRComponentHealth {
     param($Report, $MemoryMB, $DiskMB, $Volumes)
-    $a = $Report.Assessment
-    $telemetry = if ($a.Cautions -or $a.Missing) { 'Unverified' } else { 'Verified' }
+    $assessment = $Report.Assessment
+    $telemetry = if ($assessment.Cautions -or $assessment.Missing) { 'Unverified' } else { 'Verified' }
     $guest = 'Skipped'
     $breaches = @()
     $violations = @()
@@ -31,16 +31,26 @@ function Add-SHIRComponentHealth {
         }
         if ($breaches) {
             $guest = 'Warning'
-            $a.Warnings = @($a.Warnings) + $breaches
-            if ($a.Health -ne 'Critical') { $a.Health = 'Warning' }
+            $assessment.Warnings = @($assessment.Warnings) + $breaches
+            if ($assessment.Health -ne 'Critical') { $assessment.Health = 'Warning' }
         }
     }
     $Report | Add-Member -NotePropertyName GuestViolations -NotePropertyValue $violations
-    $Report | Add-Member -NotePropertyName Components -NotePropertyValue ([ordered]@{
-            Nodes     = $(if (!$Report.Nodes) { 'Unknown' } elseif (@($Report.Nodes | Where-Object Status -NE Online).Count) { 'Review' } else { 'Online' })
-            VM        = $(if (!$Report.Requested.VM) { 'Skipped' } elseif (!$Report.VM.Power) { 'Unknown' } else { $Report.VM.Power })
-            Telemetry = $telemetry
-            Guest     = $guest
-            Factory   = $(if (!$Report.Requested.Pipeline) { 'Skipped' } elseif (!$Report.Pipeline) { 'Unknown' } elseif ($Report.Pipeline.FactoryFailures) { 'Failures' } else { 'NoFailuresRecorded' })
-        })
+    $nodes = if (!$Report.Nodes) { 'Unknown' }
+    elseif (@($Report.Nodes | Where-Object Status -NE Online).Count) { 'Review' }
+    else { 'Online' }
+
+    $factory = if (!$Report.Requested.Pipeline) { 'Skipped' }
+    elseif (!$Report.Pipeline) { 'Unknown' }
+    elseif ($Report.Pipeline.FactoryFailures) { 'Failures' }
+    else { 'NoFailuresRecorded' }
+
+    $components = [ordered]@{
+        Nodes     = $nodes
+        VM        = $(if (!$Report.Requested.VM) { 'Skipped' } elseif (!$Report.VM.Power) { 'Unknown' } else { $Report.VM.Power })
+        Telemetry = $telemetry
+        Guest     = $guest
+        Factory   = $factory
+    }
+    $Report | Add-Member -NotePropertyName Components -NotePropertyValue $components
 }

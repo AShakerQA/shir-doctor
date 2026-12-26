@@ -1,6 +1,24 @@
 function Invoke-SHIRRead {
     param(
-        [ValidateSet('Get-AzDataCollectionRuleAssociation', 'Get-AzDataFactoryV2Pipeline', 'Get-AzDataFactoryV2Dataset', 'Get-AzDataFactoryV2LinkedService', 'Get-AzDataFactoryV2Trigger', 'Get-AzActivityLog', 'Get-AzVMExtension', 'Invoke-AzOperationalInsightsQuery', 'Get-AzDiagnosticSetting', 'Get-AzMetricAlertRuleV2', 'Get-AzDataFactoryV2PipelineRun', 'Get-AzDataFactoryV2ActivityRun', 'Get-AzDataFactoryV2', 'Get-AzDataFactoryV2IntegrationRuntime', 'Get-AzDataFactoryV2IntegrationRuntimeMetric', 'Get-AzMetric', 'Get-AzVM')]
+        [ValidateSet(
+            'Get-AzActivityLog',
+            'Get-AzDataCollectionRuleAssociation',
+            'Get-AzDataFactoryV2',
+            'Get-AzDataFactoryV2ActivityRun',
+            'Get-AzDataFactoryV2Dataset',
+            'Get-AzDataFactoryV2IntegrationRuntime',
+            'Get-AzDataFactoryV2IntegrationRuntimeMetric',
+            'Get-AzDataFactoryV2LinkedService',
+            'Get-AzDataFactoryV2Pipeline',
+            'Get-AzDataFactoryV2PipelineRun',
+            'Get-AzDataFactoryV2Trigger',
+            'Get-AzDiagnosticSetting',
+            'Get-AzMetric',
+            'Get-AzMetricAlertRuleV2',
+            'Get-AzVM',
+            'Get-AzVMExtension',
+            'Invoke-AzOperationalInsightsQuery'
+        )]
         [string]$Command,
         [hashtable]$Arguments,
         $Context

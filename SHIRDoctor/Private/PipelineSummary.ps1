@@ -1,3 +1,59 @@
+function ConvertTo-SHIRCopyObservation {
+    param($Activity, $Run, $IntegrationRuntimeName, $ActivityRoles)
+
+    $details = $activity.Output
+    if ($null -ne $details -and $details.GetType().FullName -eq 'Newtonsoft.Json.Linq.JObject') {
+        $details = $details.ToString()
+    }
+    if ($details -is [string]) {
+        try { $details = ConvertFrom-Json $details -NoEnumerate -ErrorAction Stop }
+        catch { return @{Incomplete = $true; Copy = $null} }
+    }
+    if ($details -is [array] -or $details.effectiveIntegrationRuntime -isnot [string] -or
+        [string]::IsNullOrWhiteSpace($details.effectiveIntegrationRuntime)) {
+        return @{Incomplete = $true; Copy = $null}
+    }
+    if (($details.effectiveIntegrationRuntime -split ' \(')[0] -ne $IntegrationRuntimeName) {
+        return @{Incomplete = $false; Copy = $null}
+    }
+    $invalid = $false
+    $values = @{
+        BytesRead    = $details.dataRead
+        FilesRead    = $details.filesRead
+        FilesWritten = $details.filesWritten
+        KBps         = $details.throughput
+        Bytes        = $details.dataWritten
+        Seconds      = $details.copyDuration
+        QueueSeconds = $details.durationInQueue.integrationRuntimeQueue
+    }
+    if ($details.durationInQueue -is [array]) { $values.QueueSeconds = $null; $invalid = $true }
+    foreach ($field in @($values.Keys)) {
+        $whole = $field -in 'Bytes', 'BytesRead', 'FilesRead', 'FilesWritten'
+        if ($null -ne $values[$field] -and !(Test-SHIRMeasurement $values[$field] -Whole:$whole)) {
+            $values[$field] = $null
+            $invalid = $true
+        }
+    }
+    $roleKey = "$($run.PipelineName)/$($activity.ActivityName)"
+    $failureType = [string]$activity.Error.failureType
+    if ($failureType -notin 'UserError', 'SystemError', 'BadGateway', 'AzureDataFactoryIssue') {
+        $failureType = $null
+    }
+    $copy = [pscustomobject]($values + @{
+            RetryAttempt = $(if ([string]$activity.RetryAttempt -match '\A[0-9]{1,9}\z') { [int]$activity.RetryAttempt })
+            StartUtc     = $activity.ActivityRunStart
+            EndUtc       = $activity.ActivityRunEnd
+            RunStatus    = $run.Status
+            Activity     = $activity.ActivityName
+            RunId        = $run.RunId
+            Role         = $ActivityRoles[$roleKey] ?? $ActivityRoles[[string]$activity.ActivityName] ?? 'Unclassified'
+            Pipeline     = $run.PipelineName
+            Status       = $activity.Status
+            FailureType  = $failureType
+        })
+    @{Incomplete = $invalid; Copy = $copy}
+}
+
 function Get-SHIRPipelineSummary {
     param($Runs, $Scope, $Start, $End, $MaxRuns, $Context, $IntegrationRuntimeName, $ActivityRoles)
     $ErrorActionPreference = 'Stop'
@@ -22,7 +78,13 @@ function Get-SHIRPipelineSummary {
                 RunStartedBefore = $End
             }
             try { $activities = @(Invoke-SHIRRead Get-AzDataFactoryV2ActivityRun $argsForRun $Context) }
-            catch { $code = Get-SHIRFailureCode $_; $codes[$code]++; $failures++; $incomplete = $true; continue }
+            catch {
+                $code = Get-SHIRFailureCode $_
+                $codes[$code]++
+                $failures++
+                $incomplete = $true
+                continue
+            }
             $breakdowns.Add((Get-SHIRPipelineBreakdown -Run $run -Activities $activities))
             foreach ($activity in $activities) {
                 if ($activity.Status -eq 'Failed') {
@@ -35,45 +97,9 @@ function Get-SHIRPipelineSummary {
                         })
                 }
                 if ($activity.ActivityType -ne 'Copy') { continue }
-                $details = $activity.Output
-                if ($null -ne $details -and $details.GetType().FullName -eq 'Newtonsoft.Json.Linq.JObject') {
-                    $details = $details.ToString()
-                }
-                if ($details -is [string]) {
-                    try { $details = ConvertFrom-Json $details -NoEnumerate -ErrorAction Stop }
-                    catch { $incomplete = $true; continue }
-                }
-                if ($details -is [array] -or $details.effectiveIntegrationRuntime -isnot [string] -or !$details.effectiveIntegrationRuntime) { $incomplete = $true; continue }
-                if (([string]$details.effectiveIntegrationRuntime -split ' \(')[0] -ne $IntegrationRuntimeName) { continue }
-                $values = @{
-                    BytesRead    = $details.dataRead
-                    FilesRead    = $details.filesRead
-                    FilesWritten = $details.filesWritten
-                    KBps         = $details.throughput
-                    Bytes        = $details.dataWritten
-                    Seconds      = $details.copyDuration
-                    QueueSeconds = $details.durationInQueue.integrationRuntimeQueue
-                }
-                if ($details.durationInQueue -is [array]) { $values.QueueSeconds = $null; $incomplete = $true }
-                foreach ($field in @($values.Keys)) {
-                    $whole = $field -in 'Bytes', 'BytesRead', 'FilesRead', 'FilesWritten'
-                    if ($null -ne $values[$field] -and !(Test-SHIRMeasurement $values[$field] -Whole:$whole)) {
-                        $values[$field] = $null
-                        $incomplete = $true
-                    }
-                }
-                [pscustomobject]($values + @{
-                        RetryAttempt = $(if ([string]$activity.RetryAttempt -match '\A[0-9]{1,9}\z') { [int]$activity.RetryAttempt })
-                        StartUtc     = $activity.ActivityRunStart
-                        EndUtc       = $activity.ActivityRunEnd
-                        RunStatus    = $run.Status
-                        Activity     = $activity.ActivityName
-                        RunId        = $run.RunId
-                        Role         = $ActivityRoles["$($run.PipelineName)/$($activity.ActivityName)"] ?? $ActivityRoles[[string]$activity.ActivityName] ?? 'Unclassified'
-                        Pipeline     = $run.PipelineName
-                        Status       = $activity.Status
-                        FailureType  = $(if ([string]$activity.Error.failureType -in 'UserError', 'SystemError', 'BadGateway', 'AzureDataFactoryIssue') { [string]$activity.Error.failureType })
-                    })
+                $observation = ConvertTo-SHIRCopyObservation $activity $run $IntegrationRuntimeName $ActivityRoles
+                if ($observation.Incomplete) { $incomplete = $true }
+                if ($observation.Copy) { $observation.Copy }
             }
         })
     $failed = @($runs | Where-Object Status -EQ Failed)

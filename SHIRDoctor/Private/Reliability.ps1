@@ -9,14 +9,28 @@ function Assert-SHIRObjective($Objectives) {
 }
 
 function Get-SHIRScorecard($Report, $Objectives) {
-    $p = $Report.Pipeline
-    $a = $Report.Availability
-    $delivery = @($p.Copies | Where-Object Role -EQ Delivery)
+    $pipeline = $Report.Pipeline
+    $availability = $Report.Availability
+    $delivery = @($pipeline.Copies | Where-Object Role -EQ Delivery)
+    $missed = 'Failed', 'Missing', 'Late', 'TooSlow', 'TooFewFiles'
+    $serviceFailures = @($Report.ServiceLevels | Where-Object { $_.State -in $missed })
     $counts = [ordered]@{
-        NodeAvailability = @($a.OnlineMinutes, $a.ZeroMinutes, (!$a -or $a.MixedMinutes -or $a.UnobservedMinutes))
-        FactorySuccess   = @($p.FactorySucceeded, $p.FactoryFailures, (!$p))
-        DeliverySuccess  = @(@($delivery | Where-Object Status -EQ Succeeded).Count, @($delivery | Where-Object Status -EQ Failed).Count, (!$p -or $p.Incomplete))
-        ServiceLevels    = @(@($Report.ServiceLevels | Where-Object State -EQ Met).Count, @($Report.ServiceLevels | Where-Object { $_.State -in 'Failed', 'Missing', 'Late', 'TooSlow', 'TooFewFiles' }).Count, ($Report.ServiceLevels.State -contains 'Unknown'))
+        NodeAvailability = @(
+            $availability.OnlineMinutes,
+            $availability.ZeroMinutes,
+            (!$availability -or $availability.MixedMinutes -or $availability.UnobservedMinutes)
+        )
+        FactorySuccess = @($pipeline.FactorySucceeded, $pipeline.FactoryFailures, (!$pipeline))
+        DeliverySuccess = @(
+            @($delivery | Where-Object Status -EQ Succeeded).Count
+            @($delivery | Where-Object Status -EQ Failed).Count
+            (!$pipeline -or $pipeline.Incomplete)
+        )
+        ServiceLevels = @(
+            @($Report.ServiceLevels | Where-Object State -EQ Met).Count
+            $serviceFailures.Count
+            ($Report.ServiceLevels.State -contains 'Unknown')
+        )
     }
     foreach ($name in $counts.Keys) {
         $good, $bad, $partial = $counts[$name]

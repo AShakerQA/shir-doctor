@@ -30,7 +30,7 @@ function Format-SHIRDashboardHeader {
     $pipeline = $Report.Pipeline
     $gaps = $Report.Gaps ?? $assessment.Missing
     $tone = switch ($assessment.Health) { 'Healthy' { 'ok' } 'Critical' { 'bad' } default { 'warn' } }
-    $coverage = if ($gaps) { 'Incomplete' } else { 'Complete' }
+    $coverage = if ($gaps -or $Report.Complete -eq $false) { 'Incomplete' } else { 'Complete' }
     $unit = if ($Report.Hours -eq 1) { 'hour' } else { 'hours' }
     "<header><small>SHIRDOCTOR / OPERATIONS</small><h1>$(Format-SHIRCell $Report.Runtime)</h1>$(Format-SHIRCell $Report.Hours) $unit ending $(Format-SHIRCell (([datetimeoffset]$Report.EndUtc).UtcDateTime.ToString('u')))</header>"
     "<div class='grid'><article>Runtime and VM<strong class='$tone'>$(Format-SHIRCell $assessment.Health)</strong></article><article>Evidence<strong>$coverage</strong></article>"
@@ -207,6 +207,11 @@ function Format-SHIRDiagnosticSection {
                 State      = 'Assessment'
             })
     }
+}
+
+function Format-SHIRIncidentSection {
+    param($Report)
+
     if ($Report.Timeline.Events -or $Report.Timeline.Errors) {
         '<details><summary>Incident timeline</summary>'
         Format-SHIRTable 'Observed events' $Report.Timeline.Events ([ordered]@{
@@ -542,6 +547,7 @@ th{color:#24435e}
         Format-SHIRDashboardHeader $Report
         Format-SHIRHistorySection $Report
         Format-SHIRDiagnosticSection $Report
+        Format-SHIRIncidentSection $Report
         Format-SHIRHostSection $Report
         Format-SHIRTransferSection $Report
         Format-SHIRPlanningSection $Report
