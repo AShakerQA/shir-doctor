@@ -86,8 +86,8 @@ Describe 'Private HTML email export' {
         Export-SHIRReport $report $path Email
         $html = Get-Content $path -Raw
         $html | Should -Match '…'
-        $html | Should -Not -Match 'tail</h1>|\uFFFD|warning-4'
-        $html | Should -Match '(?s)Offline node.*warning-1.*Showing 4 of 6'
+        $html | Should -Not -Match 'tail</h1>|\uFFFD|warning-3'
+        $html | Should -Match '(?s)Offline node.*warning-1.*Showing 3 of 6'
         $html | Should -Match 'Partial activity coverage'
         $html | Should -Match 'Partial &middot; All successful stages'
         $html | Should -Match '19999 succeeded &middot; 1 failed'

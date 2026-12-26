@@ -23,6 +23,17 @@ One-minute runtime averages cover the last 24 hours by default. Memory is in byt
 
 CPUWarning (85 percent) applies to peak runtime CPU; VMCPUWarning (85 percent) separately applies to peak VM platform CPU when a VM is supplied. QueueWarning (10 tasks) applies to peak queue depth. Set either CPU threshold independently; fleet targets may include VMCPUWarning and the composite action accepts vm-cpu-warning. These are review cues, not sizing recommendations. A constant CPU value can also indicate suspect data, but the default assessment does not establish whether a constant value is genuine.
 
+## Daily brief
+
+The dashboard, email and GitHub summary lead with the same three priorities and suggested checks. Critical issues come first. Policy breaches lead the warnings because they can block the gate. Advisories follow warnings. Related symptoms share one item. Expand **More findings** in the compact dashboard for the rest. The optional schema 2 field `Brief` carries these priorities, evidence confidence and comparisons. Older reports still render without it.
+
+**Evidence confidence** describes required measurements. Incomplete means required evidence is missing. Caution flags suspect readings. Complete can still accompany an outage or a policy breach. Check individual coverage rows for optional signals.
+
+With [trusted daily history](operations.md#private-history-storage), compare the immediately preceding 24 hours for the same target, runtime, collection options and comparison profile. Incomplete, ambiguous or incompatible snapshots leave the comparison unavailable. A missing comparison never means zero change.
+
+- **New**, **Recurring** and **Resolved** compare rule IDs observed on one or both days. Resolved means the rule stopped firing. Confirm recovery separately. Eligible rules cover single-node exposure, sustained pressure, version differences, factory failures and guest thresholds when their evidence is available on both days. Trends and incidents need separate review.
+- **Changes** highlights absolute differences of at least five percentage points (pp) in peak runtime or VM CPU, or one in peak queue depth, online node count or factory failures. Node counts are snapshots. Factory totals apply across runtimes. These thresholds affect the brief only.
+
 ## Evidence rules
 
 Health queries use complete UTC minutes in [start, end). Identical duplicates count once, conflicting duplicates invalidate their minute, and missing values never count as zero. A 24-hour report needs 1,368 distinct valid minutes per required metric. Invalid memory is excluded from statistics and remains a warning. Legacy summaries without verified minute coverage cannot establish a baseline. VM queries preserve successful signals when a separate read fails. RunsInspected counts successful detail requests, including empty results. RunsFailedToInspect counts inaccessible runs and RunsNotSelected counts runs beyond MaxRuns.

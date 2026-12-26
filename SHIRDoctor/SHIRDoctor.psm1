@@ -7,6 +7,7 @@ $inventory = @(
     'Private/Anomalies.ps1'
     'Private/Assert-SHIRRoleMap.ps1'
     'Private/Azure.ps1'
+    'Private/Brief.ps1'
     'Private/Charts.ps1'
     'Private/Components.ps1'
     'Private/Contention.ps1'

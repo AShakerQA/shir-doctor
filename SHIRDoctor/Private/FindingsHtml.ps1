@@ -18,6 +18,11 @@ function Get-SHIRReviewItem($Report, $Gaps) {
         Add-ReviewItem Critical ($critical -join ' / ') 'Confirm node and VM availability and follow the incident procedure.'
     }
 
+    # Breaches block the gate even at Critical severity. Rank them first among warnings.
+    if ($Report.PolicyResults.State -contains 'Breach') {
+        Add-ReviewItem Warning 'Monitoring policy breached' 'Compare observed values with the configured limits in the policy table.'
+    }
+
     # Group related observations without assuming that the underlying cause is known.
     $telemetry = @{
         SHIR001 = 'Constant runtime CPU. Compare with VM telemetry.'
@@ -65,14 +70,14 @@ function Get-SHIRReviewItem($Report, $Gaps) {
     if ($Report.Pipeline.FactoryFailures -gt 0 -and !$rules['ADF001']) {
         Add-ReviewItem Warning 'Failed factory runs' 'Review failures in ADF Studio and confirm which runtime was used.'
     }
-    if ($Report.PolicyResults.State -contains 'Breach') {
-        Add-ReviewItem Warning 'Monitoring policy breached' 'Compare observed values with the configured limits in the policy table.'
-    }
     if ($Report.ServiceLevels | Where-Object { $_.State -notin 'Met', 'Unknown' }) {
         Add-ReviewItem Warning 'Daily service level missed' 'Check the schedule and observed pipeline runs in ADF Studio.'
     }
     if ($Report.Reliability.State -contains 'Missed') {
         Add-ReviewItem Warning 'Reliability target missed' 'Compare observed success and availability with the configured objectives.'
+    }
+    if ($Report.TransferAnomalies) {
+        Add-ReviewItem Advisory 'Unusual transfer measurements' 'Compare the affected stages with their usual volume, queue and copy times.'
     }
     $items.psbase.Values | Sort-Object Rank -Stable
 }
@@ -81,16 +86,37 @@ function Get-SHIRReportGap($Report) {
     ($Report.Gaps + $Report.Assessment.Missing) | Where-Object { $_ } | Select-Object -Unique
 }
 
+# Use the same bounded, encoded text in the dashboard and the email body.
+function Format-SHIRBriefHtml($Brief) {
+    if (!$Brief) { return }
+    $confidence = Format-SHIREmailText $Brief.Confidence 16
+    if ($Brief.Comparison -cne 'Comparable') {
+        return "<p><strong>Evidence confidence</strong> $confidence &middot; Previous day unavailable or not comparable.</p>"
+    }
+    "<p><strong>Evidence confidence</strong> $confidence &middot; Compared with the preceding 24 hours</p>"
+    $groups = @(foreach ($name in 'New', 'Recurring', 'Resolved') {
+        if ($Brief.$name) { "<strong>$name</strong> $(Format-SHIREmailText ($Brief.$name -join ', ') 140)" }
+    })
+    if ($groups) {
+        "<p>$($groups -join ' &middot; ')<br><small>Resolved means the rule was no longer observed. Confirm recovery separately.</small></p>"
+    } else { '<p>No comparable rules triggered on either day.</p>' }
+    if ($Brief.Changes) { "<p>$(Format-SHIREmailText ($Brief.Changes -join ' / ') 440)</p>" }
+}
+
 function Format-SHIRAttention($Report, $Detailed) {
     $gaps = @(Get-SHIRReportGap $Report)
     $items = @(Get-SHIRReviewItem $Report $gaps)
+    Format-SHIRBriefHtml $Report.Brief
     if (!$items) { return }
 
-    foreach ($item in $items) {
+    for ($index = 0; $index -lt $items.Count; $index++) {
+        if ($index -eq 3) { Format-SHIRDisclosure "More findings ($($items.Count - 3))" $Detailed }
+        $item = $items[$index]
         $tone = switch ($item.Level) { Critical { 'bad' } Advisory { 'info' } default { 'warn' } }
         "<div class='finding'><span class='badge $tone'>$(Format-SHIRCell $item.Level)</span>"
         "<div><h3>$(Format-SHIRCell $item.Title)</h3><p>$(Format-SHIRCell $item.Action)</p></div></div>"
     }
+    if ($items.Count -gt 3) { '</details>' }
     if ($Report.Findings -or $gaps.Count -gt 1) {
         Format-SHIRDisclosure 'Diagnostic evidence' $Detailed
         '<ul>'

@@ -41,6 +41,19 @@
     "ServiceLevels": {"type":"array","items":{"type":"object","required":["Pipeline","State","Expected","Observed"]}},
     "PolicyResults": {"type":"array","items":{"type":"object","required":["Rule","State","Observed","Limit"]}},
     "Audit": {"type":"array","items":{"type":"object","required":["Check","State","Detail"]}},
+    "Brief": {
+      "type":"object",
+      "required":["Confidence","Comparison","New","Recurring","Resolved","Changes","Priorities"],
+      "properties":{
+        "Confidence":{"enum":["Complete","Caution","Incomplete"]},
+        "Comparison":{"enum":["Comparable","Unavailable"]},
+        "New":{"type":"array","items":{"type":"string"},"uniqueItems":true},
+        "Recurring":{"type":"array","items":{"type":"string"},"uniqueItems":true},
+        "Resolved":{"type":"array","items":{"type":"string"},"uniqueItems":true},
+        "Changes":{"type":"array","items":{"type":"string"}},
+        "Priorities":{"type":"array","maxItems":3,"items":{"type":"object","required":["Title","Level","Action"]}}
+      }
+    },
     "Dashboard": {"type":"object","required":["Rows","Changes","Recurring"]},
     "CopyWindows": {"type":"array","items":{"type":"object","required":["RunId","Matched","Signal"]}},
     "Fleet": {"type":"array","minItems":2,"maxItems":10,"items":{"type":"object","required":["Target","Health","Complete","Status"]}},

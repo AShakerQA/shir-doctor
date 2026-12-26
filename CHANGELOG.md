@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.33.0
+
+Show three priority checks, evidence confidence and material changes in the [daily brief](docs/reports.md#daily-brief). Compare eligible findings only on consecutive, compatible days. Keep the remaining evidence in the dashboard and shorten the email and GitHub summary. The optional schema 2 field `Brief` leaves gates and aggregate exports unchanged.
+
 ## 2.32.1
 
 Check daily health and policy results against the collected measurements, including guest counters and VM samples. Reject noncanonical health and policy labels. Keep Azure modules optional and show installation guidance for missing commands, including mapped VMs. Return an Unknown row if a parallel fleet worker cannot load the module.

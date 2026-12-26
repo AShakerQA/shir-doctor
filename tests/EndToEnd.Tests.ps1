@@ -74,7 +74,7 @@ if ($global:sent) { throw 'Unexpected outbound request' }
         $safe.Complete | Should -BeFalse
         $safe.Health | Should -Be Warning
         foreach ($name in 'safe/shir-doctor.html','safe/shir-doctor-email.html','safe/shir-doctor.json','safe/shir-doctor.md','safe-summary') {
-            Get-Content "$TestDrive/$name" -Raw | Should -Not -Match 'worker|secondary|do-not-export|SHIR003|send|save'
+            Get-Content "$TestDrive/$name" -Raw | Should -Not -Match 'worker|secondary|do-not-export|SHIR003|send|save|Priorities|Evidence confidence'
         }
         $email = Get-Content "$TestDrive/reports/shir-doctor-email.html" -Raw
         $email | Should -Match 'Delivery'
@@ -103,6 +103,16 @@ if ($global:sent) { throw 'Unexpected outbound request' }
         $dashboard | Should -Match '<details open>'
         $dashboard | Should -Match 'print-color-adjust:\s*exact'
         Get-Content "$TestDrive/summary" -Raw | Should -Not -Match 'secondary'
+        $summary = Get-Content "$TestDrive/summary" -Raw
+        $r.Brief.Confidence | Should -Be Incomplete
+        $r.Brief.Comparison | Should -Be Unavailable
+        $r.Brief.Priorities[0].Title | Should -Be 'Monitoring policy breached'
+        foreach ($surface in $email, $dashboard, $summary) {
+            $surface | Should -Match 'Evidence confidence'
+            foreach ($item in $r.Brief.Priorities) {
+                [Net.WebUtility]::HtmlDecode($surface) | Should -Match ([regex]::Escape($item.Title))
+            }
+        }
         $r.PolicyResults[0].State | Should -Be Breach
         $r.Findings.RuleId | Should -Contain SHIR003
         $r.Capacity.State | Should -Be Unknown

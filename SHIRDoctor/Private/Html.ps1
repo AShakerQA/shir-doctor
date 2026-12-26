@@ -85,8 +85,9 @@ function ConvertTo-SHIRHtml {
     )
 
     $detailed = $View -eq 'Detailed'
+    $reviewLabel = if ($Report.Brief -and !$Report.Brief.Priorities) { 'Daily review' } else { 'Attention required' }
     $sections = @(
-        Format-SHIRSection attention 'Attention required' (Format-SHIRAttention $Report $detailed)
+        Format-SHIRSection attention $reviewLabel (Format-SHIRAttention $Report $detailed)
         Format-SHIRSection infrastructure 'Infrastructure' (Format-SHIRHostSection $Report $detailed)
         Format-SHIRSection transfers 'Pipelines and transfers' (Format-SHIRTransferSection $Report $detailed)
         Format-SHIRSection capacity 'Capacity and resilience' (Format-SHIRPlanningSection $Report $detailed)

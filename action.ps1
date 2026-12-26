@@ -1,6 +1,32 @@
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $env:GITHUB_ACTION_PATH 'SHIRDoctor/SHIRDoctor.psd1') -Force
 
+function Format-ActionText([string]$Value) {
+    # The summary is GitHub Markdown. Keep each value on one line and neutralise markup.
+    $line = $Value -replace '[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]', ' '
+    if ($line.Length -gt 512) { $line = $line.Substring(0, 512) + '...' }
+    [Net.WebUtility]::HtmlEncode($line) -replace '[\\\[\]`|*_~@#!:]', { "&#$([int][char]$_.Value);" }
+}
+
+function Format-ActionBrief($Brief) {
+    if (!$Brief) { return }
+    "Evidence confidence **$(Format-ActionText $Brief.Confidence)**"
+    ''
+    if ($Brief.Comparison -ceq 'Comparable') {
+        'Compared with the preceding 24 hours. Resolved means the rule was no longer observed.'
+        ''
+        foreach ($name in 'New', 'Recurring', 'Resolved') {
+            if ($Brief.$name) { "- **$name** $(Format-ActionText ($Brief.$name -join ', '))" }
+        }
+        foreach ($change in $Brief.Changes) { "- $(Format-ActionText $change)" }
+    } else { 'Previous day unavailable or not comparable.' }
+    ''
+    foreach ($item in $Brief.Priorities | Select-Object -First 3) {
+        "- **$(Format-ActionText $item.Level)** $(Format-ActionText $item.Title) - $(Format-ActionText $item.Action)"
+    }
+    ''
+}
+
 function ConvertTo-ActionFlag([string]$Value) {
     if ($Value -notmatch '\A(?:true|false)\z') { throw 'Expected a true or false action input.' }
     $Value -eq 'true'
@@ -165,6 +191,11 @@ $complete = $report.Complete.ToString().ToLowerInvariant()
     "## SHIRDoctor $($report.ModuleVersion)"
     "Runtime and VM **$health** | Complete evidence **$complete**"
     ''
+    if (!$redact) {
+        Format-ActionBrief $report.Brief
+        '<details><summary>Collected evidence</summary>'
+        ''
+    }
     "Nodes online: $(@($report.Nodes | Where-Object Status -EQ Online).Count) / $($report.Nodes.Count)"
     if (!$redact) {
         if ($report.VM) { "Peak VM CPU (%): $($report.VM.PeakCPU)" }
@@ -176,17 +207,18 @@ $complete = $report.Complete.ToString().ToLowerInvariant()
         if ($report.Drift.HasPrevious) { "Observed configuration differences: $($report.Drift.Changes.Count)" }
         if ($report.Recovery) { "Observed recovered groups: $($report.Recovery.Recovered). Copies without attempt data: $($report.Recovery.CopiesWithoutAttempt)." }
         if ($null -ne $report.Contention.Peak) { "Peak overlapping copies: $($report.Contention.Peak), overlap seconds: $($report.Contention.OverlapSeconds)" }
-        foreach ($score in $report.Reliability) { "- $($score.Signal) $($score.Good) / $($score.Total) ($($score.State))" }
+        foreach ($score in $report.Reliability) { "- $(Format-ActionText $score.Signal) $($score.Good) / $($score.Total) ($(Format-ActionText $score.State))" }
         foreach ($signal in $report.Coverage) {
-            if ($signal.NextCheck) { "- $($signal.Signal) $($signal.State). $($signal.NextCheck)" }
+            if ($signal.NextCheck) { "- $(Format-ActionText $signal.Signal) $(Format-ActionText $signal.State). $(Format-ActionText $signal.NextCheck)" }
         }
         if ($report.Fleet) {
             "Fleet comparison: $($report.Fleet.Count) runtimes, $(@($report.Fleet | Where-Object Status -NE Collected).Count) incomplete, $(@($report.Fleet | Where-Object Health -EQ Critical).Count) critical. Gate covers the primary runtime."
         }
-        foreach ($check in $report.PolicyResults) { "- $($check.Rule) $($check.State)" }
-        foreach ($item in $report.Findings) { "- $($item.RuleId) $($item.Recommendation)" }
-        foreach ($gap in $report.Gaps) { "- Missing: $gap" }
-        foreach ($note in ($report.Assessment.Critical + $report.Assessment.Warnings + $report.Assessment.Cautions)) { "- $note" }
+        foreach ($check in $report.PolicyResults) { "- $(Format-ActionText $check.Rule) $($check.State)" }
+        if ($report.Findings) { "- Rules observed: $(Format-ActionText ($report.Findings.RuleId -join ', '))" }
+        foreach ($gap in $report.Gaps) { "- Missing: $(Format-ActionText $gap)" }
+        ''
+        '</details>'
     }
 ) | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
 if ($env:SHIR_MODE -eq 'Gate' -and !(Test-SHIRGate $report -StrictTelemetry:$strict -FailOn $env:SHIR_GATE)) { throw 'Review health summary' }
