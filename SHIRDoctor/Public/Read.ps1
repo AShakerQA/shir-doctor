@@ -68,8 +68,9 @@ function Get-SHIRVMHealth {
     .EXAMPLE
     Get-SHIRVMHealth rg-demo vm-demo
     #>
-    param([string]$ResourceGroupName, [string]$VMName, [ValidateRange(1, 168)][int]$LookbackHours = 24, $Context = (Get-AzContext), [datetime]$End = [datetime]::UtcNow)
+    param([string]$ResourceGroupName, [string]$VMName, [ValidateRange(1, 168)][int]$LookbackHours = 24, $Context = (Get-AzContext), [datetime]$End = [datetime]::UtcNow, [hashtable]$MinuteCache)
     $End = Get-SHIRMinute $End
+    if ($null -ne $MinuteCache) { $MinuteCache.Remove("Percentage CPU"); $MinuteCache.Remove("Available Memory Bytes") }
     $errors = @()
     $power = $null
     try {
@@ -99,6 +100,7 @@ function Get-SHIRVMHealth {
             $data = $batch[$counter]
             if (!$data) { $data = (Invoke-SHIRRead Get-AzMetric $query $Context).Data }
             $series = Get-SHIRValidatedSeries $counter $data $query.StartTime $End $query.AggregationType
+            if ($null -ne $MinuteCache -and $counter -notin $counters) { $MinuteCache[$counter]=$series.Minutes }
             $values = @($series.Minutes.Values)
             if ($series.Invalid) { $errors += @{Metric=$counter;Code='InvalidSamples'} }
         }

@@ -49,7 +49,7 @@ function Get-SHIRPipelinePerformance {
             if (!$details.effectiveIntegrationRuntime) { $incomplete = $true; continue }
             if (([string]$details.effectiveIntegrationRuntime -split ' \(')[0] -ne $IntegrationRuntimeName) { continue }
             [pscustomobject]@{
-                RunStatus=$run.Status; Activity=$activity.ActivityName; RunId=$run.RunId
+                StartUtc=$activity.ActivityRunStart;EndUtc=$activity.ActivityRunEnd;RunStatus=$run.Status; Activity=$activity.ActivityName; RunId=$run.RunId
                 Role=$ActivityRoles["$($run.PipelineName)/$($activity.ActivityName)"] ?? $ActivityRoles[[string]$activity.ActivityName] ?? 'Unclassified'
                 Pipeline = $run.PipelineName; Status = $activity.Status; FailureType = $(if ([string]$activity.Error.failureType -in 'UserError','SystemError','BadGateway','AzureDataFactoryIssue') { [string]$activity.Error.failureType })
                 BytesRead = $details.dataRead; FilesRead = $details.filesRead; FilesWritten = $details.filesWritten

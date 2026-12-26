@@ -43,7 +43,8 @@ function Invoke-SHIRDailyReport {
         ResourceGroupName=$ResourceGroupName; DataFactoryName=$DataFactoryName
         IntegrationRuntimeName=$IntegrationRuntimeName; LookbackHours=$LookbackHours; Context=$Context
     }
-    $report = Invoke-SHIRHealthReport @target -IncludeCapacityAnalysis:$IncludeCapacityAnalysis -EndUtc $end -VMName $VMName -VMResourceGroup $VMResourceGroup -CPUWarning $CPUWarning -VMCPUWarning $VMCPUWarning -QueueWarning $QueueWarning
+    $cache=@{}
+    $report = Invoke-SHIRHealthReport @target -MinuteCache $cache -IncludeCapacityAnalysis:$IncludeCapacityAnalysis -EndUtc $end -VMName $VMName -VMResourceGroup $VMResourceGroup -CPUWarning $CPUWarning -VMCPUWarning $VMCPUWarning -QueueWarning $QueueWarning
     $pipeline = $null
     $guest = $null
     $gaps = @($report.Assessment.Missing)
@@ -102,6 +103,10 @@ function Invoke-SHIRDailyReport {
         $report | Add-Member -NotePropertyName Plan -NotePropertyValue $plan
     }
     $report | Add-Member -NotePropertyName Findings -NotePropertyValue @(Get-SHIRFinding $report)
+    if ($VMName -and $pipeline.Copies) {
+        $windows=@(Get-SHIRCopyWindow $pipeline.Copies $cache -CPUWarning $VMCPUWarning)
+        $report | Add-Member -NotePropertyName CopyWindows -NotePropertyValue $windows
+    }
     if ($IncludeAudit) { $report | Add-Member -NotePropertyName Audit -NotePropertyValue @(Get-SHIRAudit $report $Context) }
     $report | Add-Member -NotePropertyName CollectionMilliseconds -NotePropertyValue $clock.ElapsedMilliseconds
     $report
