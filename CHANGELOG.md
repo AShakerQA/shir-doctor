@@ -1,4 +1,8 @@
 # Changelog
+## 2.16.0
+
+Add an optional monitoring audit for nodes, VM size, agent, collection rules, diagnostics, alert scopes and action groups.
+
 ## 2.15.0
 
 Measure minute coverage, observed zero-node periods and uninterrupted zero-node duration.

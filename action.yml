@@ -14,6 +14,7 @@ inputs:
     { description: VM peak CPU warning threshold percent, default: "85" }
   fail-on: { description: Critical or Warning, default: Critical }
   vm-group: { description: VM resource group if different, default: "" }
+  include-audit: { description: Read monitoring configuration, default: "false" }
   pipeline-schedule: { description: Daily pipeline targets as a JSON array, default: "" }
   activity-roles: { description: JSON object mapping activity names to roles, default: "{}" }
   include-pipelines: { description: Collect pipeline activity, default: "false" }
@@ -59,6 +60,7 @@ runs:
         SHIR_GATE: ${{ inputs.fail-on }}
         SHIR_VM_GROUP: ${{ inputs.vm-group }}
         SHIR_INCLUDE_PIPELINES: ${{ inputs.include-pipelines }}
+        SHIR_AUDIT: ${{ inputs.include-audit }}
         SHIR_SCHEDULE: ${{ inputs.pipeline-schedule }}
         SHIR_ROLES: ${{ inputs.activity-roles }}
         SHIR_INCLUDE_CAPACITY: ${{ inputs.include-capacity }}

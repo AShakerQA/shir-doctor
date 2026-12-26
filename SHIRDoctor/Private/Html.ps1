@@ -76,6 +76,7 @@ details{margin:12px 0}meter{width:min(300px,40vw)}li{overflow-wrap:anywhere}th{c
         if ($Report.NodeWorkload) {
             Format-ReportTable 'Node workload' $Report.NodeWorkload ([ordered]@{Node='Node';VMName='Mapped VM';JobSharePercent='Job share now (%)';PeakCPU='Peak CPU (%)';MinAvailableBytes='Min memory (bytes)';Verified='Verified'})
         }
+        if ($Report.Audit) { Format-ReportTable 'Monitoring audit (advisory)' $Report.Audit ([ordered]@{Check='Check';State='State';Detail='Evidence'}) }
         if ($Report.Availability) {
             Format-ReportTable 'Observed node availability' @($Report.Availability) ([ordered]@{ObservedPercent='Observed %';OnlineMinutes='Online min';ZeroMinutes='Zero min';MixedMinutes='Mixed min';UnobservedMinutes='Unknown min';Interruptions='Zero periods';LongestZeroMinutes='Longest zero min'})
             if ($Report.Availability.Periods) { Format-ReportTable 'Zero-node periods' $Report.Availability.Periods ([ordered]@{StartUtc='Start UTC';EndUtc='End UTC (exclusive)';Minutes='Minutes'}) }
