@@ -111,6 +111,7 @@ details{margin:12px 0}meter{width:min(300px,40vw)}li{overflow-wrap:anywhere}th{c
             '</details>'
         }
         if ($Report.Contention) { Format-ReportTable 'Observed copy overlap' @($Report.Contention) ([ordered]@{Peak='Peak copies';FirstPeakUtc='First peak UTC';OverlapSeconds='Overlap s';QueueAtPeak='Queue';VMCPUAtPeak='VM CPU %';Skipped='Skipped';Pipelines='Pipelines at first peak'}) }
+        if ($Report.Reliability) { Format-ReportTable 'Reliability in this window' $Report.Reliability ([ordered]@{Signal='Objective';Good='Good';Total='Count';Percent='Observed %';Target='Target %';State='State';BudgetLeft='Budget left';Burn='Burn ratio'}) }
         if ($Report.Audit) { Format-ReportTable 'Monitoring audit (advisory)' $Report.Audit ([ordered]@{Check='Check';State='State';Detail='Evidence'}) }
         if ($Report.Availability) {
             Format-ReportTable 'Observed node availability' @($Report.Availability) ([ordered]@{ObservedPercent='Observed %';OnlineMinutes='Online min';ZeroMinutes='Zero min';MixedMinutes='Mixed min';UnobservedMinutes='Unknown min';Interruptions='Zero periods';LongestZeroMinutes='Longest zero min'})
