@@ -1,4 +1,8 @@
 # Changelog
+## 2.8.0
+
+Attach deterministic findings with rule IDs, evidence and next checks to daily reports and exports.
+
 ## 2.7.0
 
 Add per-node runtime measurements, job distribution snapshots and explicit node-to-VM mapping.

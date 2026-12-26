@@ -4,6 +4,7 @@ function Add-SHIRComponentHealth {
     $telemetry=if ($a.Cautions -or $a.Missing) {'Unverified'} else {'Verified'}
     $guest='Skipped'
     $breaches=@()
+    $violations=@()
     if ($Report.Requested.Guest) {
         $guest=if (!$Report.Guest -or ($Report.Gaps -like 'Guest*')) {'Unknown'} else {'Observed'}
         $limits=@{}
@@ -21,6 +22,7 @@ function Add-SHIRComponentHealth {
             }
             if ($rows | Where-Object { [double]$_.MinimumMB -lt $limits[$name] }) {
                 $breaches += "$name below $($limits[$name]) MB"
+                $violations += [pscustomobject]@{Signal=$name;ThresholdMB=$limits[$name];MinimumMB=($rows | Measure-Object MinimumMB -Minimum).Minimum}
             }
         }
         if ($breaches) {
@@ -29,6 +31,7 @@ function Add-SHIRComponentHealth {
             if ($a.Health -ne 'Critical') { $a.Health='Warning' }
         }
     }
+    $Report | Add-Member -NotePropertyName GuestViolations -NotePropertyValue $violations
     $Report | Add-Member -NotePropertyName Components -NotePropertyValue ([ordered]@{
         Nodes=$(if (!$Report.Nodes) {'Unknown'} elseif (@($Report.Nodes | Where-Object Status -NE Online).Count) {'Review'} else {'Online'})
         VM=$(if (!$Report.Requested.VM) {'Skipped'} elseif (!$Report.VM.Power) {'Unknown'} else {$Report.VM.Power})

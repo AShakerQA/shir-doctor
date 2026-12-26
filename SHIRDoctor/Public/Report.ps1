@@ -31,7 +31,7 @@ function Test-SHIRHealth {
     if ($cpu.Samples -ge 60 -and $cpu.Min -eq $cpu.Max) {
         $cpu.Verified = $false
         $cautions += 'Constant runtime CPU. Compare with VM telemetry.'
-        if ($null -ne $VM.PeakCPU -and $VM.PeakCPU -lt $cpu.Min) {
+        if (@($Nodes).Count -le 1 -and $null -ne $VM.PeakCPU -and $VM.PeakCPU -lt $cpu.Min) {
             $cautions += 'Constant runtime CPU exceeds the observed VM peak.'
         }
     }
@@ -125,6 +125,7 @@ function Export-SHIRReport {
         if ($Report.Schema -eq 2) {
             ''
             "Evidence complete: $($Report.Complete)"
+            foreach ($finding in $Report.Findings) { "- $($finding.RuleId) [$($finding.Severity)] $($finding.Title). $($finding.Recommendation)" }
             if ($Report.VM) {
                 "- Mean CPU (%): $($Report.VM.AverageCPU), P95 (%): $($Report.VM.P95CPU)"
                 "- Minimum VM memory (bytes): $($Report.VM.AvailableMemory.MinBytes)"

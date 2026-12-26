@@ -38,7 +38,7 @@ small{letter-spacing:.12em;font-weight:700;color:#85e3cf}h1{margin:8px 0;font-si
 section,article{background:white;padding:18px;border:1px solid #dce4eb;border-radius:12px;margin-top:16px;min-width:0}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:0 12px}strong{display:block;font-size:21px;overflow-wrap:anywhere}
 .ok{color:#00644a}.warn{color:#995000}.bad{color:#b91c1c}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
-td,th{text-align:right;padding:9px;white-space:nowrap;border-bottom:1px solid #e1e8ed}th{background:#edf3f7;font-size:13px}td:first-child,th:first-child{text-align:left}
+td,th{text-align:right;padding:9px;white-space:nowrap;border-bottom:1px solid #e1e8ed}th{background:#edf3f7;font-size:13px}td:first-child,th:first-child{text-align:left}td:last-child{white-space:normal;max-width:450px}
 footer{color:#465f72;padding:18px 0;font-size:13px}@media print{main{padding:0}.scroll{overflow:visible}td,th{font-size:10px;padding:3px;white-space:normal}section{break-inside:avoid}}
 svg{width:100%;height:84px}.axis{display:flex;justify-content:space-between;font-size:12px;color:#456}
 .charts{grid-template-columns:repeat(auto-fit,minmax(min(255px,100%),1fr))}summary{cursor:pointer;color:#135272;font-weight:650;padding:14px 0}
@@ -57,6 +57,9 @@ details{margin:12px 0}meter{width:min(300px,40vw)}li{overflow-wrap:anywhere}th{c
             foreach ($item in (@($a.Critical)+@($a.Warnings)+@($a.Cautions))) { if ($item) { "<li>$(Format-Cell $item)</li>" } }
             foreach ($gap in $gaps) { "<li>Incomplete: $(Format-Cell $gap)</li>" }
             '</ul></section>'
+        }
+        if ($Report.Findings) {
+            Format-ReportTable "Recommendations" $Report.Findings ([ordered]@{RuleId="Rule";Severity="Level";Title="Observation";Recommendation="Next check"})
         }
         if ($Report.Hourly) {
             '<h2 style="margin-top:24px">Runtime history</h2><div class="grid charts">'

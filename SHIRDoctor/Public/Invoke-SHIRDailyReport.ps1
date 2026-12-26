@@ -77,5 +77,6 @@ function Invoke-SHIRDailyReport {
         $trend = @(Get-SHIRTrend $report $History -Days $BaselineDays)
         $report | Add-Member -NotePropertyName Trends -NotePropertyValue $trend
     }
+    $report | Add-Member -NotePropertyName Findings -NotePropertyValue @(Get-SHIRFinding $report)
     $report
 }
