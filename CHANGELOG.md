@@ -1,4 +1,8 @@
 # Changelog
+## 2.4.0
+
+Classify explicitly mapped copy activities and measure overlapping activity intervals per factory run.
+
 ## 2.3.0
 
 Add read-only local service, counter, group, agent, disk, uptime and event diagnostics with explicit identity boundaries.

@@ -2,18 +2,18 @@
 
 Generate daily health reports for Azure Data Factory self-hosted integration runtimes (SHIR) with PowerShell 7.4+ or GitHub Actions. Check nodes, queues and telemetry quality alongside optional VM metrics, pipeline failures, copy throughput and capacity. Export HTML, Markdown or JSON without signing in to the VM.
 
-## Choose how to run 2.3.0
+## Choose how to run 2.4.0
 
 - **GitHub Actions** — Start with [the daily workflow](examples/daily.yml). In another repository replace `uses: ./` with `uses: AShakerQA/shir-doctor@<full-reviewed-commit-sha>`. The action includes the module. No Marketplace listing or Gallery installation is required.
 - **PowerShell from source** — Run the quick start below from the repository root.
-- **PowerShell Gallery** — Once [SHIRDoctor 2.3.0](https://www.powershellgallery.com/packages/SHIRDoctor) is published, use the following commands instead of the relative import.
+- **PowerShell Gallery** — Once [SHIRDoctor 2.4.0](https://www.powershellgallery.com/packages/SHIRDoctor) is published, use the following commands instead of the relative import.
 
 ~~~powershell
-Install-PSResource -Name SHIRDoctor -Version 2.3.0 -Repository PSGallery -Scope CurrentUser
-Import-Module SHIRDoctor -RequiredVersion 2.3.0
+Install-PSResource -Name SHIRDoctor -Version 2.4.0 -Repository PSGallery -Scope CurrentUser
+Import-Module SHIRDoctor -RequiredVersion 2.4.0
 ~~~
 
-Upgrading from 1.x? Existing health reports and configuration retain schema 1. Use `Invoke-SHIRDailyReport` for [schema 2](SHIRDoctor/daily.schema.json) and check both `Complete` and `Assessment.Health`. See the [changelog](CHANGELOG.md#230).
+Upgrading from 1.x? Existing health reports and configuration retain schema 1. Use `Invoke-SHIRDailyReport` for [schema 2](SHIRDoctor/daily.schema.json) and check both `Complete` and `Assessment.Health`. See the [changelog](CHANGELOG.md#240).
 
 ## Daily operations quick start
 
@@ -64,7 +64,7 @@ One-minute runtime averages cover the last 24 hours by default. Memory is in byt
 
 CPUWarning (85 percent) applies to peak runtime CPU; VMCPUWarning (85 percent) separately applies to peak VM platform CPU when a VM is supplied. QueueWarning (10 tasks) applies to peak queue depth. Set either CPU threshold independently; fleet targets may include VMCPUWarning and the composite action accepts vm-cpu-warning. These are review cues, not sizing recommendations. A constant CPU value can also indicate suspect data, but the default assessment does not establish whether a constant value is genuine.
 
-Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer 1.24.0. Offline tests use synthetic fixtures. CI checks the manifest, changelog, static analysis, 95% command coverage and packaged module import. Packaging writes dist/SHIRDoctor. The [Publish SHIRDoctor workflow](.github/workflows/publish.yml) runs manually on `main`. For 2.3.0 enter `2.3.0` in `expected_version`. The workflow verifies and publishes the package to PowerShell Gallery. A GitHub release and optional Marketplace listing are separate steps.
+Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer 1.24.0. Offline tests use synthetic fixtures. CI checks the manifest, changelog, static analysis, 95% command coverage and packaged module import. Packaging writes dist/SHIRDoctor. The [Publish SHIRDoctor workflow](.github/workflows/publish.yml) runs manually on `main`. For 2.4.0 enter `2.4.0` in `expected_version`. The workflow verifies and publishes the package to PowerShell Gallery. A GitHub release and optional Marketplace listing are separate steps.
 
 ## Get-SHIRPipelinePerformance
 
@@ -163,3 +163,9 @@ Run `Test-SHIRPrerequisite rg-demo adf-demo ir-demo -SubscriptionId $env:SUBSCRI
 ## Local Windows checks
 
 On the authorised SHIR host run `$local = Test-SHIRHost -Hours 24` and inspect `$local.Signals`. This optional command runs separately from the cloud action. Counter samples reflect the caller only. Direct membership in Performance Monitor Users does not determine effective permissions. Localised counter names, access restrictions or missing commands can produce Unavailable. NoData means the probe returned nothing. RuntimeErrors groups up to 100 recent errors by ID without messages. Keep machine and account details private. The command neither switches identities nor modifies services.
+
+## Delivery and archive
+
+Supply `-IncludePipeline -ActivityRoles @{'Export/Send'='Delivery';Save='Archive'}` or action input `activity-roles: '{"Export/Send":"Delivery","Save":"Archive"}'` with include-pipelines enabled. Use exact names. Pipeline/activity overrides activity alone. Roles are Delivery, Archive, Staging or Backup. Unmatched copies are Unclassified. Pipeline.RoleTotals covers successful attributed writes, including repeated payloads. Never infer unique business deliveries from equal sizes.
+
+Pipeline.RunBreakdowns shows all observed factory activities for inspected runs, including other runtimes. CoveredSeconds merges overlapping intervals within the run. UnobservedSeconds may include unavailable activities or orchestration time. An unfinished run has no elapsed split. Treat run IDs and activity names as private.
