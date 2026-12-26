@@ -96,6 +96,9 @@ $complete = $report.Complete.ToString().ToLowerInvariant()
     if ($report.Recovery) { "Observed recovered groups: $($report.Recovery.Recovered). Copies without attempt data: $($report.Recovery.CopiesWithoutAttempt)." }
     if ($null -ne $report.Contention.Peak) { "Peak overlapping copies: $($report.Contention.Peak), overlap seconds: $($report.Contention.OverlapSeconds)" }
     foreach ($score in $report.Reliability) { "- $($score.Signal) $($score.Good) / $($score.Total) ($($score.State))" }
+    foreach ($signal in $report.Coverage) {
+        if ($signal.NextCheck) { "- $($signal.Signal) $($signal.State). $($signal.NextCheck)" }
+    }
     foreach ($check in $report.PolicyResults) { "- $($check.Rule) $($check.State)" }
     foreach ($item in $report.Findings) { "- $($item.RuleId) $($item.Recommendation)" }
     foreach ($gap in $report.Gaps) { "- Missing: $gap" }

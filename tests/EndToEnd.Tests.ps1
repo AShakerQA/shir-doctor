@@ -62,6 +62,8 @@ function global:Get-AzDataFactoryV2ActivityRun {
         Test-Json -Json $json -SchemaFile "$TestDrive/SHIRDoctor/daily.schema.json" | Should -BeTrue
         $r=$json | ConvertFrom-Json
         ($r.Reliability | Where-Object Signal -EQ DeliverySuccess).State | Should -Be Met
+        ($r.Coverage | Where-Object Signal -EQ AvailableMemory).State | Should -Be Unreliable
+        Get-Content "$TestDrive/summary" -Raw | Should -Match "CpuPercentage Unreliable"
         $r.PolicyResults[0].State | Should -Be Breach
         $r.Findings.RuleId | Should -Contain SHIR003
         $r.Capacity.State | Should -Be Unknown

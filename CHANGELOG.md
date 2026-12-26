@@ -1,4 +1,8 @@
 # Changelog
+## 2.29.0
+
+Report observed, unreliable, partial and skipped signals alongside their operational impact and next checks.
+
 ## 2.28.0
 
 Add daily reliability denominators, optional targets and observed budget consumption without changing gate policy.
