@@ -8,9 +8,7 @@ function Get-SHIRPipelinePerformance {
     param([string]$ResourceGroupName, [string]$DataFactoryName, [string]$IntegrationRuntimeName,
         [ValidateRange(1, 168)][int]$LookbackHours = 24, [ValidateRange(1, 500)][int]$MaxRuns = 100,
         $Context = (Get-AzContext), [datetime]$End = [datetime]::UtcNow, [hashtable]$ActivityRoles=@{})
-    foreach ($role in $ActivityRoles.Values) {
-        if ($role -isnot [string] -or $role -cnotin "Delivery","Archive","Staging","Backup") { throw "Invalid activity role" }
-    }
+    Assert-SHIRRoleMap $ActivityRoles
     $breakdowns=[Collections.Generic.List[object]]::new()
     $scope = @{ResourceGroupName = $ResourceGroupName; DataFactoryName = $DataFactoryName }
     $start = $End.AddHours(-$LookbackHours)

@@ -24,7 +24,8 @@ function Invoke-SHIRDailyReport {
     if ($IncludeGuestMetrics -and (!$WorkspaceId -or $WorkspaceId -eq [guid]::Empty)) { throw 'Supply WorkspaceId for guest metrics.' }
     if (($GuestMemoryFloorMB -or $GuestDiskFloorMB) -and !$IncludeGuestMetrics) { throw "Thresholds require guest metrics." }
     if ($GuestDiskFloorMB -and (!$GuestVolumes -or @($GuestVolumes | Where-Object { $_ -cnotmatch "\A[A-Za-z]:\z" }).Count)) { throw "Specify Windows drive labels such as C:." }
-    if ($ActivityRoles.Count -and !$IncludePipeline) { throw "Activity roles require pipeline collection" }
+    if ($ActivityRoles.psbase.Count -and !$IncludePipeline) { throw "Activity roles require pipeline collection" }
+    Assert-SHIRRoleMap $ActivityRoles
     $end = Get-SHIRMinute $EndUtc
     $target = @{
         ResourceGroupName=$ResourceGroupName; DataFactoryName=$DataFactoryName
@@ -58,7 +59,7 @@ function Invoke-SHIRDailyReport {
         Pipeline=$pipeline; Guest=$guest; Gaps=$gaps; Complete=(!$gaps)
         Requested=@{Capacity=[bool]$IncludeCapacityAnalysis;History=$PSBoundParameters.ContainsKey("History");VM=[bool]$VMName;Pipeline=[bool]$IncludePipeline;Guest=[bool]$IncludeGuestMetrics}
     }
-    if ($IncludeNodeWorkload -or $NodeVMMap.Count) {
+    if ($IncludeNodeWorkload -or $NodeVMMap.psbase.Count) {
         $workloads=@(Get-SHIRNodeWorkload @target -Nodes $report.Nodes -End $end -NodeVMMap $NodeVMMap -VMResourceGroup $VMResourceGroup)
         $report.Requested.NodeWorkload=$true
         $report | Add-Member -NotePropertyName NodeWorkload -NotePropertyValue $workloads

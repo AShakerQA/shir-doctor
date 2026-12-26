@@ -1,4 +1,8 @@
 # Changelog
+## 2.10.0
+
+Verify packaged exports, schemas and the action with offline Azure fixtures. Reject invalid activity roles before collection and match VM mappings irrespective of node name case.
+
 ## 2.9.0
 
 Review sustained pressure across matched days, estimate single-node loss headroom and compare caller-supplied hourly costs.
