@@ -130,6 +130,10 @@ function Export-SHIRReport {
         if ($Report.Schema -eq 2) {
             ''
             "Evidence complete: $($Report.Complete)"
+            if ($Report.Fleet) {
+                "### Fleet comparison"
+                foreach ($entry in $Report.Fleet) { "- $($entry.Target) $($entry.Health) / $($entry.Status)" }
+            }
             foreach ($check in $Report.PolicyResults) { "- Policy $($check.Rule) $($check.State)" }
             if ($Report.Availability) { "- Observed zero-node minutes $($Report.Availability.ZeroMinutes), unobserved $($Report.Availability.UnobservedMinutes)" }
             foreach ($finding in $Report.Findings) { "- $($finding.RuleId) [$($finding.Severity)] $($finding.Title). $($finding.Recommendation)" }

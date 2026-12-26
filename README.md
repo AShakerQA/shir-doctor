@@ -4,18 +4,26 @@ Generate daily health reports for Azure Data Factory self-hosted integration run
 
 [Accessibility](ACCESSIBILITY.md) · [Security](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Changelog](CHANGELOG.md)
 
-## Choose how to run 2.29.0
+## Choose how to run 2.30.0
 
 - **GitHub Actions** — Start with [the daily workflow](examples/daily.yml). In another repository replace `uses: ./` with `uses: AShakerQA/shir-doctor@<full-reviewed-commit-sha>`. The action includes the module. No Marketplace listing or Gallery installation is required.
 - **PowerShell from source** — Run the quick start below from the repository root.
-- **PowerShell Gallery** — Once [SHIRDoctor 2.29.0](https://www.powershellgallery.com/packages/SHIRDoctor) is published, use the following commands instead of the relative import.
+- **PowerShell Gallery** — Once [SHIRDoctor 2.30.0](https://www.powershellgallery.com/packages/SHIRDoctor) is published, use the following commands instead of the relative import.
 
 ~~~powershell
-Install-PSResource -Name SHIRDoctor -Version 2.29.0 -Repository PSGallery -Scope CurrentUser
-Import-Module SHIRDoctor -RequiredVersion 2.29.0
+Install-PSResource -Name SHIRDoctor -Version 2.30.0 -Repository PSGallery -Scope CurrentUser
+Import-Module SHIRDoctor -RequiredVersion 2.30.0
 ~~~
 
-Upgrading from 1.x? Existing health reports and configuration retain schema 1. Use `Invoke-SHIRDailyReport` for [schema 2](SHIRDoctor/daily.schema.json) and check both `Complete` and `Assessment.Health`. See the [changelog](CHANGELOG.md#2290).
+Upgrading from 1.x? Existing health reports and configuration retain schema 1. Use `Invoke-SHIRDailyReport` for [schema 2](SHIRDoctor/daily.schema.json) and check both `Complete` and `Assessment.Health`. See the [changelog](CHANGELOG.md#2300).
+
+## Daily GitHub Action rollout
+
+1. Start with [daily.yml](examples/daily.yml) in an authorised private repository. Pin the external action to the reviewed 40-character commit. Use Report mode and workflow_dispatch first. The example schedules 07:15 UTC and leaves report retention to your workflow.
+2. Set SHIR_ACTIVITY_ROLES to a JSON object such as `{"Export/Send":"Delivery","Export/Archive":"Archive"}`. Enable pipelines and map the VM. Verify a known run against ADF Studio. The job summary includes evidence gaps and observed reliability. The HTML contains the detailed timeline, recovery and overlap tables.
+3. To compare additional targets set SHIR_FLEET_TARGETS. Use SHIR_OBJECTIVES for optional percentage targets. The example does not enable extra reads of definitions, Azure Activity Logs or audit settings.
+4. For multi-day comparisons restore a trusted, private snapshot directory before the action and persist it afterwards. Set history-directory to that folder name. A new hosted runner starts without those snapshots. History switches to completed UTC days. Collect eight comparable windows before relying on the first forecast.
+5. Consume `steps.daily.outputs.directory` in the same job. Reports stay on the runner. The GitHub job summary contains aggregate counts, findings and evidence gaps. The example does not upload report artifacts.
 
 ## Module layout and compatibility
 
@@ -72,7 +80,7 @@ One-minute runtime averages cover the last 24 hours by default. Memory is in byt
 
 CPUWarning (85 percent) applies to peak runtime CPU; VMCPUWarning (85 percent) separately applies to peak VM platform CPU when a VM is supplied. QueueWarning (10 tasks) applies to peak queue depth. Set either CPU threshold independently; fleet targets may include VMCPUWarning and the composite action accepts vm-cpu-warning. These are review cues, not sizing recommendations. A constant CPU value can also indicate suspect data, but the default assessment does not establish whether a constant value is genuine.
 
-Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer 1.24.0. Offline tests use synthetic fixtures. CI checks the manifest, changelog, static analysis, 95% command coverage and packaged module import. Packaging writes dist/SHIRDoctor. The [Publish SHIRDoctor workflow](.github/workflows/publish.yml) runs manually on `main`. For 2.29.0 enter `2.29.0` in `expected_version`. The workflow verifies and publishes the package to PowerShell Gallery. A GitHub release and optional Marketplace listing are separate steps.
+Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer 1.24.0. Offline tests use synthetic fixtures. CI checks the manifest, changelog, static analysis, 95% command coverage and packaged module import. Packaging writes dist/SHIRDoctor. The [Publish SHIRDoctor workflow](.github/workflows/publish.yml) runs manually on `main`. For 2.30.0 enter `2.30.0` in `expected_version`. The workflow verifies and publishes the package to PowerShell Gallery. A GitHub release and optional Marketplace listing are separate steps.
 
 ## Get-SHIRPipelinePerformance
 
@@ -275,3 +283,9 @@ The daily scorecard shows observed good and total counts. Optional action input 
 ## Evidence coverage
 
 The coverage table explains which questions the requested signals can answer. Skipped means optional collection was off. Missing includes no observations, including a quiet day without activities. Partial indicates limited coverage. Unreliable includes invalid or flat telemetry. These rows describe visibility and do not assert a root cause or override gate policy.
+
+## Fleet dashboard
+
+Keep the standard primary target. To add runtimes in the same subscription set fleet-targets to a JSON array, for example `[{"group":"rg-demo","factory":"factory-demo","runtime":"ir-secondary","vm":"worker02","vmGroup":"compute-demo"}]`. PowerShell accepts -FleetTargets with an array of hashtables. Up to nine other runtimes are read sequentially with the same context, UTC cutoff, CPU and queue limits, optional VM and pipeline settings and per-target inspection limit. Allow for the additional reads and runner time.
+
+The comparison is advisory. Health, complete, gate and history analysis refer to the primary report. Inspect Fleet rows for individual collection status. Guest queries, audit, definition reads, activity logs, history, policy and mappings are primary-only. Runs and failures are factory-wide and repeat when runtimes share a factory. Never sum those columns. Cross-subscription reports require separate authenticated jobs.

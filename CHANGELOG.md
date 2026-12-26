@@ -1,4 +1,8 @@
 # Changelog
+## 2.30.0
+
+Summarise explicitly selected runtimes in one daily action with aligned windows, isolated failures and a private offline dashboard.
+
 ## 2.29.0
 
 Report observed, unreliable, partial and skipped signals alongside their operational impact and next checks.

@@ -51,6 +51,11 @@ if ($env:SHIR_HISTORY) {
     $params.BaselineDays=[int]$env:SHIR_DAYS
     $params.History=@(Import-SHIRHistory $historyPath $params.EndUtc $params.BaselineDays)
 }
+if ($env:SHIR_FLEET) {
+    $fleet=ConvertFrom-Json $env:SHIR_FLEET -AsHashtable -NoEnumerate
+    if ($fleet -isnot [array] -or !$fleet.Count) { throw 'Use a nonempty fleet target array.' }
+    $params.FleetTargets=$fleet
+}
 if ($env:SHIR_OBJECTIVES) {
     $objectives=ConvertFrom-Json $env:SHIR_OBJECTIVES -AsHashtable -NoEnumerate
     if ($objectives -isnot [hashtable]) { throw 'Use a JSON object for objectives.' }
@@ -98,6 +103,9 @@ $complete = $report.Complete.ToString().ToLowerInvariant()
     foreach ($score in $report.Reliability) { "- $($score.Signal) $($score.Good) / $($score.Total) ($($score.State))" }
     foreach ($signal in $report.Coverage) {
         if ($signal.NextCheck) { "- $($signal.Signal) $($signal.State). $($signal.NextCheck)" }
+    }
+    if ($report.Fleet) {
+        "Fleet comparison: $($report.Fleet.Count) runtimes, $(@($report.Fleet | Where-Object Status -NE Collected).Count) incomplete, $(@($report.Fleet | Where-Object Health -EQ Critical).Count) critical. Gate covers the primary runtime."
     }
     foreach ($check in $report.PolicyResults) { "- $($check.Rule) $($check.State)" }
     foreach ($item in $report.Findings) { "- $($item.RuleId) $($item.Recommendation)" }

@@ -10,6 +10,7 @@ $env:GITHUB_WORKSPACE=$env:GITHUB_ACTION_PATH=$PSScriptRoot
 $env:GITHUB_OUTPUT="$PSScriptRoot/outputs"
 $env:GITHUB_STEP_SUMMARY="$PSScriptRoot/summary"
 $env:SHIR_SUB='demo'
+$env:SHIR_FLEET='[{"group":"rg","factory":"secondary","runtime":"other"}]'
 $env:SHIR_POLICY='{"thresholds":{"minimumOnlineNodes":2}}'
 $env:SHIR_OBJECTIVES='{"DeliverySuccess":99}'
 $env:SHIR_MODE='Report'
@@ -64,6 +65,11 @@ function global:Get-AzDataFactoryV2ActivityRun {
         ($r.Reliability | Where-Object Signal -EQ DeliverySuccess).State | Should -Be Met
         ($r.Coverage | Where-Object Signal -EQ AvailableMemory).State | Should -Be Unreliable
         Get-Content "$TestDrive/summary" -Raw | Should -Match "CpuPercentage Unreliable"
+        $r.Fleet.Count | Should -Be 2
+        $r.Fleet[1].Target | Should -Be 'rg/secondary/other'
+        $r.Fleet[1].Copies | Should -Be 0
+        Get-Content "$TestDrive/reports/shir-doctor.html" -Raw | Should -Match 'Fleet comparison'
+        Get-Content "$TestDrive/summary" -Raw | Should -Not -Match 'secondary'
         $r.PolicyResults[0].State | Should -Be Breach
         $r.Findings.RuleId | Should -Contain SHIR003
         $r.Capacity.State | Should -Be Unknown

@@ -17,7 +17,8 @@ function Invoke-SHIRDailyReport {
         [ValidateRange(1,100000)][int]$QueueWarning=10, $Context=(Get-AzContext),
         [array]$History, [ValidateSet(7,30)][int]$BaselineDays=7,
         [ValidateRange(0,2147483647)][int]$GuestMemoryFloorMB=0, [ValidateRange(0,2147483647)][int]$GuestDiskFloorMB=0, [string[]]$GuestVolumes, [hashtable]$ActivityRoles=@{},
-        [switch]$IncludeNodeWorkload, [hashtable]$NodeVMMap=@{}, [hashtable]$CostScenario,[array]$PipelineSchedule,[switch]$IncludeAudit,[hashtable]$Policy,[switch]$IncludeActivityLog,[switch]$IncludeDependencies,[hashtable]$Objectives
+        [switch]$IncludeNodeWorkload, [hashtable]$NodeVMMap=@{}, [hashtable]$CostScenario,[array]$PipelineSchedule,[switch]$IncludeAudit,[hashtable]$Policy,[switch]$IncludeActivityLog,[switch]$IncludeDependencies,[hashtable]$Objectives,
+        [array]$FleetTargets
     )
     if (!$Context.Subscription.Id) { throw 'An Azure subscription context is required.' }
     if (($IncludeVM -or $IncludeGuestMetrics) -and !$VMName) { throw 'VMName is required for VM collection.' }
@@ -28,6 +29,7 @@ function Invoke-SHIRDailyReport {
     Assert-SHIRRoleMap $ActivityRoles
     if ($null -ne $Policy) { Assert-SHIRPolicy $Policy }
     if ($null -ne $Objectives) { Assert-SHIRObjective $Objectives }
+    if ($FleetTargets) { Assert-SHIRFleetTarget $FleetTargets "$ResourceGroupName/$DataFactoryName/$IntegrationRuntimeName" }
     $clock=[diagnostics.stopwatch]::StartNew()
     if ($PSBoundParameters.ContainsKey('History') -and $LookbackHours -ne 24) { throw 'Daily history requires 24 hours.' }
     $options=@{}
@@ -147,6 +149,10 @@ function Invoke-SHIRDailyReport {
     if ($pipeline) { $report | Add-Member -NotePropertyName Contention -NotePropertyValue (Get-SHIRContention $report $cache) }
     $report | Add-Member -NotePropertyName Reliability -NotePropertyValue @(Get-SHIRScorecard $report $Objectives)
     $report | Add-Member -NotePropertyName Coverage -NotePropertyValue @(Get-SHIRCoverage $report $IncludeActivityLog)
+    if ($FleetTargets) {
+        $fleet=@(Get-SHIRFleetDashboard $report $FleetTargets $Context $MaxRuns $CPUWarning $VMCPUWarning $QueueWarning)
+        $report | Add-Member -NotePropertyName Fleet -NotePropertyValue $fleet
+    }
     $report | Add-Member -NotePropertyName CollectionMilliseconds -NotePropertyValue $clock.ElapsedMilliseconds
     $report
 }
