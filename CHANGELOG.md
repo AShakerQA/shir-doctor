@@ -1,4 +1,8 @@
 # Changelog
+## 2.18.0
+
+Add offline daily trends, day and week changes, recurring findings and an accessible queue heatmap.
+
 ## 2.17.0
 
 Match copy activity intervals to VM CPU and available memory without additional Azure reads.
