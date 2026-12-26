@@ -57,6 +57,7 @@ if ($env:SHIR_POLICY) {
     $params.Policy=$policy
 }
 if ($env:SHIR_DEPENDENCIES) { $params.IncludeDependencies=[bool]::Parse($env:SHIR_DEPENDENCIES) }
+if ($env:SHIR_LOG) { $params.IncludeActivityLog=[bool]::Parse($env:SHIR_LOG) }
 if ($env:SHIR_AUDIT) { $params.IncludeAudit=[bool]::Parse($env:SHIR_AUDIT) }
 if ($env:SHIR_SCHEDULE) {
     $schedule=ConvertFrom-Json $env:SHIR_SCHEDULE -AsHashtable -NoEnumerate
@@ -85,6 +86,7 @@ $complete = $report.Complete.ToString().ToLowerInvariant()
     if ($report.Dependencies) { "Factory references: $($report.Dependencies.Edges.Count), unresolved: $($report.Dependencies.Unresolved)" }
     if ($report.TransferAnomalies) { "Unusual transfer metrics: $($report.TransferAnomalies.Count)" }
     if ($report.Outlook) { "Forecasts with sufficient history: $(@($report.Outlook | Where-Object State -NE InsufficientEvidence).Count) / $($report.Outlook.Count)" }
+    if ($report.Timeline) { "Timeline observations: $($report.Timeline.Events.Count)" }
     foreach ($check in $report.PolicyResults) { "- $($check.Rule) $($check.State)" }
     foreach ($item in $report.Findings) { "- $($item.RuleId) $($item.Recommendation)" }
     foreach ($gap in $report.Gaps) { "- Missing: $gap" }

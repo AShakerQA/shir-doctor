@@ -17,7 +17,7 @@ function Invoke-SHIRDailyReport {
         [ValidateRange(1,100000)][int]$QueueWarning=10, $Context=(Get-AzContext),
         [array]$History, [ValidateSet(7,30)][int]$BaselineDays=7,
         [ValidateRange(0,2147483647)][int]$GuestMemoryFloorMB=0, [ValidateRange(0,2147483647)][int]$GuestDiskFloorMB=0, [string[]]$GuestVolumes, [hashtable]$ActivityRoles=@{},
-        [switch]$IncludeNodeWorkload, [hashtable]$NodeVMMap=@{}, [hashtable]$CostScenario,[array]$PipelineSchedule,[switch]$IncludeAudit,[hashtable]$Policy,[switch]$IncludeDependencies
+        [switch]$IncludeNodeWorkload, [hashtable]$NodeVMMap=@{}, [hashtable]$CostScenario,[array]$PipelineSchedule,[switch]$IncludeAudit,[hashtable]$Policy,[switch]$IncludeActivityLog,[switch]$IncludeDependencies
     )
     if (!$Context.Subscription.Id) { throw 'An Azure subscription context is required.' }
     if (($IncludeVM -or $IncludeGuestMetrics) -and !$VMName) { throw 'VMName is required for VM collection.' }
@@ -101,6 +101,9 @@ function Invoke-SHIRDailyReport {
         $report | Add-Member -NotePropertyName Dependencies -NotePropertyValue $map
         if ($map.Errors -or $map.Unresolved) { $report.Gaps+='Factory references';$report.Complete=$false }
     }
+    $timeline=Get-SHIRTimeline $report $cache $VMCPUWarning $Context $IncludeActivityLog
+    $report | Add-Member -NotePropertyName Timeline -NotePropertyValue $timeline
+    if ($timeline.Errors) { $report.Gaps+='Activity log';$report.Complete=$false }
     Add-SHIRComponentHealth $report $GuestMemoryFloorMB $GuestDiskFloorMB $GuestVolumes
     $comparisonKey=@($CPUWarning,$VMCPUWarning,$QueueWarning,$GuestMemoryFloorMB,$GuestDiskFloorMB,$VMResourceGroup,$VMName,($GuestVolumes -join ','),@($report.Nodes | Sort-Object Name | ForEach-Object { "$($_.Name):$($_.Limit)" })) | ConvertTo-Json -Compress
     $report | Add-Member -NotePropertyName ComparisonProfile -NotePropertyValue $comparisonKey
