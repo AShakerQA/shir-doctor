@@ -7,7 +7,11 @@ function Get-SHIRPipelinePerformance {
     #>
     param([string]$ResourceGroupName, [string]$DataFactoryName, [string]$IntegrationRuntimeName,
         [ValidateRange(1, 168)][int]$LookbackHours = 24, [ValidateRange(1, 500)][int]$MaxRuns = 100,
-        $Context = (Get-AzContext), [datetime]$End = [datetime]::UtcNow)
+        $Context = (Get-AzContext), [datetime]$End = [datetime]::UtcNow, [hashtable]$ActivityRoles=@{})
+    foreach ($role in $ActivityRoles.Values) {
+        if ($role -isnot [string] -or $role -cnotin "Delivery","Archive","Staging","Backup") { throw "Invalid activity role" }
+    }
+    $breakdowns=[Collections.Generic.List[object]]::new()
     $scope = @{ResourceGroupName = $ResourceGroupName; DataFactoryName = $DataFactoryName }
     $start = $End.AddHours(-$LookbackHours)
     $runs = @(Invoke-SHIRRead Get-AzDataFactoryV2PipelineRun ($scope + @{LastUpdatedAfter = $start; LastUpdatedBefore = $End }) $Context)
@@ -17,8 +21,9 @@ function Get-SHIRPipelinePerformance {
     $selected = [math]::Min($runs.Count, $MaxRuns)
     $copies = @(foreach ($run in $runs | Sort-Object LastUpdated -Descending | Select-Object -First $MaxRuns) {
         $argsForRun = $scope + @{PipelineRunId = $run.RunId; RunStartedAfter = $start; RunStartedBefore = $End }
-        try { $activities = Invoke-SHIRRead Get-AzDataFactoryV2ActivityRun $argsForRun $Context }
+        try { $activities = @(Invoke-SHIRRead Get-AzDataFactoryV2ActivityRun $argsForRun $Context) }
         catch { $code = Get-SHIRFailureCode $_; $codes[$code]++; $failures++; $incomplete = $true; continue }
+        $breakdowns.Add((Get-SHIRPipelineBreakdown -Run $run -Activities $activities))
         foreach ($activity in $activities) {
             if ($activity.ActivityType -ne 'Copy') { continue }
             $details = $activity.Output
@@ -32,6 +37,8 @@ function Get-SHIRPipelinePerformance {
             if (!$details.effectiveIntegrationRuntime) { $incomplete = $true; continue }
             if (([string]$details.effectiveIntegrationRuntime -split ' \(')[0] -ne $IntegrationRuntimeName) { continue }
             [pscustomobject]@{
+                Activity=$activity.ActivityName; RunId=$run.RunId
+                Role=$ActivityRoles["$($run.PipelineName)/$($activity.ActivityName)"] ?? $ActivityRoles[[string]$activity.ActivityName] ?? 'Unclassified'
                 Pipeline = $run.PipelineName; Status = $activity.Status; FailureType = $activity.Error.failureType
                 BytesRead = $details.dataRead; FilesRead = $details.filesRead; FilesWritten = $details.filesWritten
                 KBps = $details.throughput; Bytes = $details.dataWritten; Seconds = $details.copyDuration
@@ -61,6 +68,14 @@ function Get-SHIRPipelinePerformance {
     $timed = @($written | Where-Object { $_.Seconds -gt 0 })
     $copyTime = ($timed | Measure-Object Seconds -Sum).Sum
     [pscustomobject]@{
+        RunBreakdowns=$breakdowns.ToArray()
+        RoleTotals=@(foreach ($group in $successfulCopies | Group-Object Role) {
+            $known=@($group.Group | Where-Object { $null -ne $_.Bytes })
+            [pscustomobject]@{
+                Role=$group.Name; Copies=$group.Count; WithBytes=$known.Count
+                Bytes=$(if ($known.Count) { ($known | Measure-Object Bytes -Sum).Sum })
+            }
+        })
         InspectionErrors = $codes
         TransferTotals = $totals
         SuccessfulCopies = $successfulCopies.Count

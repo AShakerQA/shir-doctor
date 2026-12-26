@@ -26,6 +26,11 @@ $strict = $env:SHIR_STRICT -and [bool]::Parse($env:SHIR_STRICT)
 if ($env:SHIR_MEMORY_MB) { $params.GuestMemoryFloorMB=[int]$env:SHIR_MEMORY_MB }
 if ($env:SHIR_DISK_MB) { $params.GuestDiskFloorMB=[int]$env:SHIR_DISK_MB }
 if ($env:SHIR_VOLUMES) { $params.GuestVolumes=$env:SHIR_VOLUMES -split ", *" }
+if ($env:SHIR_ROLES) {
+    $roles=ConvertFrom-Json -InputObject $env:SHIR_ROLES -AsHashtable -NoEnumerate
+    if ($roles -isnot [hashtable]) { throw "Activity roles must be an object" }
+    $params.ActivityRoles=$roles
+}
 $report = Invoke-SHIRDailyReport @params
 $null = New-Item -ItemType Directory -Path $directory
 foreach ($format in $extensions.Keys) {

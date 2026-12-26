@@ -16,13 +16,14 @@ function Invoke-SHIRDailyReport {
         [ValidateRange(1,100)][int]$CPUWarning=85, [ValidateRange(1,100)][int]$VMCPUWarning=85,
         [ValidateRange(1,100000)][int]$QueueWarning=10, $Context=(Get-AzContext),
         [array]$History, [ValidateSet(7,30)][int]$BaselineDays=7,
-        [ValidateRange(0,2147483647)][int]$GuestMemoryFloorMB=0, [ValidateRange(0,2147483647)][int]$GuestDiskFloorMB=0, [string[]]$GuestVolumes
+        [ValidateRange(0,2147483647)][int]$GuestMemoryFloorMB=0, [ValidateRange(0,2147483647)][int]$GuestDiskFloorMB=0, [string[]]$GuestVolumes, [hashtable]$ActivityRoles=@{}
     )
     if (!$Context.Subscription.Id) { throw 'An Azure subscription context is required.' }
     if (($IncludeVM -or $IncludeGuestMetrics) -and !$VMName) { throw 'VMName is required for VM collection.' }
     if ($IncludeGuestMetrics -and (!$WorkspaceId -or $WorkspaceId -eq [guid]::Empty)) { throw 'Supply WorkspaceId for guest metrics.' }
     if (($GuestMemoryFloorMB -or $GuestDiskFloorMB) -and !$IncludeGuestMetrics) { throw "Thresholds require guest metrics." }
     if ($GuestDiskFloorMB -and (!$GuestVolumes -or @($GuestVolumes | Where-Object { $_ -cnotmatch "\A[A-Za-z]:\z" }).Count)) { throw "Specify Windows drive labels such as C:." }
+    if ($ActivityRoles.Count -and !$IncludePipeline) { throw "Activity roles require pipeline collection" }
     $end = Get-SHIRMinute $EndUtc
     $target = @{
         ResourceGroupName=$ResourceGroupName; DataFactoryName=$DataFactoryName
@@ -34,7 +35,7 @@ function Invoke-SHIRDailyReport {
     $gaps = @($report.Assessment.Missing)
     if ($IncludePipeline) {
         try {
-            $pipeline = Get-SHIRPipelinePerformance @target -MaxRuns $MaxRuns -End $end
+            $pipeline = Get-SHIRPipelinePerformance @target -ActivityRoles $ActivityRoles -MaxRuns $MaxRuns -End $end
             if ($pipeline.Incomplete) { $gaps += 'Pipeline detail incomplete' }
         }
         catch { $gaps += "Pipeline query failed ($(Get-SHIRFailureCode $_))" }
