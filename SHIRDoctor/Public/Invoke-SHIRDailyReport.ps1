@@ -105,7 +105,12 @@ function Invoke-SHIRDailyReport {
     $comparisonKey=@($CPUWarning,$VMCPUWarning,$QueueWarning,$GuestMemoryFloorMB,$GuestDiskFloorMB,$VMResourceGroup,$VMName,($GuestVolumes -join ','),@($report.Nodes | Sort-Object Name | ForEach-Object { "$($_.Name):$($_.Limit)" })) | ConvertTo-Json -Compress
     $report | Add-Member -NotePropertyName ComparisonProfile -NotePropertyValue $comparisonKey
     if ($PSBoundParameters.ContainsKey('History')) {
-        $History=@($History | Where-Object { $_.ComparisonProfile -eq $comparisonKey })
+        $priorDays=@(foreach ($old in $History) {
+            if ($old.Target -ne $report.Target -or $old.Runtime -ne $report.Runtime -or $old.Hours -ne 24) { continue }
+            $age=($end-([datetimeoffset]$old.EndUtc).UtcDateTime).TotalDays
+            if ($age -ge 1 -and $age -le $BaselineDays -and $age -eq [math]::Floor($age)) { $old }
+        })
+        $History=@($priorDays | Where-Object { $_.ComparisonProfile -eq $comparisonKey })
         $trend = @(Get-SHIRTrend $report $History -Days $BaselineDays)
         $report | Add-Member -NotePropertyName Trends -NotePropertyValue $trend
     }
@@ -122,6 +127,9 @@ function Invoke-SHIRDailyReport {
         $report | Add-Member -NotePropertyName CopyWindows -NotePropertyValue $windows
     }
     if ($IncludeAudit) { $report | Add-Member -NotePropertyName Audit -NotePropertyValue @(Get-SHIRAudit $report $Context) }
+    if ($report.Requested.History -and $IncludePipeline) {
+        $report | Add-Member -NotePropertyName TransferAnomalies -NotePropertyValue @(Get-SHIRTransferAnomaly $report $History)
+    }
     $report | Add-Member -NotePropertyName CollectionMilliseconds -NotePropertyValue $clock.ElapsedMilliseconds
     $report
 }
