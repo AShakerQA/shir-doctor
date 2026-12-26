@@ -1,4 +1,8 @@
 # Changelog
+## 2.26.0
+
+Separate factory run groups from attributed activity retry evidence and explicitly report unknown attempts.
+
 ## 2.25.0
 
 Show node inventory, VM mapping and monitoring differences across adjacent UTC windows.

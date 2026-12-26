@@ -102,6 +102,14 @@ details{margin:12px 0}meter{width:min(300px,40vw)}li{overflow-wrap:anywhere}th{c
             '</details>'
         }
         if ($Report.Drift.Changes) { Format-ReportTable 'Changes since previous UTC window' $Report.Drift.Changes ([ordered]@{Setting='Observation';Previous='Previous';Current='Current'}) }
+        if ($Report.Recovery) {
+            $recovery=$Report.Recovery
+            '<details><summary>Retry and recovery evidence</summary>'
+            "<p>Factory runs without group metadata: $(Format-Cell $recovery.RunsWithoutGroup). Copies without attempt metadata: $(Format-Cell $recovery.CopiesWithoutAttempt).</p>"
+            if ($recovery.Groups) { Format-ReportTable 'Observed rerun groups' $recovery.Groups ([ordered]@{Pipeline='Pipeline';LastRun='Last observed run';ObservedRuns='Runs';State='Outcome';SpanSeconds='Span s'}) }
+            if ($recovery.RetryObservations) { Format-ReportTable 'Explicit retry observations' $recovery.RetryObservations ([ordered]@{Pipeline='Pipeline';Activity='Activity';RetryNumber='Retry';Status='Status';Bytes='Observed bytes'}) }
+            '</details>'
+        }
         if ($Report.Audit) { Format-ReportTable 'Monitoring audit (advisory)' $Report.Audit ([ordered]@{Check='Check';State='State';Detail='Evidence'}) }
         if ($Report.Availability) {
             Format-ReportTable 'Observed node availability' @($Report.Availability) ([ordered]@{ObservedPercent='Observed %';OnlineMinutes='Online min';ZeroMinutes='Zero min';MixedMinutes='Mixed min';UnobservedMinutes='Unknown min';Interruptions='Zero periods';LongestZeroMinutes='Longest zero min'})
