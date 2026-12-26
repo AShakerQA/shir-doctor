@@ -64,6 +64,7 @@ $complete = $report.Complete.ToString().ToLowerInvariant()
     "Nodes online: $(@($report.Nodes | Where-Object Status -EQ Online).Count) / $($report.Nodes.Count)"
     if ($report.VM) { "Peak VM CPU (%): $($report.VM.PeakCPU)" }
     if ($report.Pipeline) { "Factory failures: $($report.Pipeline.FactoryFailures) / $($report.Pipeline.FactoryRuns)" }
+    foreach ($item in $report.Findings) { "- $($item.RuleId) $($item.Recommendation)" }
     foreach ($gap in $report.Gaps) { "- Missing: $gap" }
     foreach ($note in ($report.Assessment.Critical + $report.Assessment.Warnings + $report.Assessment.Cautions)) { "- $note" }
 ) | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY

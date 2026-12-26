@@ -12,7 +12,7 @@ function Send-SHIRDigest {
     if ($uri.Scheme -ne 'https' -or $uri.Host -ne $AllowedHost -or $uri.UserInfo -or $uri.Port -ne 443) { throw 'Webhook origin rejected.' }
     $a = $Report.Assessment
     $day = ([datetime]$Report.EndUtc).ToUniversalTime().ToString('yyyy-MM-dd')
-    $gaps = @($Report.Gaps ?? $a.Missing)
+    $gaps = @($Report.Gaps ?? $a.Missing ?? @())
     $signature = ($gaps | Sort-Object -Unique) -join "|"
     $key = "$day/$($Report.Target)/$($Report.Runtime)/$($a.Health)/$signature"
     if ((Test-Path -LiteralPath $StatePath) -and (Get-Content -LiteralPath $StatePath -Raw).Trim() -eq $key) { return 'Duplicate' }
