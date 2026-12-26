@@ -37,5 +37,6 @@ function Export-SHIREvidence {
         KnownLimits=$(if ($complete) { ($Report.Nodes | Measure-Object Limit -Sum).Sum })
         Windows=@($windows)
     }
+    Assert-SHIRLocalPath $Path
     $bundle | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Path -ErrorAction Stop
 }

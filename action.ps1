@@ -42,7 +42,9 @@ if ($env:SHIR_NODE_MAP) {
     if ($map -isnot [hashtable]) { throw 'Use a JSON object for the node VM map' }
     $params.NodeVMMap=$map
 }
+$redact=$env:SHIR_REDACT -and [bool]::Parse($env:SHIR_REDACT)
 if ($env:SHIR_HISTORY) {
+    if ($redact) { throw 'Redacted exports cannot use detailed history.' }
     if ($env:SHIR_HISTORY -cnotmatch '\A[a-zA-Z0-9_-]{1,80}\z' -or $params.LookbackHours -ne 24) { throw 'Use a simple folder name and 24-hour history' }
     $historyPath=Join-Path $env:GITHUB_WORKSPACE $env:SHIR_HISTORY
     $folder=Get-Item -LiteralPath $historyPath -Force -ErrorAction Stop
@@ -75,11 +77,13 @@ if ($env:SHIR_SCHEDULE) {
     $params.PipelineSchedule=$schedule
     $params.EndUtc=[datetime]::UtcNow.Date
 }
-$report = Invoke-SHIRDailyReport @params
+if ($env:SHIR_FACTORY_ALERTS) { $params.FactoryGroupAlertsOnly=[bool]::Parse($env:SHIR_FACTORY_ALERTS) }
+try { $report = Invoke-SHIRDailyReport @params }
+catch { throw 'Daily report collection failed. Verify inputs and Azure read permissions.' }
 $null = New-Item -ItemType Directory -Path $directory
 foreach ($format in $extensions.Keys) {
     if ($env:SHIR_FORMAT -in 'All',$format) {
-        Export-SHIRReport $report (Join-Path $directory "shir-doctor.$($extensions[$format])") $format
+        Export-SHIRReport $report (Join-Path $directory "shir-doctor.$($extensions[$format])") $format -RedactIdentifiers:$redact
     }
 }
 if ($env:SHIR_HISTORY) { $null=Save-SHIRHistory $report $historyPath -KeepExisting }
@@ -91,25 +95,27 @@ $complete = $report.Complete.ToString().ToLowerInvariant()
     "Runtime and VM **$health** | Complete evidence **$complete**"
     ''
     "Nodes online: $(@($report.Nodes | Where-Object Status -EQ Online).Count) / $($report.Nodes.Count)"
-    if ($report.VM) { "Peak VM CPU (%): $($report.VM.PeakCPU)" }
-    if ($report.Pipeline) { "Factory failures: $($report.Pipeline.FactoryFailures) / $($report.Pipeline.FactoryRuns)" }
-    if ($report.Dependencies) { "Factory references: $($report.Dependencies.Edges.Count), unresolved: $($report.Dependencies.Unresolved)" }
-    if ($report.TransferAnomalies) { "Unusual transfer metrics: $($report.TransferAnomalies.Count)" }
-    if ($report.Outlook) { "Forecasts with sufficient history: $(@($report.Outlook | Where-Object State -NE InsufficientEvidence).Count) / $($report.Outlook.Count)" }
-    if ($report.Timeline) { "Timeline observations: $($report.Timeline.Events.Count)" }
-    if ($report.Drift.HasPrevious) { "Observed configuration differences: $($report.Drift.Changes.Count)" }
-    if ($report.Recovery) { "Observed recovered groups: $($report.Recovery.Recovered). Copies without attempt data: $($report.Recovery.CopiesWithoutAttempt)." }
-    if ($null -ne $report.Contention.Peak) { "Peak overlapping copies: $($report.Contention.Peak), overlap seconds: $($report.Contention.OverlapSeconds)" }
-    foreach ($score in $report.Reliability) { "- $($score.Signal) $($score.Good) / $($score.Total) ($($score.State))" }
-    foreach ($signal in $report.Coverage) {
-        if ($signal.NextCheck) { "- $($signal.Signal) $($signal.State). $($signal.NextCheck)" }
+    if (!$redact) {
+        if ($report.VM) { "Peak VM CPU (%): $($report.VM.PeakCPU)" }
+        if ($report.Pipeline) { "Factory failures: $($report.Pipeline.FactoryFailures) / $($report.Pipeline.FactoryRuns)" }
+        if ($report.Dependencies) { "Factory references: $($report.Dependencies.Edges.Count), unresolved: $($report.Dependencies.Unresolved)" }
+        if ($report.TransferAnomalies) { "Unusual transfer metrics: $($report.TransferAnomalies.Count)" }
+        if ($report.Outlook) { "Forecasts with sufficient history: $(@($report.Outlook | Where-Object State -NE InsufficientEvidence).Count) / $($report.Outlook.Count)" }
+        if ($report.Timeline) { "Timeline observations: $($report.Timeline.Events.Count)" }
+        if ($report.Drift.HasPrevious) { "Observed configuration differences: $($report.Drift.Changes.Count)" }
+        if ($report.Recovery) { "Observed recovered groups: $($report.Recovery.Recovered). Copies without attempt data: $($report.Recovery.CopiesWithoutAttempt)." }
+        if ($null -ne $report.Contention.Peak) { "Peak overlapping copies: $($report.Contention.Peak), overlap seconds: $($report.Contention.OverlapSeconds)" }
+        foreach ($score in $report.Reliability) { "- $($score.Signal) $($score.Good) / $($score.Total) ($($score.State))" }
+        foreach ($signal in $report.Coverage) {
+            if ($signal.NextCheck) { "- $($signal.Signal) $($signal.State). $($signal.NextCheck)" }
+        }
+        if ($report.Fleet) {
+            "Fleet comparison: $($report.Fleet.Count) runtimes, $(@($report.Fleet | Where-Object Status -NE Collected).Count) incomplete, $(@($report.Fleet | Where-Object Health -EQ Critical).Count) critical. Gate covers the primary runtime."
+        }
+        foreach ($check in $report.PolicyResults) { "- $($check.Rule) $($check.State)" }
+        foreach ($item in $report.Findings) { "- $($item.RuleId) $($item.Recommendation)" }
+        foreach ($gap in $report.Gaps) { "- Missing: $gap" }
+        foreach ($note in ($report.Assessment.Critical + $report.Assessment.Warnings + $report.Assessment.Cautions)) { "- $note" }
     }
-    if ($report.Fleet) {
-        "Fleet comparison: $($report.Fleet.Count) runtimes, $(@($report.Fleet | Where-Object Status -NE Collected).Count) incomplete, $(@($report.Fleet | Where-Object Health -EQ Critical).Count) critical. Gate covers the primary runtime."
-    }
-    foreach ($check in $report.PolicyResults) { "- $($check.Rule) $($check.State)" }
-    foreach ($item in $report.Findings) { "- $($item.RuleId) $($item.Recommendation)" }
-    foreach ($gap in $report.Gaps) { "- Missing: $gap" }
-    foreach ($note in ($report.Assessment.Critical + $report.Assessment.Warnings + $report.Assessment.Cautions)) { "- $note" }
 ) | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
 if ($env:SHIR_MODE -eq 'Gate' -and !(Test-SHIRGate $report -StrictTelemetry:$strict -FailOn $env:SHIR_GATE)) { throw 'Review health summary' }

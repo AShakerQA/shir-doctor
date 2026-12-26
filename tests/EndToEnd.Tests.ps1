@@ -55,10 +55,24 @@ function global:Get-AzDataFactoryV2ActivityRun {
             Output=@{effectiveIntegrationRuntime='ir';dataWritten=100;copyDuration=10;secret='do-not-export'}}
     }
 }
+function global:Invoke-RestMethod { $global:sent=$true; throw 'Unexpected request' }
+function global:Invoke-WebRequest { $global:sent=$true; throw 'Unexpected request' }
 & "$PSScriptRoot/action.ps1"
+$env:SHIR_REDACT='true'
+$env:SHIR_OUTPUT_DIRECTORY='safe'
+$env:GITHUB_STEP_SUMMARY="$PSScriptRoot/safe-summary"
+& "$PSScriptRoot/action.ps1"
+if ($global:sent) { throw 'Unexpected outbound request' }
 '@ | Set-Content "$TestDrive/run.ps1"
         $log=& pwsh -NoProfile -NonInteractive -File "$TestDrive/run.ps1" 2>&1
         $LASTEXITCODE | Should -Be 0 -Because "$log"
+        $safe=Get-Content "$TestDrive/safe/shir-doctor.json" -Raw | ConvertFrom-Json
+        $safe.SuccessfulCopies | Should -Be 2
+        $safe.Complete | Should -BeFalse
+        $safe.Health | Should -Be Warning
+        foreach ($name in 'safe/shir-doctor.html','safe/shir-doctor.json','safe/shir-doctor.md','safe-summary') {
+            Get-Content "$TestDrive/$name" -Raw | Should -Not -Match 'worker|secondary|do-not-export|SHIR003|send|save'
+        }
         $json=Get-Content "$TestDrive/reports/shir-doctor.json" -Raw
         Test-Json -Json $json -SchemaFile "$TestDrive/SHIRDoctor/daily.schema.json" | Should -BeTrue
         $r=$json | ConvertFrom-Json

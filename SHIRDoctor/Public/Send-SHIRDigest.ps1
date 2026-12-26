@@ -8,6 +8,7 @@ function Send-SHIRDigest {
     [CmdletBinding(SupportsShouldProcess)]
     param([Parameter(Mandatory)]$Report,[Parameter(Mandatory)][securestring]$Webhook,
         [Parameter(Mandatory)][string]$AllowedHost,[Parameter(Mandatory)][string]$StatePath)
+    Assert-SHIRLocalPath $StatePath
     $uri = [uri]([pscredential]::new('url',$Webhook).GetNetworkCredential().Password)
     if ($uri.Scheme -ne 'https' -or $uri.Host -ne $AllowedHost -or $uri.UserInfo -or $uri.Port -ne 443) { throw 'Webhook origin rejected.' }
     $a = $Report.Assessment

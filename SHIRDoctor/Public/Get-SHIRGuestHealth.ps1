@@ -55,11 +55,22 @@ $($sources[$source])
             if ($answer.Error) { throw 'Partial query result' }
             $status[$source] = 'NoData'
             foreach ($row in $answer.Results) {
+                $minimum=$row.MinimumMB
+                $samples=$row.Samples
+                # Az can represent query result numbers as invariant strings.
+                if ($minimum -is [string] -and $minimum -cmatch '\A[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\z') {
+                    $minimum=[double]::Parse($minimum,[cultureinfo]::InvariantCulture)
+                }
+                if ($samples -is [string] -and $samples -cmatch '\A[0-9]{1,5}\z') { $samples=[int]$samples }
+                if ($row.Signal -isnot [string] -or $row.Signal -notin 'Disk','Memory' -or
+                    ($null -ne $row.Volume -and $row.Volume -isnot [string]) -or
+                    !(Test-SHIRMeasurement $minimum) -or !(Test-SHIRMeasurement $samples -Whole) -or
+                    $samples -gt 60*$LookbackHours) { throw 'Invalid counter row.' }
                 $status[$source] = 'Available'
                 [pscustomobject]@{
-                    Source=$source; Signal=$row.Signal; Volume=$row.Volume; MinimumMB=$row.MinimumMB
-                    Samples=[int]$row.Samples; Latest=$row.Latest
-                    Sufficient=([int]$row.Samples -ge 57*$LookbackHours)
+                    Source=$source; Signal=$row.Signal; Volume=$row.Volume; MinimumMB=$minimum
+                    Samples=[int]$samples; Latest=$row.Latest
+                    Sufficient=([int]$samples -ge 57*$LookbackHours)
                 }
             }
         }

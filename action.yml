@@ -19,6 +19,8 @@ inputs:
   monitoring-policy: { description: JSON thresholds for report and gate, default: "" }
   include-dependencies: { description: Map factory references, default: "false" }
   include-activity-log: { description: Include scoped Azure activity log operations, default: "false" }
+  redact-identifiers: { description: Export only aggregate summary fields and omit detailed job summary. Incompatible with history., default: "false" }
+  factory-group-alerts-only: { description: Restrict requested alert discovery to the primary factory group for a single target, default: "false" }
   include-audit: { description: Read monitoring configuration, default: "false" }
   pipeline-schedule: { description: Daily pipeline targets as a JSON array, default: "" }
   activity-roles: { description: JSON object mapping activity names to roles, default: "{}" }
@@ -70,6 +72,8 @@ runs:
         SHIR_POLICY: ${{ inputs.monitoring-policy }}
         SHIR_DEPENDENCIES: ${{ inputs.include-dependencies }}
         SHIR_LOG: ${{ inputs.include-activity-log }}
+        SHIR_REDACT: ${{ inputs.redact-identifiers }}
+        SHIR_FACTORY_ALERTS: ${{ inputs.factory-group-alerts-only }}
         SHIR_AUDIT: ${{ inputs.include-audit }}
         SHIR_SCHEDULE: ${{ inputs.pipeline-schedule }}
         SHIR_ROLES: ${{ inputs.activity-roles }}

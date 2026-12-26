@@ -6,7 +6,7 @@ function Test-SHIRConfiguration {
     Test-SHIRConfiguration rg-demo adf-demo ir-demo -MinimumOnline 2
     #>
     param([string]$ResourceGroupName,[string]$DataFactoryName,[string]$IntegrationRuntimeName,
-        [ValidateRange(1,100)][int]$MinimumOnline=2,[string]$ExpectedVersion,$Context=(Get-AzContext))
+        [ValidateRange(1,100)][int]$MinimumOnline=2,[string]$ExpectedVersion,$Context=(Get-AzContext),[switch]$FactoryGroupAlertsOnly)
     $id = "/subscriptions/$($Context.Subscription.Id)/resourceGroups/$ResourceGroupName/providers/Microsoft.DataFactory/factories/$DataFactoryName"
     try { $nodes = @(Get-SHIRNode $ResourceGroupName $DataFactoryName $IntegrationRuntimeName $Context) }
     catch { $nodes = @() }
@@ -22,8 +22,13 @@ function Test-SHIRConfiguration {
         $diagnostics = if ($logs | Where-Object Enabled -EQ $true) { 'Enabled' } else { 'NoEnabledLogsFound' }
     } catch { $diagnostics = 'Unknown' }
     $alerts = @{}
+    $scope=@{}
+    if ($FactoryGroupAlertsOnly) {
+        if ([string]::IsNullOrWhiteSpace($ResourceGroupName) -or $ResourceGroupName -match '[*?\[\]]') { throw 'Specify a single resource group.' }
+        $scope.ResourceGroupName=$ResourceGroupName
+    }
     try {
-        $rules = @(Invoke-SHIRRead Get-AzMetricAlertRuleV2 @{} $Context)
+        $rules = @(Invoke-SHIRRead Get-AzMetricAlertRuleV2 $scope $Context)
         $names = foreach ($rule in $rules) {
             if ($rule.Enabled -and $id -in $rule.Scopes) {
                 foreach ($criterion in $rule.Criteria) { $criterion.MetricName }
