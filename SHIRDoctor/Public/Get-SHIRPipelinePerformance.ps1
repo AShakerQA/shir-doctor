@@ -49,7 +49,7 @@ function Get-SHIRPipelinePerformance {
             if (!$details.effectiveIntegrationRuntime) { $incomplete = $true; continue }
             if (([string]$details.effectiveIntegrationRuntime -split ' \(')[0] -ne $IntegrationRuntimeName) { continue }
             [pscustomobject]@{
-                Activity=$activity.ActivityName; RunId=$run.RunId
+                RunStatus=$run.Status; Activity=$activity.ActivityName; RunId=$run.RunId
                 Role=$ActivityRoles["$($run.PipelineName)/$($activity.ActivityName)"] ?? $ActivityRoles[[string]$activity.ActivityName] ?? 'Unclassified'
                 Pipeline = $run.PipelineName; Status = $activity.Status; FailureType = $(if ([string]$activity.Error.failureType -in 'UserError','SystemError','BadGateway','AzureDataFactoryIssue') { [string]$activity.Error.failureType })
                 BytesRead = $details.dataRead; FilesRead = $details.filesRead; FilesWritten = $details.filesWritten
@@ -80,6 +80,7 @@ function Get-SHIRPipelinePerformance {
     $timed = @($written | Where-Object { $_.Seconds -gt 0 })
     $copyTime = ($timed | Measure-Object Seconds -Sum).Sum
     [pscustomobject]@{
+        Journeys=@(Get-SHIRJourney -Pipeline @{Copies=$copies;Incomplete=$incomplete})
         FailureDiagnostics=@(foreach ($bucket in $issues | Group-Object Pipeline,Activity,Category) {
             $first=$bucket.Group[0]
             [pscustomobject]@{
