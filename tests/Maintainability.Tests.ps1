@@ -54,3 +54,31 @@ $env:SHIR_POLICY = '{"sensitive-canary":invalid}'
         $log | Should -Not -Match 'sensitive-canary'
     }
 }
+
+Describe 'Single-factory alert scope' {
+    BeforeEach {
+        $context = @{Subscription = @{Id = 'sub'}}
+        Mock Invoke-SHIRRead -ModuleName SHIRDoctor {
+            if ($Command -eq 'Get-AzMetricAlertRuleV2') { throw 'denied' }
+        }
+    }
+
+    It 'never retries a denied group query at subscription scope' {
+        $configuration = Test-SHIRConfiguration rg factory ir -Context $context -FactoryGroupAlertsOnly
+        $configuration.AlertRules.Status | Should -Be Unknown
+        $audit = Get-SHIRAudit @{Target = 'sub/rg/factory'} $context -FactoryGroupAlertsOnly
+        ($audit | Where-Object Check -EQ Alerts).State | Should -Be Unknown
+        Should -Invoke Invoke-SHIRRead -ModuleName SHIRDoctor -Times 2 -Exactly -ParameterFilter {
+            $Command -eq 'Get-AzMetricAlertRuleV2' -and $Arguments.ResourceGroupName -eq 'rg'
+        }
+        Should -Invoke Invoke-SHIRRead -ModuleName SHIRDoctor -Times 0 -Exactly -ParameterFilter {
+            $Command -eq 'Get-AzMetricAlertRuleV2' -and !$Arguments.ResourceGroupName
+        }
+    }
+
+    It 'rejects wildcard groups before any read' {
+        { Test-SHIRConfiguration 'rg*' f ir -Context $context -FactoryGroupAlertsOnly } | Should -Throw '*single resource group*'
+        { Get-SHIRAudit @{Target = 'sub/rg?/f'} $context -FactoryGroupAlertsOnly } | Should -Throw '*single resource group*'
+        Should -Invoke Invoke-SHIRRead -ModuleName SHIRDoctor -Times 0 -Exactly
+    }
+}

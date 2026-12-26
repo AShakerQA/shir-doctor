@@ -69,3 +69,21 @@ function Get-SHIRFailureCode {
     if ($code -in 'Unauthenticated', 'AccessDenied', 'NotFound', 'Throttled', 'ServiceError', 'Timeout', 'MissingCommand') { return $code }
     'CollectionFailed'
 }
+
+function Get-SHIRAlertScope {
+    param([string]$ResourceGroupName, [switch]$FactoryGroupAlertsOnly)
+
+    if (!$FactoryGroupAlertsOnly) { return @{} }
+    if ([string]::IsNullOrWhiteSpace($ResourceGroupName) -or $ResourceGroupName -match '[*?\[\]]') {
+        throw 'Specify a single resource group.'
+    }
+    @{ ResourceGroupName = $ResourceGroupName }
+}
+
+function Get-SHIRFactoryAlert {
+    param($FactoryId, $Scope, $Context)
+
+    # A rule can live in another group. Always check its target resource ID.
+    Invoke-SHIRRead Get-AzMetricAlertRuleV2 $Scope $Context |
+        Where-Object { $_.Enabled -and $FactoryId -in $_.Scopes }
+}

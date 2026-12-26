@@ -4,7 +4,7 @@
 
 ## Daily operations quick start
 
-Use PowerShell 7.4+ with Az.Accounts, Az.DataFactory, Az.Monitor and Az.Compute on an authorised runner. Start with a sandbox. The scheduled example is inert in examples/. For the first dry run use only workflow_dispatch and mode Report. Authenticate through an approved federated identity with Azure PowerShell enabled. Keep the production report inside your private workflow.
+Use PowerShell 7.4+ with Az.Accounts, Az.DataFactory, Az.Monitor and Az.Compute on an authorised runner. Start with a sandbox. Authenticate through an approved federated identity with Azure PowerShell enabled. Keep the production report inside your private workflow.
 
 ~~~powershell
 Import-Module ./SHIRDoctor/SHIRDoctor.psd1
@@ -14,13 +14,6 @@ $report = Invoke-SHIRDailyReport -ResourceGroupName rg-demo -DataFactoryName adf
 Export-SHIRReport $report ./daily.html Html
 Export-SHIRReport $report ./daily.json Json
 Export-SHIRReport $report ./daily.md Markdown
-~~~
-
-## Daily collection
-
-~~~powershell
-$report = Invoke-SHIRDailyReport rg-demo adf-demo ir-demo -VMName vm-demo -IncludePipeline
-Export-SHIRReport $report ./daily.json
 Test-SHIRGate $report
 ~~~
 

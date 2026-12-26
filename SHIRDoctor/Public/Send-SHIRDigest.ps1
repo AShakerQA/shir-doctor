@@ -46,7 +46,17 @@ function Send-SHIRDigest {
     }
     if ($PSCmdlet.ShouldProcess($AllowedHost, 'Post SHIR digest')) {
         try {
-            $null = Invoke-RestMethod -Method Post -Uri $uri -Body ($payload | ConvertTo-Json -Depth 10) -ContentType application/json -MaximumRedirection 0 -TimeoutSec 20 -Verbose:$false -ErrorAction Stop
+            $request = @{
+                Method = 'Post'
+                Uri = $uri
+                Body = $payload | ConvertTo-Json -Depth 10
+                ContentType = 'application/json'
+                MaximumRedirection = 0
+                TimeoutSec = 20
+                Verbose = $false
+                ErrorAction = 'Stop'
+            }
+            $null = Invoke-RestMethod @request
         }
         catch { throw 'Webhook delivery failed.' }
         Set-Content -LiteralPath $StatePath -Value $key -ErrorAction Stop

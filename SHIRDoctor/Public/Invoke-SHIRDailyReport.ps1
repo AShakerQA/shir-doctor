@@ -48,7 +48,10 @@ function Invoke-SHIRDailyReport {
     if (($IncludeVM -or $IncludeGuestMetrics) -and !$VMName) { throw 'VMName is required for VM collection.' }
     if ($IncludeGuestMetrics -and (!$WorkspaceId -or $WorkspaceId -eq [guid]::Empty)) { throw 'Supply WorkspaceId for guest metrics.' }
     if (($GuestMemoryFloorMB -or $GuestDiskFloorMB) -and !$IncludeGuestMetrics) { throw "Thresholds require guest metrics." }
-    if ($GuestDiskFloorMB -and (!$GuestVolumes -or @($GuestVolumes | Where-Object { $_ -cnotmatch "\A[A-Za-z]:\z" }).Count)) { throw "Specify Windows drive labels such as C:." }
+    if ($GuestDiskFloorMB) {
+        $invalidVolumes = @($GuestVolumes | Where-Object { $_ -cnotmatch '\A[A-Za-z]:\z' })
+        if (!$GuestVolumes -or $invalidVolumes) { throw 'Specify Windows drive labels such as C:.' }
+    }
     if ($ActivityRoles.psbase.Count -and !$IncludePipeline) { throw "Activity roles require pipeline collection" }
     Assert-SHIRRoleMap $ActivityRoles
     if ($null -ne $Policy) { Assert-SHIRPolicy $Policy }
@@ -56,6 +59,7 @@ function Invoke-SHIRDailyReport {
     if ($FleetTargets) { Assert-SHIRFleetTarget $FleetTargets "$ResourceGroupName/$DataFactoryName/$IntegrationRuntimeName" }
     $clock = [diagnostics.stopwatch]::StartNew()
     if ($PSBoundParameters.ContainsKey('History') -and $LookbackHours -ne 24) { throw 'Daily history requires 24 hours.' }
+
     $options = @{}
     foreach ($key in $CostScenario.psbase.Keys) {
         if ($key -notin 'CurrentHourlyRate', 'AlternativeHourlyRate', 'Currency', 'MonthlyHours') { throw 'Unexpected scenario field' }
@@ -64,9 +68,12 @@ function Invoke-SHIRDailyReport {
     if ($CostScenario) { $null = Get-SHIRCost @options }
     $end = Get-SHIRMinute $EndUtc
     if ($PipelineSchedule) {
-        if (!$IncludePipeline -or $LookbackHours -ne 24 -or $end.TimeOfDay.Ticks -or $end -gt [datetime]::UtcNow) { throw 'Schedule requires pipeline data for a completed UTC day.' }
+        if (!$IncludePipeline -or $LookbackHours -ne 24 -or $end.TimeOfDay.Ticks -or $end -gt [datetime]::UtcNow) {
+            throw 'Schedule requires pipeline data for a completed UTC day.'
+        }
         Assert-SHIRSchedule $PipelineSchedule
     }
+
     $target = @{
         ResourceGroupName = $ResourceGroupName
         DataFactoryName = $DataFactoryName
@@ -108,6 +115,7 @@ function Invoke-SHIRDailyReport {
         }
         catch { $gaps += "Guest query failed ($(Get-SHIRFailureCode $_))" }
     }
+
     $report | Add-Member -NotePropertyName Schema -NotePropertyValue 2 -Force
     $report | Add-Member -NotePropertyMembers @{
         ModuleVersion   = $ExecutionContext.SessionState.Module.Version.ToString()
@@ -126,6 +134,7 @@ function Invoke-SHIRDailyReport {
             Guest    = [bool]$IncludeGuestMetrics
         }
     }
+
     if ($PipelineSchedule) {
         $report | Add-Member -NotePropertyName ServiceLevels -NotePropertyValue @(Get-SHIRServiceLevel $pipeline $PipelineSchedule)
         if ($report.ServiceLevels.State -contains 'Unknown') { $report.Gaps += 'Service levels' }

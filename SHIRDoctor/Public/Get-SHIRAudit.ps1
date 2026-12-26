@@ -8,6 +8,7 @@ function Get-SHIRAudit {
     param([Parameter(Mandatory)]$Report, $Context = (Get-AzContext), [switch]$FactoryGroupAlertsOnly)
     $sub, $group, $factory = $Report.Target -split '/'
     if (!$sub -or $sub -ne $Context.Subscription.Id -or !$group -or !$factory) { throw 'Check audit subscription and target.' }
+    $scope = Get-SHIRAlertScope $group -FactoryGroupAlertsOnly:$FactoryGroupAlertsOnly
     $id = "/subscriptions/$sub/resourceGroups/$group/providers/Microsoft.DataFactory/factories/$factory"
     function Format-AuditRow($Check, $Value, $Detail) {
         $state = if ($null -eq $Value) { 'Unknown' } elseif ($Value) { 'Observed' } else { 'Review' }
@@ -24,13 +25,8 @@ function Get-SHIRAudit {
         Format-AuditRow FactoryDiagnostics ($enabled.Count -gt 0) $enabled.Count
     }
     catch { Format-AuditRow FactoryDiagnostics $null (Get-SHIRFailureCode $_) }
-    $scope = @{}
-    if ($FactoryGroupAlertsOnly) {
-        if ([string]::IsNullOrWhiteSpace($group) -or $group -match '[*?\[\]]') { throw 'Specify a single resource group.' }
-        $scope.ResourceGroupName = $group
-    }
     try {
-        $rules = @(Invoke-SHIRRead Get-AzMetricAlertRuleV2 $scope $Context | Where-Object { $_.Enabled -and $id -in $_.Scopes })
+        $rules = @(Get-SHIRFactoryAlert $id $scope $Context)
         foreach ($signal in 'AvailableNodeNumber', 'QueueLength', 'CpuPercentage', 'AvailableMemory', 'AverageTaskPickupDelay') {
             $matchesForMetric = @($rules | Where-Object { "IntegrationRuntime$signal" -in $_.Criteria.MetricName })
             $routed = @($matchesForMetric | Where-Object { $_.Actions.ActionGroupId -or $_.Action.ActionGroupId -or $_.ActionGroupId })

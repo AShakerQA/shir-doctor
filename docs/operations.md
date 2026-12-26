@@ -16,7 +16,7 @@ For another repository, replace the local action in examples/daily.yml with `ASh
 
 ## Aggregate exports
 
-Set `redact-identifiers: "true"` on the action or use `Export-SHIRReport $report ./summary.md Markdown -RedactIdentifiers` with a daily report. This selects an aggregate allowlist for HTML, Markdown and JSON. The action also shortens the job summary and rejects history in this mode. The reduced JSON has its own flat fields shown in the README, with the three pipeline counts included only when available. Keep the default detailed export for schema 2 consumers. Gate decisions still use the full in-memory report.
+Set `redact-identifiers: "true"` on the action or use `Export-SHIRReport $report ./summary.md Markdown -RedactIdentifiers` with a daily report. This selects an aggregate allowlist for HTML, Markdown and JSON. The action also shortens the job summary and rejects history in this mode. The reduced JSON contains `Health`, `Complete`, `OnlineNodes` and `EvidenceGaps`. When pipeline evidence is available it also contains `FactoryRuns`, `FactoryFailures` and `SuccessfulCopies`. Keep the default detailed export for schema 2 consumers. Gate decisions still use the full in-memory report.
 
 For a private Teams message, a separate step can pass `steps.daily.outputs.health` and `steps.daily.outputs.complete` to an approved request-triggered workflow. Treat missing outputs as a collection failure. See [security guidance](../SECURITY.md).
 
