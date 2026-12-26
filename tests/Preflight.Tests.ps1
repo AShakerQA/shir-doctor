@@ -62,6 +62,37 @@ Describe 'Azure command diagnostics' {
         }
     }
 
+    It 'checks mapped VM errors even without a primary VM and distinguishes denied reads' {
+        $power = @{Metric='Power'; Code='MissingCommand'}
+        $report = @{
+            Requested = @{VM=$false; Guest=$false; NodeWorkload=$true}
+            Gaps = @('Mapped node VM')
+            NodeWorkload = @(
+                @{Node='a'; VMName=$null; VM=$null}
+                @{Node='b'; VMName='vm-b'; VM=@{CollectionErrors=@($power)}}
+            )
+        }
+        $advice = (Get-SHIRFinding $report).Recommendation
+        $advice | Should -Match 'Az\.Compute'
+        $advice | Should -Not -Match 'Az\.OperationalInsights'
+        $power.Code = 'AccessDenied'
+        (Get-SHIRFinding $report).Recommendation | Should -Not -Match 'Install|Azure command unavailable'
+    }
+
+    It 'recommends monitoring modules for node metrics without requiring VM modules' {
+        $report = @{
+            Requested = @{VM=$false; Guest=$false; NodeWorkload=$true}
+            Gaps = @('Node workload')
+            NodeWorkload = @(
+                @{Node='a'; VMName=$null; Metrics=@(@{Code='AccessDenied'})}
+                @{Node='b'; VMName=$null; Metrics=@(@{Code='MissingCommand'})}
+            )
+        }
+        $advice = (Get-SHIRFinding $report).Recommendation
+        $advice | Should -Match 'Az\.Monitor'
+        $advice | Should -Not -Match 'Az\.Compute'
+    }
+
     It 'guides reporting users on missing commands without guessing at access failures' {
         $report = @{
             Requested = @{VM=$true; Guest=$false}

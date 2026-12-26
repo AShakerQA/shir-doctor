@@ -27,10 +27,10 @@ function Invoke-SHIRFleetReport {
     $modulePath = Join-Path $PSScriptRoot '../SHIRDoctor.psd1'
     $results = if ($ThrottleLimit -gt 1) {
         $requests | ForEach-Object -Parallel {
-            Import-Module $using:modulePath -ErrorAction Stop
             $paramsForRun = $_.Params
             $label = $_.Label
             try {
+                Import-Module $using:modulePath -ErrorAction Stop
                 @{
                     Label  = $label
                     Report = (Invoke-SHIRHealthReport @paramsForRun -ErrorAction Stop)

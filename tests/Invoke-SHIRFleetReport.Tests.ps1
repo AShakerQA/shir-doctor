@@ -73,6 +73,11 @@ foreach ($limit in 1, 2) {
         $row.Environment, $row.Health, $row.Report.Runtime, $node.Name, $row.PeakQueue, $codes -join '/'
     }
 }
+# Leave the parent loaded but make the temporary manifest unavailable to new workers.
+Rename-Item -LiteralPath "$PSScriptRoot/SHIRDoctor/SHIRDoctor.psd1" -NewName 'unavailable.psd1'
+foreach ($row in Invoke-SHIRFleetReport $targets -ThrottleLimit 2) {
+    $row.Environment, $row.Health, ($null -eq $row.Report), ($null -eq $row.PeakQueue) -join '/'
+}
 '@ | Set-Content "$TestDrive/fleet.ps1"
         $results = & pwsh -NoProfile -NonInteractive -File "$TestDrive/fleet.ps1" 2>&1
         $LASTEXITCODE | Should -Be 0 -Because "$results"
@@ -82,6 +87,7 @@ foreach ($limit in 1, 2) {
             'env-3/Unknown/ir-3//3/CollectionFailed'
             'env-4/Unknown////'
         )
-        $results | Should -Be ($expected + $expected)
+        $unavailable = @(foreach ($n in 1..4) { "env-$n/Unknown/True/True" })
+        $results | Should -Be ($expected + $expected + $unavailable)
     }
 }

@@ -82,7 +82,7 @@ Use Export-SHIRReport -Format Html for standalone output. Send-SHIRDigest takes 
 
 Pass an array of hashtables with Environment, Context, SubscriptionId, ResourceGroupName, DataFactoryName, IntegrationRuntimeName and optional VMName / VMResourceGroup / VMCPUWarning. Each supplied Az context must match its subscription. ThrottleLimit defaults to 1, up to 8. Results include per-environment peak queue depth and status for comparison. Use ConvertTo-Json -Depth 16 on the combined output.
 
-Parallel checks use a separate PowerShell runspace for each concurrent request. Offline tests exercise distinct synthetic contexts and isolated failures. Verify session behaviour with your installed Az versions before increasing the limit. The daily Action collects its fleet targets sequentially.
+Parallel checks use a separate PowerShell runspace for each concurrent request. If a worker cannot load the module or collect a report, its target remains in the results with `Unknown` health and a null report. Offline tests exercise distinct synthetic contexts and isolated failures. Verify session behaviour with your installed Az versions before increasing the limit. The daily Action collects its fleet targets sequentially.
 
 ## Test-SHIRConfiguration
 
@@ -90,7 +90,9 @@ Audit direct factory-scoped metric alert candidates, enabled diagnostic logs, on
 
 ## Test-SHIRGate
 
-Use the original report or a complete JSON round trip. For schema 2, the gate checks the daily envelope, required observations, requested sources and exact health and policy labels. It ignores unrelated presentation data. `-AllowPartial` permits declared collection gaps while retaining the structural checks. Legacy health assessments remain supported. An aggregate export omits the evidence needed for evaluation.
+Use the original report or a complete JSON round trip. For schema 2, the gate checks the daily envelope, required observations, requested sources and exact health and policy labels. It recalculates policy results from the report’s measurements. Keep `ComparisonProfile` intact so the gate can recover the configured warning thresholds and selected disk volumes. The gate checks internal consistency and assumes you trust the source of the report and its thresholds.
+
+`-AllowPartial` permits declared collection gaps. It still rejects contradictory evidence, such as 61 distinct one-minute samples in a one-hour window or a two-node policy pass with only one node online. Legacy health assessments remain supported. An aggregate export omits the evidence needed for evaluation.
 
 See examples for opt-in scheduled GitHub Actions and Azure DevOps jobs. Provide an approved runner with Az modules, a federated identity scoped to the scheduled repository branch, and read access. Verify context propagation between steps. The composite action writes a Markdown job summary. FailOn Warning includes critical findings. Missing evidence fails by default. No production schedule is installed.
 
