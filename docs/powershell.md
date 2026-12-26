@@ -19,7 +19,7 @@ Test-SHIRGate $report
 
 VMName enables VM reads. Specify VMResourceGroup for a separate group. Add -IncludeGuestMetrics with -WorkspaceId for guest counters. EndUtc defaults to the latest complete minute boundary. Assessment.Health describes runtime and VM conditions. Complete and Gaps cover all requested evidence, including pipeline truncation. Test-SHIRGate rejects gaps unless -AllowPartial is explicit. Factory failures are reported separately from runtime severity.
 
-Use `Export-SHIRReport $report ./daily.html Html` for a standalone report with no external assets or scripts. It may contain resource and pipeline names. Keep reports in an approved private location.
+Use `Export-SHIRReport $report ./daily.html Html -View Detailed` to open diagnostic sections by default. The default view is Compact. Both produce [standalone HTML](reports.md#reading-the-offline-dashboard) and may contain resource and pipeline names. Keep reports in an approved private location.
 
 ## Optional guest monitoring
 
@@ -93,4 +93,6 @@ For a 2.x upgrade, run the new commit in Report mode first. Compare the same UTC
 
 ## Verification and packaging
 
-Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer 1.24.0. Offline tests use synthetic fixtures. CI checks the manifest, changelog, static analysis, 95% command coverage and packaged module import. Packaging writes dist/SHIRDoctor. The [Publish SHIRDoctor workflow](../.github/workflows/publish.yml) runs manually on `main`. For 2.30.3 enter `2.30.3` in `expected_version`. The workflow verifies and publishes the package to PowerShell Gallery. A GitHub release and optional Marketplace listing are separate steps.
+Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer 1.24.0. Offline tests use synthetic fixtures. CI checks the manifest, changelog, static analysis, 95% command coverage and packaged module import. Packaging writes dist/SHIRDoctor. The [Publish SHIRDoctor workflow](../.github/workflows/publish.yml) runs manually on `main`. For 2.31.0 enter `2.31.0` in `expected_version`. The workflow verifies and publishes the package to PowerShell Gallery. A GitHub release and optional Marketplace listing are separate steps.
+
+For an optional browser check, run `python tests/report_layout.py` in a development environment with Python Playwright, its Chromium browser and PowerShell installed. It generates both views from synthetic data in a temporary directory and checks offline requests, navigation, keyboard controls and page width at 320 to 1280 pixels. The module and action do not depend on Python.

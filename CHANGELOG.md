@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.31.0
+
+Start with a compact HTML summary or expand the report with `html-view: Detailed` or `Export-SHIRReport -View Detailed`. Review grouped findings, delivery and archive writes, per-run VM readings and capacity in one offline report. Try the [synthetic example](examples/showcase.ps1) without an Azure account. Collection, gate decisions, redaction and schema 2 are unchanged.
+
 ## 2.30.3
 
 Harden daily report inputs, Azure query limits, evidence checks and private file handling. Reject ambiguous resource selectors and mark incomplete pipeline inspection explicitly. Package only files in the module inventory.

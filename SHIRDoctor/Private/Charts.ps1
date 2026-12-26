@@ -18,23 +18,24 @@ function Get-SHIRHourlySeries {
 }
 
 function ConvertTo-SHIRChart {
-    param($Rows, [string]$Title, $Scale = 1)
+    param($Rows, [string]$Title, $Scale = 1, $Quality)
     $max = ($Rows.Mean | Measure-Object -Maximum).Maximum
     $width = 12 * $Rows.Count
     $label = [Net.WebUtility]::HtmlEncode($Title)
-    "<article><h2>$label</h2>"
+    "<article><h3>$label</h3>"
+    if ($Quality -in 'Partial', 'Unreliable', 'Missing') { "<span class='badge warn'>$(Format-SHIRCell $Quality)</span>" }
     if ($null -eq $max) { '<p>No valid observations</p></article>'; return }
-    $top = ([double]$max / $Scale).ToString('0.###', [cultureinfo]::InvariantCulture)
+    $top = Format-SHIRCell ([double]$max / $Scale)
     "<p>Peak hourly mean $top</p><svg role='img' aria-label='$label hourly means' viewBox='0 0 $width 76' preserveAspectRatio='none'>"
     $x = 0
     foreach ($row in $Rows) {
-        $time = ([datetimeoffset]$row.StartUtc).UtcDateTime.ToString('MM-dd HH:mm')
+        $time = ([datetimeoffset]$row.StartUtc).UtcDateTime.ToString('MM-dd HH:mm', [cultureinfo]::InvariantCulture)
         if ($null -eq $row.Mean) {
             "<rect x='$x' y='34' width='9' height='3' fill='#a16207'><title>$time UTC unavailable</title></rect>"
         }
         else {
             $h = if ($max -gt 0) { [int](70 * $row.Mean / $max) + 2 } else { 2 }
-            $value = ([double]$row.Mean / $Scale).ToString('0.###', [cultureinfo]::InvariantCulture)
+            $value = Format-SHIRCell ([double]$row.Mean / $Scale)
             "<rect x='$x' y='$(74-$h)' width='9' height='$h' fill='#087976'><title>$time UTC $value ($([int]$row.Samples)/60)</title></rect>"
         }
         $x += 12

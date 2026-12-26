@@ -173,6 +173,8 @@ function Export-SHIRReport {
     <#
     .SYNOPSIS
     Write a report to a caller-selected file.
+    .PARAMETER View
+    Choose Compact or Detailed for standalone HTML. Aggregate exports always use the redacted summary.
     .EXAMPLE
     Export-SHIRReport -Report $report -Path report.md -Format Markdown
     #>
@@ -180,12 +182,13 @@ function Export-SHIRReport {
         [Parameter(Mandatory)]$Report,
         [Parameter(Mandatory)][string]$Path,
         [ValidateSet('Json', 'Markdown', 'Html')]$Format = 'Json',
-        [switch]$RedactIdentifiers
+        [switch]$RedactIdentifiers,
+        [ValidateSet('Compact', 'Detailed')][string]$View = 'Compact'
     )
     $body = if ($RedactIdentifiers) { ConvertTo-SHIRRedactedSummary $Report $Format }
     elseif ($Format -eq 'Json') { $Report | ConvertTo-Json -Depth 16 }
     elseif ($Format -eq 'Html') {
-        ConvertTo-SHIRHtml $Report
+        ConvertTo-SHIRHtml $Report $View
     }
     else { ConvertTo-SHIRMarkdown $Report }
     Write-SHIRPrivateFile $Path $body

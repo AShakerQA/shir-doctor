@@ -49,6 +49,8 @@ $ctx = Get-AzContext
 if (!$env:SHIR_SUB -or $ctx.Subscription.Id -ne $env:SHIR_SUB) { throw 'Check Azure login and subscription' }
 if ($env:SHIR_MODE -notin 'Gate', 'Report') { throw 'Invalid mode' }
 if ($env:SHIR_GATE -notin 'Critical', 'Warning') { throw 'Invalid severity' }
+$view = $env:SHIR_HTML_VIEW ?? 'Compact'
+if ($view -notin 'Compact', 'Detailed') { throw 'Invalid HTML view. Use Compact or Detailed.' }
 $extensions = @{Html = 'html'; Json = 'json'; Markdown = 'md' }
 if ($env:SHIR_FORMAT -ne 'All' -and !$extensions.ContainsKey($env:SHIR_FORMAT)) { throw 'Invalid format' }
 if ($env:SHIR_OUTPUT_DIRECTORY) {
@@ -131,7 +133,7 @@ if (!$IsWindows) {
 }
 foreach ($format in $extensions.Keys) {
     if ($env:SHIR_FORMAT -in 'All', $format) {
-        Export-SHIRReport $report (Join-Path $directory "shir-doctor.$($extensions[$format])") $format -RedactIdentifiers:$redact
+        Export-SHIRReport $report (Join-Path $directory "shir-doctor.$($extensions[$format])") $format -RedactIdentifiers:$redact -View $view
     }
 }
 if ($env:SHIR_HISTORY) {
