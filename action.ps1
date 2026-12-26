@@ -22,6 +22,10 @@ $params = @{
 if ($env:SHIR_WORKSPACE_ID) { $params.WorkspaceId=[guid]$env:SHIR_WORKSPACE_ID }
 if ($env:SHIR_INCLUDE_CAPACITY) { $params.IncludeCapacityAnalysis=[bool]::Parse($env:SHIR_INCLUDE_CAPACITY) }
 if ($env:SHIR_VM_GROUP) { $params.VMResourceGroup=$env:SHIR_VM_GROUP }
+$strict = $env:SHIR_STRICT -and [bool]::Parse($env:SHIR_STRICT)
+if ($env:SHIR_MEMORY_MB) { $params.GuestMemoryFloorMB=[int]$env:SHIR_MEMORY_MB }
+if ($env:SHIR_DISK_MB) { $params.GuestDiskFloorMB=[int]$env:SHIR_DISK_MB }
+if ($env:SHIR_VOLUMES) { $params.GuestVolumes=$env:SHIR_VOLUMES -split ", *" }
 $report = Invoke-SHIRDailyReport @params
 $null = New-Item -ItemType Directory -Path $directory
 foreach ($format in $extensions.Keys) {
@@ -42,4 +46,4 @@ $complete = $report.Complete.ToString().ToLowerInvariant()
     foreach ($gap in $report.Gaps) { "- Missing: $gap" }
     foreach ($note in ($report.Assessment.Critical + $report.Assessment.Warnings + $report.Assessment.Cautions)) { "- $note" }
 ) | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
-if ($env:SHIR_MODE -eq 'Gate' -and !(Test-SHIRGate $report -FailOn $env:SHIR_GATE)) { throw 'Review health summary' }
+if ($env:SHIR_MODE -eq 'Gate' -and !(Test-SHIRGate $report -StrictTelemetry:$strict -FailOn $env:SHIR_GATE)) { throw 'Review health summary' }

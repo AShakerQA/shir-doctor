@@ -20,6 +20,10 @@ inputs:
   workspace-id: { description: Log Analytics workspace GUID, default: "" }
   lookback-hours: { description: UTC hours to inspect, default: "24" }
   max-runs: { description: Maximum pipeline runs to inspect, default: "100" }
+  strict-telemetry: { description: Reject telemetry cautions in Gate mode, default: "false" }
+  guest-memory-floor-mb: { description: Optional memory warning floor in MB, default: "0" }
+  guest-disk-floor-mb: { description: Optional disk warning floor in MB, default: "0" }
+  guest-volumes: { description: Comma-separated Windows drive labels, default: "" }
   mode: { description: Gate or Report, default: Gate }
   format: { description: Html or Json or Markdown or All, default: All }
   output-directory: { description: New report folder name within the workspace or empty for runner temp, default: "" }
@@ -54,6 +58,10 @@ runs:
         SHIR_LOOKBACK_HOURS: ${{ inputs.lookback-hours }}
         SHIR_MAX_RUNS: ${{ inputs.max-runs }}
         SHIR_MODE: ${{ inputs.mode }}
+        SHIR_STRICT: ${{ inputs.strict-telemetry }}
+        SHIR_MEMORY_MB: ${{ inputs.guest-memory-floor-mb }}
+        SHIR_DISK_MB: ${{ inputs.guest-disk-floor-mb }}
+        SHIR_VOLUMES: ${{ inputs.guest-volumes }}
         SHIR_FORMAT: ${{ inputs.format }}
         SHIR_OUTPUT_DIRECTORY: ${{ inputs.output-directory }}
       run: |

@@ -48,6 +48,7 @@ footer{color:#465f72;padding:18px 0;font-size:13px}@media print{main{padding:0}.
         if ($vm) { "<article>Peak VM CPU (%)<strong>$(Format-Cell $(if ($null -ne $vm.PeakCPU) { [math]::Round([double]$vm.PeakCPU,2) }))</strong></article>" }
         if ($p) { "<article>Factory failures<strong>$(Format-Cell $p.FactoryFailures) / $(Format-Cell $p.FactoryRuns)</strong></article>" }
         '</div>'
+        if ($Report.Components) { Format-ReportTable "Components" @([pscustomobject]$Report.Components) ([ordered]@{Nodes="Nodes";VM="VM power";Telemetry="Telemetry";Guest="Guest";Factory="Factory"}) }
         if ($a.Critical -or $a.Warnings -or $a.Cautions -or $gaps) {
             '<section><h2>Review first</h2><ul>'
             foreach ($item in (@($a.Critical)+@($a.Warnings)+@($a.Cautions))) { if ($item) { "<li>$(Format-Cell $item)</li>" } }

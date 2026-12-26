@@ -15,11 +15,14 @@ function Invoke-SHIRDailyReport {
         [ValidateRange(1,168)][int]$LookbackHours=24, [datetime]$EndUtc=[datetime]::UtcNow,
         [ValidateRange(1,100)][int]$CPUWarning=85, [ValidateRange(1,100)][int]$VMCPUWarning=85,
         [ValidateRange(1,100000)][int]$QueueWarning=10, $Context=(Get-AzContext),
-        [array]$History, [ValidateSet(7,30)][int]$BaselineDays=7
+        [array]$History, [ValidateSet(7,30)][int]$BaselineDays=7,
+        [ValidateRange(0,2147483647)][int]$GuestMemoryFloorMB=0, [ValidateRange(0,2147483647)][int]$GuestDiskFloorMB=0, [string[]]$GuestVolumes
     )
     if (!$Context.Subscription.Id) { throw 'An Azure subscription context is required.' }
     if (($IncludeVM -or $IncludeGuestMetrics) -and !$VMName) { throw 'VMName is required for VM collection.' }
     if ($IncludeGuestMetrics -and (!$WorkspaceId -or $WorkspaceId -eq [guid]::Empty)) { throw 'Supply WorkspaceId for guest metrics.' }
+    if (($GuestMemoryFloorMB -or $GuestDiskFloorMB) -and !$IncludeGuestMetrics) { throw "Thresholds require guest metrics." }
+    if ($GuestDiskFloorMB -and (!$GuestVolumes -or @($GuestVolumes | Where-Object { $_ -cnotmatch "\A[A-Za-z]:\z" }).Count)) { throw "Specify Windows drive labels such as C:." }
     $end = Get-SHIRMinute $EndUtc
     $target = @{
         ResourceGroupName=$ResourceGroupName; DataFactoryName=$DataFactoryName
@@ -53,6 +56,7 @@ function Invoke-SHIRDailyReport {
         Pipeline=$pipeline; Guest=$guest; Gaps=$gaps; Complete=(!$gaps)
         Requested=@{Capacity=[bool]$IncludeCapacityAnalysis;History=$PSBoundParameters.ContainsKey("History");VM=[bool]$VMName;Pipeline=[bool]$IncludePipeline;Guest=[bool]$IncludeGuestMetrics}
     }
+    Add-SHIRComponentHealth $report $GuestMemoryFloorMB $GuestDiskFloorMB $GuestVolumes
     if ($PSBoundParameters.ContainsKey('History')) {
         $trend = @(Get-SHIRTrend $report $History -Days $BaselineDays)
         $report | Add-Member -NotePropertyName Trends -NotePropertyValue $trend
