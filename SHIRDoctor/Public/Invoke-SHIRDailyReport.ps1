@@ -17,7 +17,7 @@ function Invoke-SHIRDailyReport {
         [ValidateRange(1,100000)][int]$QueueWarning=10, $Context=(Get-AzContext),
         [array]$History, [ValidateSet(7,30)][int]$BaselineDays=7,
         [ValidateRange(0,2147483647)][int]$GuestMemoryFloorMB=0, [ValidateRange(0,2147483647)][int]$GuestDiskFloorMB=0, [string[]]$GuestVolumes, [hashtable]$ActivityRoles=@{},
-        [switch]$IncludeNodeWorkload, [hashtable]$NodeVMMap=@{}
+        [switch]$IncludeNodeWorkload, [hashtable]$NodeVMMap=@{}, [hashtable]$CostScenario
     )
     if (!$Context.Subscription.Id) { throw 'An Azure subscription context is required.' }
     if (($IncludeVM -or $IncludeGuestMetrics) -and !$VMName) { throw 'VMName is required for VM collection.' }
@@ -76,6 +76,15 @@ function Invoke-SHIRDailyReport {
     if ($PSBoundParameters.ContainsKey('History')) {
         $trend = @(Get-SHIRTrend $report $History -Days $BaselineDays)
         $report | Add-Member -NotePropertyName Trends -NotePropertyValue $trend
+    }
+    if ($IncludeCapacityAnalysis -or $CostScenario) {
+        $options=@{}
+        foreach ($key in $CostScenario.Keys) {
+            if ($key -notin 'CurrentHourlyRate','AlternativeHourlyRate','Currency','MonthlyHours') { throw 'Unexpected scenario field' }
+            $options[$key]=$CostScenario[$key]
+        }
+        $plan=Get-SHIRPlan -Report $report -History $History -Days $BaselineDays @options
+        $report | Add-Member -NotePropertyName Plan -NotePropertyValue $plan
     }
     $report | Add-Member -NotePropertyName Findings -NotePropertyValue @(Get-SHIRFinding $report)
     $report

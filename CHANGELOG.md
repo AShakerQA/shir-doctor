@@ -1,4 +1,8 @@
 # Changelog
+## 2.9.0
+
+Review sustained pressure across matched days, estimate single-node loss headroom and compare caller-supplied hourly costs.
+
 ## 2.8.0
 
 Attach deterministic findings with rule IDs, evidence and next checks to daily reports and exports.

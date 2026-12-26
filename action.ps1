@@ -31,6 +31,11 @@ if ($env:SHIR_ROLES) {
     if ($roles -isnot [hashtable]) { throw "Activity roles must be an object" }
     $params.ActivityRoles=$roles
 }
+if ($env:SHIR_COST) {
+    $scenario=ConvertFrom-Json -InputObject $env:SHIR_COST -AsHashtable -NoEnumerate
+    if ($scenario -isnot [hashtable]) { throw 'Use a JSON object for cost assumptions' }
+    $params.CostScenario=$scenario
+}
 if ($env:SHIR_NODE_STATS) { $params.IncludeNodeWorkload=[bool]::Parse($env:SHIR_NODE_STATS) }
 if ($env:SHIR_NODE_MAP) {
     $map=ConvertFrom-Json -InputObject $env:SHIR_NODE_MAP -AsHashtable -NoEnumerate

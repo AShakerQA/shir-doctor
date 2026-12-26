@@ -115,6 +115,12 @@ details{margin:12px 0}meter{width:min(300px,40vw)}li{overflow-wrap:anywhere}th{c
             Format-ReportTable 'Queued pressure' $Report.Capacity.Pressure ([ordered]@{Metric='Signal';MatchedMinutes='Matched minutes';LongestQueuedPressureMinutes='Longest streak (minutes)'})
             foreach ($tip in $Report.Capacity.Recommendations) { "<p>$(Format-Cell $tip)</p>" }
         }
+        if ($Report.Plan) {
+            Format-ReportTable 'Planning review' @($Report.Plan) ([ordered]@{State='Pressure';VerifiedWindows='Verified days';RequiredWindows='Required';PressureDays='Pressure days';Resilience='Slot snapshot';SlotsAfterLargestLoss='Spare slots after largest loss'})
+            if ($Report.Plan.EstimatedMonthlyCost) {
+                Format-ReportTable 'Monthly scenario (supplied rates only)' @($Report.Plan.EstimatedMonthlyCost) ([ordered]@{Currency='Currency';Hours='Hours';Current='Current';Alternative='Alternative';Difference='Current minus alternative'})
+            }
+        }
         if ($Report.Trends) { Format-ReportTable 'Daily comparisons' $Report.Trends ([ordered]@{Name='Metric';Current='Current';Days='Prior days';Baseline='Mean';ChangePercent='Change %';Median='Median';Outlier='Outlier';State='State'}) }
         '<footer>Runtime memory is in bytes. Pickup delay is in seconds. CPU peaks are one-minute averages. A dash means unavailable. Power and job counts are snapshots. Factory failures are independent of runtime health.</footer></main></body></html>'
     )
