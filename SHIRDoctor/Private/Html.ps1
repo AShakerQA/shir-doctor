@@ -91,6 +91,7 @@ details{margin:12px 0}meter{width:min(300px,40vw)}li{overflow-wrap:anywhere}th{c
             foreach ($source in $guest.QueryErrors.Keys) { "<p>$(Format-Cell $source): $(Format-Cell $guest.QueryErrors[$source])</p>" }
             Format-ReportTable 'Guest counters' $Report.Guest.Counters ([ordered]@{Signal='Signal';Source='Source';Volume='Volume';MinimumMB='Minimum MB';Samples='Minutes'}) }
         if ($p) {
+            if ($p.FailureDiagnostics) { Format-ReportTable 'Failed factory activities (possible causes)' $p.FailureDiagnostics ([ordered]@{Pipeline='Pipeline';Activity='Activity';Category='Hint';Occurrences='Failures';LastPipelineSuccessUtc='Last pipeline success UTC';NextCheck='Next check'}) }
             Format-ReportTable 'Factory runs updated in window' @($p) ([ordered]@{FactoryRuns='Runs';FactorySucceeded='Succeeded';FactoryFailures='Failed';FactoryCancelled='Cancelled';FactoryInProgress='Active';P95RunSeconds='P95 seconds'})
             "<p>Inspected $(Format-Cell $p.RunsInspected) runs &middot; Inaccessible $(Format-Cell $p.RunsFailedToInspect) &middot; Outside limit $(Format-Cell $p.RunsNotSelected)</p>"
             foreach ($reason in $p.InspectionErrors.Keys) { "<p>$(Format-Cell $reason): $(Format-Cell $p.InspectionErrors[$reason])</p>" }

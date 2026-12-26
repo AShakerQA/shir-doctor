@@ -16,6 +16,15 @@ function Get-SHIRPipelinePerformance {
     $incomplete = $runs.Count -gt $MaxRuns
     $failures = 0
     $codes = @{}
+    $issues=[Collections.Generic.List[object]]::new()
+    $lastSuccess=@{}
+    foreach ($run in $runs) {
+        $name=[string]$run.PipelineName
+        if ($run.Status -eq 'Succeeded' -and $run.RunEnd) {
+            $utc=([datetimeoffset]$run.RunEnd).UtcDateTime
+            if ($utc -gt $lastSuccess[$name]) { $lastSuccess[$name]=$utc }
+        }
+    }
     $selected = [math]::Min($runs.Count, $MaxRuns)
     $copies = @(foreach ($run in $runs | Sort-Object LastUpdated -Descending | Select-Object -First $MaxRuns) {
         $argsForRun = $scope + @{PipelineRunId = $run.RunId; RunStartedAfter = $start; RunStartedBefore = $End }
@@ -23,6 +32,11 @@ function Get-SHIRPipelinePerformance {
         catch { $code = Get-SHIRFailureCode $_; $codes[$code]++; $failures++; $incomplete = $true; continue }
         $breakdowns.Add((Get-SHIRPipelineBreakdown -Run $run -Activities $activities))
         foreach ($activity in $activities) {
+            if ($activity.Status -eq 'Failed') {
+                $hint=Get-SHIRFailureHint $activity.Error
+                $issues.Add([pscustomobject]@{Pipeline=$run.PipelineName;Activity=$activity.ActivityName
+                    Category=$hint.Category;NextCheck=$hint.NextCheck})
+            }
             if ($activity.ActivityType -ne 'Copy') { continue }
             $details = $activity.Output
             if ($null -ne $details -and $details.GetType().FullName -eq 'Newtonsoft.Json.Linq.JObject') {
@@ -37,7 +51,7 @@ function Get-SHIRPipelinePerformance {
             [pscustomobject]@{
                 Activity=$activity.ActivityName; RunId=$run.RunId
                 Role=$ActivityRoles["$($run.PipelineName)/$($activity.ActivityName)"] ?? $ActivityRoles[[string]$activity.ActivityName] ?? 'Unclassified'
-                Pipeline = $run.PipelineName; Status = $activity.Status; FailureType = $activity.Error.failureType
+                Pipeline = $run.PipelineName; Status = $activity.Status; FailureType = $(if ([string]$activity.Error.failureType -in 'UserError','SystemError','BadGateway','AzureDataFactoryIssue') { [string]$activity.Error.failureType })
                 BytesRead = $details.dataRead; FilesRead = $details.filesRead; FilesWritten = $details.filesWritten
                 KBps = $details.throughput; Bytes = $details.dataWritten; Seconds = $details.copyDuration
                 QueueSeconds = $details.durationInQueue.integrationRuntimeQueue
@@ -66,6 +80,13 @@ function Get-SHIRPipelinePerformance {
     $timed = @($written | Where-Object { $_.Seconds -gt 0 })
     $copyTime = ($timed | Measure-Object Seconds -Sum).Sum
     [pscustomobject]@{
+        FailureDiagnostics=@(foreach ($bucket in $issues | Group-Object Pipeline,Activity,Category) {
+            $first=$bucket.Group[0]
+            [pscustomobject]@{
+                Pipeline=$first.Pipeline;Activity=$first.Activity;Category=$first.Category;Occurrences=$bucket.Count
+                LastPipelineSuccessUtc=$lastSuccess[[string]$first.Pipeline];NextCheck=$first.NextCheck
+            }
+        })
         RunBreakdowns=$breakdowns.ToArray()
         RoleTotals=@(foreach ($group in $successfulCopies | Group-Object Role) {
             $known=@($group.Group | Where-Object { $null -ne $_.Bytes })
