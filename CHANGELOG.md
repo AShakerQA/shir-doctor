@@ -1,4 +1,8 @@
 # Changelog
+## 2.5.0
+
+Show runtime CPU, memory, queue history and factory timing with accessible charts and expandable evidence.
+
 ## 2.4.0
 
 Classify explicitly mapped copy activities and measure overlapping activity intervals per factory run.

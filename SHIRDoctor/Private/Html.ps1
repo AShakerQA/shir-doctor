@@ -40,6 +40,9 @@ section,article{background:white;padding:18px;border:1px solid #dce4eb;border-ra
 .ok{color:#00644a}.warn{color:#995000}.bad{color:#b91c1c}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
 td,th{text-align:right;padding:9px;white-space:nowrap;border-bottom:1px solid #e1e8ed}th{background:#edf3f7;font-size:13px}td:first-child,th:first-child{text-align:left}
 footer{color:#465f72;padding:18px 0;font-size:13px}@media print{main{padding:0}.scroll{overflow:visible}td,th{font-size:10px;padding:3px;white-space:normal}section{break-inside:avoid}}
+svg{width:100%;height:84px}.axis{display:flex;justify-content:space-between;font-size:12px;color:#456}
+.charts{grid-template-columns:repeat(auto-fit,minmax(min(255px,100%),1fr))}summary{cursor:pointer;color:#135272;font-weight:650;padding:14px 0}
+details{margin:12px 0}meter{width:min(300px,40vw)}li{overflow-wrap:anywhere}th{color:#24435e}
 </style></head><body><main>
 '@
         $unit = if ($Report.Hours -eq 1) { 'hour' } else { 'hours' }
@@ -54,6 +57,16 @@ footer{color:#465f72;padding:18px 0;font-size:13px}@media print{main{padding:0}.
             foreach ($item in (@($a.Critical)+@($a.Warnings)+@($a.Cautions))) { if ($item) { "<li>$(Format-Cell $item)</li>" } }
             foreach ($gap in $gaps) { "<li>Incomplete: $(Format-Cell $gap)</li>" }
             '</ul></section>'
+        }
+        if ($Report.Hourly) {
+            '<h2 style="margin-top:24px">Runtime history</h2><div class="grid charts">'
+            ConvertTo-SHIRChart @($Report.Hourly | Where-Object Name -EQ CpuPercentage) 'CPU (%)'
+            ConvertTo-SHIRChart @($Report.Hourly | Where-Object Name -EQ AvailableMemory) 'Available memory (GiB)' 1GB
+            ConvertTo-SHIRChart @($Report.Hourly | Where-Object Name -EQ QueueLength) 'Queue (tasks)'
+            '</div><p>Hourly averages of accepted samples, scaled separately. Amber dashes mark missing hours. Check cautions before interpreting flat signals.</p>'
+            '<details><summary>Hourly observations and coverage</summary>'
+            Format-ReportTable 'Runtime samples' $Report.Hourly ([ordered]@{Name='Metric';StartUtc='Start UTC';Samples='Minutes / 60';Mean='Mean (memory in bytes)'})
+            '</details>'
         }
         if ($Report.CollectionErrors) { Format-ReportTable 'Collection issues' $Report.CollectionErrors ([ordered]@{Metric='Signal';Code='Reason'}) }
         if ($Report.Nodes) { Format-ReportTable 'Current nodes' $Report.Nodes ([ordered]@{Name='Node';Status='Status';Version='Version';Jobs='Jobs';Limit='Limit'}) }
@@ -79,6 +92,16 @@ footer{color:#465f72;padding:18px 0;font-size:13px}@media print{main{padding:0}.
             Format-ReportTable 'Successful transfers on this runtime' @($p) ([ordered]@{SuccessfulCopies='Copies';SuccessfulCopyBytes='Bytes written';WeightedBytesPerSecond='Bytes/s';P95CopySeconds='P95 seconds';P95QueueSeconds='P95 queue seconds'})
             if ($p.RoleTotals) { Format-ReportTable 'Successful workload by role' $p.RoleTotals ([ordered]@{Role='Role';Copies='Copies';Bytes='Bytes written';WithBytes='Measured'}) }
             if ($p.RunBreakdowns) { Format-ReportTable 'Observed factory run timing' $p.RunBreakdowns ([ordered]@{Pipeline='Pipeline';RunId='Run';Activities='Activities';Untimed='Untimed';CoveredSeconds='Covered (s)';UnobservedSeconds='Unobserved (s)'}) }
+            foreach ($run in $p.RunBreakdowns) {
+                if (!$run.Intervals) { continue }
+                $max=[math]::Max(1.0,[double]$run.Longest.Seconds)
+                "<details><summary>Activity durations &middot; $(Format-Cell $run.Pipeline) / $(Format-Cell $run.RunId)</summary>"
+                foreach ($span in $run.Intervals) {
+                    $pct=[int](100*$span.Seconds/$max)
+                    "<p>$(Format-Cell $span.Name) &middot; $(Format-Cell $span.Status) <meter value='$pct' max='100'></meter> $(Format-Cell $span.Seconds) s</p>"
+                }
+                '</details>'
+            }
             Format-ReportTable 'Copies attributed to this runtime' $p.Copies ([ordered]@{Pipeline='Pipeline';Activity='Activity';Role='Role';Status='Status';Bytes='Bytes written';FilesWritten='Files written';KBps='KB/s';Seconds='Copy seconds';QueueSeconds='Queue seconds'})
         }
         if ($Report.Capacity) {
