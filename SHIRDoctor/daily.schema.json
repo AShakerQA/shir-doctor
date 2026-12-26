@@ -32,6 +32,11 @@
     },
     "Guest": {"type":["object","null"],"required":["Sources","Counters"]},
     "Capacity": {"type":"object","required":["State","OnlineNodes","AvailableSlots","Pressure","Recommendations"]},
+    "Components": {"type":"object","required":["Nodes","VM","Telemetry","Guest","Factory"]},
+    "Hourly": {"type":"array","items":{"type":"object"}},
+    "NodeWorkload": {"type":"array","items":{"type":"object","required":["Node","Metrics","Verified"]}},
+    "Plan": {"type":"object","required":["State","RequiredWindows","VerifiedWindows","Resilience"]},
+    "Findings": {"type":"array","items":{"type":"object","required":["RuleId","Severity","Recommendation","Evidence"]}},
     "Trends": {"type":"array"},
     "Gaps": {"type":"array","items":{"type":"string"}},
     "Complete": {"type":"boolean"}

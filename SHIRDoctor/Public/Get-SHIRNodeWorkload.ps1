@@ -16,7 +16,10 @@ function Get-SHIRNodeWorkload {
     if (!$PSBoundParameters.ContainsKey('Nodes')) {
         $Nodes=@(Get-SHIRNode $ResourceGroupName $DataFactoryName $IntegrationRuntimeName $Context)
     }
-    foreach ($key in $NodeVMMap.Keys) {
+    $mapping=@{}
+    foreach ($key in $NodeVMMap.psbase.Keys) {
+        if ($mapping.ContainsKey($key)) { throw 'Ambiguous node mapping.' }
+        $mapping[$key]=$NodeVMMap[$key]
         if ($key -notin $Nodes.Name -or $NodeVMMap[$key] -isnot [string] -or $NodeVMMap[$key] -notmatch '\A[a-zA-Z0-9_.-]+\z') {
             throw 'Invalid node or mapped VM.'
         }
@@ -42,7 +45,7 @@ function Get-SHIRNodeWorkload {
                 }
             } catch { [pscustomobject]@{Name=$name;Verified=$false;Code=(Get-SHIRFailureCode $_)} }
         }
-        $vmName=$NodeVMMap[$node.Name]
+        $vmName=$mapping[$node.Name]
         $vm=if ($vmName) { Get-SHIRVMHealth $VMResourceGroup $vmName $LookbackHours $Context $endTime }
         [pscustomobject]@{
             Node=$node.Name; Status=$node.Status; Jobs=$node.Jobs; Limit=$node.Limit

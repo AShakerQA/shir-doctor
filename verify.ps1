@@ -21,7 +21,16 @@ if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse 
 New-Item -ItemType Directory -Path $target -Force | Out-Null
 Copy-Item ./SHIRDoctor/* $target -Recurse -Force
 Import-Module "$target/SHIRDoctor.psd1" -Force
-$schemaPath = Join-Path $target 'daily.schema.json'
-if (!(Test-Path -LiteralPath $schemaPath)) { throw 'Packaged daily schema missing' }
+foreach ($file in 'daily.schema.json','health.schema.json') {
+    $schema=Get-Content (Join-Path $target $file) -Raw | ConvertFrom-Json
+    if (!$schema.required) { throw "Invalid packaged schema $file" }
+}
 $commands = @(Get-Command -Module SHIRDoctor)
-if ($commands.Count -ne $manifest.ExportedFunctions.Count -or !$commands.Count) { throw 'Unexpected package exports' }
+$public = @(Get-ChildItem "$target/Public/*.ps1" | ForEach-Object {
+    $ast=[scriptblock]::Create((Get-Content $_.FullName -Raw)).Ast
+    foreach ($statement in $ast.EndBlock.Statements) {
+        if ($statement -is [System.Management.Automation.Language.FunctionDefinitionAst]) { $statement.Name }
+    }
+})
+if (!$commands.Count -or (Compare-Object $public $commands.Name -CaseSensitive) -or
+    (Compare-Object $public (Import-PowerShellDataFile "$target/SHIRDoctor.psd1").FunctionsToExport -CaseSensitive)) { throw 'Unexpected package exports' }
