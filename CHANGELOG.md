@@ -1,4 +1,8 @@
 # Changelog
+## 2.25.0
+
+Show node inventory, VM mapping and monitoring differences across adjacent UTC windows.
+
 ## 2.24.0
 
 Combine observed node interruptions, VM pressure, failed activities and optional scoped activity logs.
