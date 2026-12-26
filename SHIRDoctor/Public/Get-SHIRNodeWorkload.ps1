@@ -16,6 +16,8 @@ function Get-SHIRNodeWorkload {
         $Context = (Get-AzContext),
         [array]$Nodes
     )
+    Assert-SHIRTarget $ResourceGroupName $DataFactoryName $IntegrationRuntimeName
+    Assert-SHIRResourceName Group $VMResourceGroup
     if (!$PSBoundParameters.ContainsKey('Nodes')) {
         $Nodes = @(Get-SHIRNode $ResourceGroupName $DataFactoryName $IntegrationRuntimeName $Context)
     }
@@ -23,7 +25,8 @@ function Get-SHIRNodeWorkload {
     foreach ($key in $NodeVMMap.psbase.Keys) {
         if ($mapping.ContainsKey($key)) { throw 'Ambiguous node mapping.' }
         $mapping[$key] = $NodeVMMap[$key]
-        if ($key -notin $Nodes.Name -or $NodeVMMap[$key] -isnot [string] -or $NodeVMMap[$key] -notmatch '\A[a-zA-Z0-9_.-]+\z') {
+        Assert-SHIRResourceName VM $NodeVMMap[$key]
+        if ($key -notin $Nodes.Name) {
             throw 'Invalid node or mapped VM.'
         }
     }
@@ -33,7 +36,7 @@ function Get-SHIRNodeWorkload {
     $jobsKnown = !@($Nodes | Where-Object { $null -eq $_.Jobs -or $_.Jobs -lt 0 }).Count
     $total = ($Nodes | Measure-Object Jobs -Sum).Sum
     foreach ($node in $Nodes) {
-        if ($node.Name -notmatch '\A[a-zA-Z0-9_.-]+\z') { throw 'Unsupported node name.' }
+        Assert-SHIRResourceName Node $node.Name
         $query.MetricFilter = "IntegrationRuntimeName eq '$IntegrationRuntimeName' and NodeName eq '$($node.Name)'"
         $metrics = foreach ($name in 'CpuPercentage', 'AvailableMemory') {
             $query.MetricName = "IntegrationRuntime$name"

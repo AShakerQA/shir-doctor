@@ -6,8 +6,10 @@ function Get-SHIRInventory {
     Get-SHIRInventory -ResourceGroupName rg-demo
     #>
     param([Parameter(Mandatory)][string]$ResourceGroupName, $Context = (Get-AzContext))
+    Assert-SHIRResourceName Group $ResourceGroupName
     $query = @{ResourceGroupName = $ResourceGroupName }
     foreach ($factory in Invoke-SHIRRead Get-AzDataFactoryV2 $query $Context) {
+        Assert-SHIRResourceName Factory $factory.DataFactoryName
         $scope = $query + @{DataFactoryName = $factory.DataFactoryName }
         foreach ($ir in Invoke-SHIRRead Get-AzDataFactoryV2IntegrationRuntime $scope $Context) {
             if ($ir.Type -eq 'SelfHosted') {
@@ -30,6 +32,7 @@ function Get-SHIRNode {
         [string]$IntegrationRuntimeName,
         $Context = (Get-AzContext)
     )
+    Assert-SHIRTarget $ResourceGroupName $DataFactoryName $IntegrationRuntimeName
     $scope = @{
         ResourceGroupName = $ResourceGroupName
         DataFactoryName   = $DataFactoryName
@@ -67,6 +70,7 @@ function Get-SHIRMetric {
         $Context = (Get-AzContext),
         [datetime]$End = [datetime]::UtcNow
     )
+    Assert-SHIRTarget $ResourceGroupName $DataFactoryName $IntegrationRuntimeName
     $query = Get-SHIRWindow $End $LookbackHours
     $query.ResourceId = "/subscriptions/$($Context.Subscription.Id)/resourceGroups/$ResourceGroupName/providers/Microsoft.DataFactory/factories/$DataFactoryName"
     $query.MetricFilter = "IntegrationRuntimeName eq '$IntegrationRuntimeName'"
@@ -97,6 +101,8 @@ function Get-SHIRVMHealth {
         [datetime]$End = [datetime]::UtcNow,
         [hashtable]$MinuteCache
     )
+    Assert-SHIRResourceName Group $ResourceGroupName
+    Assert-SHIRResourceName VM $VMName
     $End = Get-SHIRMinute $End
     if ($null -ne $MinuteCache) { $MinuteCache.Remove("Percentage CPU"); $MinuteCache.Remove("Available Memory Bytes") }
     $errors = @()

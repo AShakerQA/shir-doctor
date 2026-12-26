@@ -9,6 +9,9 @@ function Assert-SHIRFleetTarget($Targets, $Primary) {
                 $item[$key] -cnotmatch '\A[a-zA-Z0-9_.()-]{1,90}\z' -or $item[$key] -in '.', '..') { throw 'Invalid fleet target field.' }
         }
         if (!$item.group -or !$item.factory -or $item.runtime -notmatch '\A[a-zA-Z0-9-]+\z' -or ($item.vmGroup -and !$item.vm)) { throw 'Check fleet target names.' }
+        Assert-SHIRTarget $item.group $item.factory $item.runtime
+        if ($item.vm) { Assert-SHIRResourceName VM $item.vm }
+        if ($item.vmGroup) { Assert-SHIRResourceName Group $item.vmGroup }
         $id = "$($item.group)/$($item.factory)/$($item.runtime)"
         if ($seen[$id]) { throw 'Duplicate fleet target.' }
         $seen[$id] = $true

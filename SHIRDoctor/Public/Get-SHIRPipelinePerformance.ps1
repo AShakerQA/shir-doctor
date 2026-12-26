@@ -15,13 +15,14 @@ function Get-SHIRPipelinePerformance {
         [datetime]$End = [datetime]::UtcNow,
         [hashtable]$ActivityRoles = @{}
     )
+    Assert-SHIRTarget $ResourceGroupName $DataFactoryName $IntegrationRuntimeName
     Assert-SHIRRoleMap $ActivityRoles
     $scope = @{
         ResourceGroupName = $ResourceGroupName
         DataFactoryName   = $DataFactoryName
     }
     $start = $End.AddHours(-$LookbackHours)
-    $runs = @(Invoke-SHIRRead Get-AzDataFactoryV2PipelineRun ($scope + @{LastUpdatedAfter = $start; LastUpdatedBefore = $End }) $Context)
+    $runs = @(Invoke-SHIRRead Get-AzDataFactoryV2PipelineRun ($scope + @{LastUpdatedAfter = $start; LastUpdatedBefore = $End }) $Context -MaxResults 50000)
     # Keep validation and the initial Azure read outside the aggregation error boundary.
     try {
         Get-SHIRPipelineSummary $runs $scope $start $End $MaxRuns $Context $IntegrationRuntimeName $ActivityRoles

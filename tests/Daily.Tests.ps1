@@ -2,7 +2,7 @@ Describe 'Daily report' {
     BeforeEach {
         $params=@{ResourceGroupName='rg';DataFactoryName='adf';IntegrationRuntimeName='ir';Context=@{Subscription=@{Id=[guid]::NewGuid()}}}
         Mock Invoke-SHIRHealthReport -ModuleName SHIRDoctor {
-            [pscustomobject]@{EndUtc=$EndUtc;Hours=$LookbackHours;Assessment=@{Health='Healthy';Missing=@()}}
+            [pscustomobject]@{EndUtc=$EndUtc;Hours=$LookbackHours;Assessment=@{Health='Healthy';Missing=@();Warnings=@();Critical=@();Cautions=@()}}
         }
     }
     It 'matches end times and preserves module metadata' {

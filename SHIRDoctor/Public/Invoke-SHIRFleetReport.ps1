@@ -15,6 +15,9 @@ function Invoke-SHIRFleetReport {
             if ([string]::IsNullOrWhiteSpace($target[$field])) { throw "Missing field $field." }
         }
         if ($target.SubscriptionId -ne $target.Context.Subscription.Id) { throw 'Subscription mismatch.' }
+        Assert-SHIRTarget $target.ResourceGroupName $target.DataFactoryName $target.IntegrationRuntimeName
+        if ($target.VMName) { Assert-SHIRResourceName VM $target.VMName }
+        if ($target.VMResourceGroup) { Assert-SHIRResourceName Group $target.VMResourceGroup }
         $params = @{LookbackHours = $LookbackHours }
         foreach ($field in 'Context', 'ResourceGroupName', 'DataFactoryName', 'IntegrationRuntimeName', 'VMName', 'VMResourceGroup', 'VMCPUWarning') {
             if ($target.ContainsKey($field)) { $params[$field] = $target[$field] }

@@ -4,7 +4,7 @@ Keep generated reports private. They contain resource names and operational data
 
 ## Daily reporting identity
 
-Authenticate before running the action. GitHub job permissions control repository access and OIDC token issuance. Azure RBAC on the federated identity controls Azure access. Use a dedicated identity and restrict federation to your trusted repository and branch or environment. Pin actions by full commit SHA and use a trusted runner with reviewed versions of PowerShell 7.4+ and the required Az modules.
+Authenticate before running the action. GitHub job permissions control repository access and OIDC token issuance. Azure RBAC on the federated identity controls Azure access. Keep the reporting job separate from untrusted pull requests and scripts. Use a dedicated identity and restrict federation to your trusted repository and branch or environment. Pin actions by full commit SHA and use a trusted runner with reviewed versions of PowerShell 7.4+ and the required Az modules.
 
 | Requested evidence | Read access to evaluate |
 | --- | --- |
@@ -19,8 +19,14 @@ Enable only the features you use. The factory group alert filter limits the quer
 
 ## Data boundaries
 
-The daily action writes files, job outputs and a summary locally on the runner. Snapshot history is optional. Use isolated directories with trusted parents and no concurrent writers. Protect both the workspace and temporary directory. Export checks on linked destinations and immediate parents cannot secure a shared writable filesystem. Review PowerShell and Azure SDK telemetry settings in the runner image separately.
+The daily action writes files, job outputs and a summary locally on the runner. Snapshot history is optional. Use isolated directories with trusted parents and no concurrent writers. Protect both the workspace and temporary directory. Export checks on linked destinations and immediate parents cannot secure a shared writable filesystem. On Unix, new report files are owner-only. On Windows, restrict the destination directory ACL before collection. Review PowerShell and Azure SDK telemetry settings in the runner image separately.
 
 The reporting path does not call Send-SHIRDigest. That separate command posts a card containing the runtime name and writes a local receipt. For Teams notifications with fewer fields, pass only the health and complete outputs to a separate trusted step that calls your approved workflow. Scope any webhook secret to that step, restrict its destination and disable redirects. Keep full reports and request URLs out of logs.
 
 Redaction limits exported fields. It does not anonymise input settings, Azure activity, runner logs, previous reports or in-memory data. Aggregate counts can still be sensitive. Use synthetic data for public examples.
+
+## Trust and limits
+
+Run reviewed code on an isolated runner. Only use trusted settings and snapshots. The gate checks the consistency of evidence produced by SHIRDoctor. It cannot authenticate an edited report or protect against another process with the same account. Restrict who can modify workflows, history and runner images.
+
+Use a job timeout. Collection limits apply as Az cmdlets return results, so an SDK may already have buffered a response. See [reporting limits](docs/operations.md#reporting-limits).

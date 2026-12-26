@@ -10,7 +10,7 @@ function Test-SHIRHealth {
         [array]$Nodes,
         [ValidateRange(1, 100)][int]$CPUWarning = 85,
         [ValidateRange(1, 100000)][int]$QueueWarning = 10,
-        [int]$ExpectedSamples = 1,
+        [ValidateRange(1, [int]::MaxValue)][int]$ExpectedSamples = 1,
         $VM,
         [ValidateRange(1, 100)][int]$VMCPUWarning = 85,
         $WindowStart,
@@ -102,6 +102,11 @@ function Invoke-SHIRHealthReport {
         [switch]$IncludeCapacityAnalysis,
         [hashtable]$MinuteCache
     )
+    Assert-SHIRTarget $ResourceGroupName $DataFactoryName $IntegrationRuntimeName
+    if ($VMName) {
+        Assert-SHIRResourceName VM $VMName
+        Assert-SHIRResourceName Group $VMResourceGroup
+    }
     $end = Get-SHIRMinute $EndUtc
     $target = @{
         ResourceGroupName      = $ResourceGroupName
@@ -183,6 +188,5 @@ function Export-SHIRReport {
         ConvertTo-SHIRHtml $Report
     }
     else { ConvertTo-SHIRMarkdown $Report }
-    Assert-SHIRLocalPath $Path
-    Set-Content -LiteralPath $Path -Value $body -Encoding utf8 -ErrorAction Stop
+    Write-SHIRPrivateFile $Path $body
 }

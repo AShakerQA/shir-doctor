@@ -72,8 +72,8 @@ runs:
         SHIR_POLICY: ${{ inputs.monitoring-policy }}
         SHIR_DEPENDENCIES: ${{ inputs.include-dependencies }}
         SHIR_LOG: ${{ inputs.include-activity-log }}
-        SHIR_REDACT: ${{ inputs.redact-identifiers }}
-        SHIR_FACTORY_ALERTS: ${{ inputs.factory-group-alerts-only }}
+        SHIR_REDACT: ${{ inputs.redact-identifiers || 'invalid' }}
+        SHIR_FACTORY_ALERTS: ${{ inputs.factory-group-alerts-only || 'invalid' }}
         SHIR_AUDIT: ${{ inputs.include-audit }}
         SHIR_SCHEDULE: ${{ inputs.pipeline-schedule }}
         SHIR_ROLES: ${{ inputs.activity-roles }}
@@ -88,7 +88,7 @@ runs:
         SHIR_NODE_MAP: ${{ inputs.node-vm-map }}
         SHIR_COST: ${{ inputs.cost-scenario }}
         SHIR_MODE: ${{ inputs.mode }}
-        SHIR_STRICT: ${{ inputs.strict-telemetry }}
+        SHIR_STRICT: ${{ inputs.strict-telemetry || 'invalid' }}
         SHIR_MEMORY_MB: ${{ inputs.guest-memory-floor-mb }}
         SHIR_DISK_MB: ${{ inputs.guest-disk-floor-mb }}
         SHIR_VOLUMES: ${{ inputs.guest-volumes }}

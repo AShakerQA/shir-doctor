@@ -6,6 +6,13 @@ function Assert-SHIRDailyRequest {
         throw 'Factory group alert discovery requires audit and one explicit factory target.'
     }
     if (!$Target.Context.Subscription.Id) { throw 'An Azure subscription context is required.' }
+    Assert-SHIRTarget $Target.ResourceGroupName $Target.DataFactoryName $Target.IntegrationRuntimeName
+    if ($Options.VMName) { Assert-SHIRResourceName VM $Options.VMName }
+    if ($Options.ContainsKey('VMResourceGroup')) { Assert-SHIRResourceName Group $Options.VMResourceGroup }
+    foreach ($key in $Options.NodeVMMap.psbase.Keys) {
+        Assert-SHIRResourceName Node $key
+        Assert-SHIRResourceName VM $Options.NodeVMMap[$key]
+    }
     if (($Options.IncludeVM -or $Options.IncludeGuestMetrics) -and !$Options.VMName) {
         throw 'VMName is required for VM collection.'
     }
@@ -17,7 +24,7 @@ function Assert-SHIRDailyRequest {
     }
     if ($Options.GuestDiskFloorMB) {
         $invalidVolumes = @($Options.GuestVolumes | Where-Object { $_ -cnotmatch '\A[A-Za-z]:\z' })
-        if (!$Options.GuestVolumes -or $invalidVolumes) { throw 'Specify Windows drive labels such as C:.' }
+        if (!$Options.GuestVolumes -or $invalidVolumes.Count) { throw 'Specify Windows drive labels such as C:.' }
     }
 
     if ($Options.ActivityRoles.psbase.Count -and !$Options.IncludePipeline) {

@@ -14,6 +14,21 @@
 
 For another repository, replace the local action in examples/daily.yml with `AShakerQA/shir-doctor@<reviewed-commit-sha>`. No Python or separate Gallery installation is needed. The action loads its bundled module. Report mode produces evidence even when the assessment fails. Invalid settings, authentication mismatch and file failures still fail the job. Gate mode (default) enforces Test-SHIRGate after export. Outputs are directory, health and complete. Files default to a fresh temporary directory. Use output-directory for a new simple folder name in the workspace. The action does not upload files. Restrict access and retention if you archive them, especially on self-hosted runners.
 
+## Reporting limits
+
+Use exact Azure resource names. Each action JSON input accepts up to 64 KiB, eight levels and unique keys ignoring case. The PowerShell health configuration file also accepts up to 64 KiB. Use UTF-8.
+
+| Evidence | Limit | When exceeded |
+| --- | --- | --- |
+| Factory runs updated in the window | 50,000 per runtime report | Factory totals unavailable |
+| Activity details | 20,000 rows across up to `max-runs` selected runs | Inspection stops and the report marks a gap |
+| Guest counters | 1,024 rows per source | The source is rejected |
+| Dependency map | 32 activity levels and 10,000 edges | The map is partial |
+| Pipeline schedule | 500 targets | The request fails before collection |
+| Daily history | 16 MiB per snapshot and 64 MiB per import | The action fails |
+
+Reduce the window or narrow collection when a limit is reached. For daily history, keep a full 24-hour window and reduce detail instead. A gate failure can still leave report files on the runner.
+
 ## Aggregate exports
 
 Set `redact-identifiers: "true"` on the action or use `Export-SHIRReport $report ./summary.md Markdown -RedactIdentifiers` with a daily report. This selects an aggregate allowlist for HTML, Markdown and JSON. The action also shortens the job summary and rejects history in this mode. The reduced JSON contains `Health`, `Complete`, `OnlineNodes` and `EvidenceGaps`. When pipeline evidence is available it also contains `FactoryRuns`, `FactoryFailures` and `SuccessfulCopies`. Keep the default detailed export for schema 2 consumers. Gate decisions still use the full in-memory report.

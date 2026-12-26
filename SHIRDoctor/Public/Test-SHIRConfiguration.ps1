@@ -15,6 +15,7 @@ function Test-SHIRConfiguration {
         [switch]$FactoryGroupAlertsOnly
     )
     $scope = Get-SHIRAlertScope $ResourceGroupName -FactoryGroupAlertsOnly:$FactoryGroupAlertsOnly
+    Assert-SHIRTarget $ResourceGroupName $DataFactoryName $IntegrationRuntimeName
     $id = "/subscriptions/$($Context.Subscription.Id)/resourceGroups/$ResourceGroupName/providers/Microsoft.DataFactory/factories/$DataFactoryName"
     try { $nodes = @(Get-SHIRNode $ResourceGroupName $DataFactoryName $IntegrationRuntimeName $Context) }
     catch { $nodes = @() }

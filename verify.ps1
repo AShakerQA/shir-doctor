@@ -19,7 +19,21 @@ if ($result.Result -ne 'Passed' -or !$result.PassedCount -or $result.CodeCoverag
 $target = "./dist/SHIRDoctor/$($manifest.Version)"
 if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force }
 New-Item -ItemType Directory -Path $target -Force | Out-Null
-Copy-Item ./SHIRDoctor/* $target -Recurse -Force
+$files = @('SHIRDoctor.psd1', 'SHIRDoctor.psm1', 'daily.schema.json', 'health.schema.json')
+$loader = Get-Module SHIRDoctor
+$files += @(& $loader { $inventory })
+foreach ($relative in $files) {
+    if ($relative -cnotmatch '\A(?:(?:Public|Private)/[A-Za-z0-9_-]+\.ps1|SHIRDoctor\.ps[dm]1|(?:daily|health)\.schema\.json)\z') {
+        throw 'Unexpected module file path.'
+    }
+    $source = Get-Item -LiteralPath (Join-Path ./SHIRDoctor $relative) -Force
+    if (($source.Attributes -bor $source.Directory.Attributes) -band [IO.FileAttributes]::ReparsePoint) {
+        throw 'Linked module files are unsupported.'
+    }
+    $destination = Join-Path $target $relative
+    $null = New-Item -ItemType Directory -Path (Split-Path $destination) -Force
+    Copy-Item -LiteralPath $source.FullName -Destination $destination
+}
 Import-Module "$target/SHIRDoctor.psd1" -Force
 foreach ($file in 'daily.schema.json','health.schema.json') {
     $schema=Get-Content (Join-Path $target $file) -Raw | ConvertFrom-Json
