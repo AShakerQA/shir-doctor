@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.35.0
+
+Stabilise v2 with fewer duplicate primary VM reads and lower per-minute processing overhead. Add a [synthetic daily benchmark](examples/daily-benchmark.ps1), older snapshot checks, dashboard and email layout assertions, and a pinned checkout update. Azure permissions, schema 2, commands and manual publishing remain unchanged.
+
 ## 2.34.0
 
 Compare recent [copy execution intervals](docs/reports.md#copy-execution-timeline) with queue and copy durations, overlaps and paired VM measurements in the offline dashboard. Add UTC bounds to copy windows and [seven optional Action outputs](docs/operations.md#action-outputs). Existing inputs, gate behaviour and Azure reads are unchanged.

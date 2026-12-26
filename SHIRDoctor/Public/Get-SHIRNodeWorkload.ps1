@@ -21,15 +21,7 @@ function Get-SHIRNodeWorkload {
     if (!$PSBoundParameters.ContainsKey('Nodes')) {
         $Nodes = @(Get-SHIRNode $ResourceGroupName $DataFactoryName $IntegrationRuntimeName $Context)
     }
-    $mapping = @{}
-    foreach ($key in $NodeVMMap.psbase.Keys) {
-        if ($mapping.ContainsKey($key)) { throw 'Ambiguous node mapping.' }
-        $mapping[$key] = $NodeVMMap[$key]
-        Assert-SHIRResourceName VM $NodeVMMap[$key]
-        if ($key -notin $Nodes.Name) {
-            throw 'Invalid node or mapped VM.'
-        }
-    }
+    $mapping = Resolve-SHIRNodeMapping $Nodes $NodeVMMap
     $endTime = Get-SHIRMinute $End
     $query = Get-SHIRWindow $endTime $LookbackHours
     $query.ResourceId = "/subscriptions/$($Context.Subscription.Id)/resourceGroups/$ResourceGroupName/providers/Microsoft.DataFactory/factories/$DataFactoryName"

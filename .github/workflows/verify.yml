@@ -14,10 +14,13 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - shell: pwsh
+        env:
+          # Exercise unspecified UTC fields on a runner with a nonzero local offset.
+          TZ: ${{ runner.os == 'Linux' && 'America/Los_Angeles' || 'UTC' }}
         run: |
           $root = Join-Path $env:RUNNER_TEMP modules
           $env:PSModulePath = "$root$([IO.Path]::PathSeparator)$env:PSModulePath"
