@@ -1,4 +1,8 @@
 # Changelog
+## 2.2.0
+
+Probe requested Azure reads and report sanitised dependency, access and evidence status before scheduling.
+
 ## 2.1.0
 
 Add component assessments, strict telemetry gating and opt-in guest memory and named volume thresholds. Exclude flat CPU from trends.
