@@ -1,4 +1,8 @@
 # Changelog
+## 2.12.0
+
+Group observed failures by pipeline and activity with safe categories, next checks and last observed success.
+
 ## 2.11.0
 
 Preserve matching snapshots on action retries, isolate incompatible baselines and extend bounded inspection to 5000 runs.
