@@ -103,6 +103,9 @@ function Invoke-SHIRDailyReport {
         $report | Add-Member -NotePropertyName Plan -NotePropertyValue $plan
     }
     $report | Add-Member -NotePropertyName Findings -NotePropertyValue @(Get-SHIRFinding $report)
+    if ($PSBoundParameters.ContainsKey('History')) {
+        $report | Add-Member -NotePropertyName Dashboard -NotePropertyValue (Get-SHIRDashboard $report $History $BaselineDays)
+    }
     if ($VMName -and $pipeline.Copies) {
         $windows=@(Get-SHIRCopyWindow $pipeline.Copies $cache -CPUWarning $VMCPUWarning)
         $report | Add-Member -NotePropertyName CopyWindows -NotePropertyValue $windows

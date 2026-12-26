@@ -49,7 +49,6 @@ details{margin:12px 0}meter{width:min(300px,40vw)}li{overflow-wrap:anywhere}th{c
         "<header><small>SHIRDOCTOR / OPERATIONS</small><h1>$(Format-Cell $Report.Runtime)</h1>$(Format-Cell $Report.Hours) $unit ending $(Format-Cell (([datetimeoffset]$Report.EndUtc).UtcDateTime.ToString('u')))</header>"
         "<div class='grid'><article>Runtime and VM<strong class='$tone'>$(Format-Cell $a.Health)</strong></article><article>Evidence<strong>$coverage</strong></article>"
         if ($vm) { "<article>Peak VM CPU (%)<strong>$(Format-Cell $(if ($null -ne $vm.PeakCPU) { [math]::Round([double]$vm.PeakCPU,2) }))</strong></article>" }
-        if ($Report.ServiceLevels) { Format-ReportTable 'Daily factory service levels (updates in UTC day)' $Report.ServiceLevels ([ordered]@{Pipeline='Pipeline';Expected='Minimum';Observed='Observed';State='Outcome'}) }
         if ($p) { "<article>Factory failures<strong>$(Format-Cell $p.FactoryFailures) / $(Format-Cell $p.FactoryRuns)</strong></article>" }
         '</div>'
         if ($Report.Components) { Format-ReportTable "Components" @([pscustomobject]$Report.Components) ([ordered]@{Nodes="Nodes";VM="VM power";Telemetry="Telemetry";Guest="Guest";Factory="Factory"}) }
@@ -61,6 +60,16 @@ details{margin:12px 0}meter{width:min(300px,40vw)}li{overflow-wrap:anywhere}th{c
         }
         if ($Report.Findings) {
             Format-ReportTable "Recommendations" $Report.Findings ([ordered]@{RuleId="Rule";Severity="Level";Title="Observation";Recommendation="Next check"})
+        }
+        if ($Report.ServiceLevels) { Format-ReportTable 'Daily factory service levels (updates in UTC day)' $Report.ServiceLevels ([ordered]@{Pipeline='Pipeline';Expected='Minimum';Observed='Observed';State='Outcome'}) }
+        if ($Report.Dashboard) {
+            $board=$Report.Dashboard
+            Format-ReportTable 'Daily changes (absolute differences)' $board.Changes ([ordered]@{Metric='Signal';Current='Current';Day='vs previous day';Week='vs previous week'})
+            '<details><summary>Daily evidence and hourly queue heatmap</summary>'
+            Format-ReportTable 'Comparable windows' $board.Rows ([ordered]@{StartUtc='UTC start';Available='Snapshot';CPU='VM CPU %';Availability='Observed availability %';Success='Factory success %';GiB='GiB written';Rate='MiB/s'})
+            ConvertTo-SHIRHeatmap $board.Rows
+            if ($board.Recurring) { Format-ReportTable 'Recurring findings' $board.Recurring ([ordered]@{Name='Rule';Count='Windows'}) }
+            '</details>'
         }
         if ($Report.Hourly) {
             '<h2 style="margin-top:24px">Runtime history</h2><div class="grid charts">'
