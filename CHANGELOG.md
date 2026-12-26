@@ -1,4 +1,8 @@
 # Changelog
+## 2.17.0
+
+Match copy activity intervals to VM CPU and available memory without additional Azure reads.
+
 ## 2.16.0
 
 Add an optional monitoring audit for nodes, VM size, agent, collection rules, diagnostics, alert scopes and action groups.

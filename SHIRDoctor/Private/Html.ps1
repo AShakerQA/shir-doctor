@@ -76,6 +76,7 @@ details{margin:12px 0}meter{width:min(300px,40vw)}li{overflow-wrap:anywhere}th{c
         if ($Report.NodeWorkload) {
             Format-ReportTable 'Node workload' $Report.NodeWorkload ([ordered]@{Node='Node';VMName='Mapped VM';JobSharePercent='Job share now (%)';PeakCPU='Peak CPU (%)';MinAvailableBytes='Min memory (bytes)';Verified='Verified'})
         }
+        if ($Report.CopyWindows) { Format-ReportTable 'VM during copy activities (overlapping minutes)' $Report.CopyWindows ([ordered]@{Pipeline='Pipeline';Activity='Activity';RunId='Run';Minutes='Minutes';Matched='Paired samples';PeakCPU='Peak CPU %';MinimumMB='Min available MiB';QueueSeconds='Queue s';KBps='KB/s';Signal='Observation'}) }
         if ($Report.Audit) { Format-ReportTable 'Monitoring audit (advisory)' $Report.Audit ([ordered]@{Check='Check';State='State';Detail='Evidence'}) }
         if ($Report.Availability) {
             Format-ReportTable 'Observed node availability' @($Report.Availability) ([ordered]@{ObservedPercent='Observed %';OnlineMinutes='Online min';ZeroMinutes='Zero min';MixedMinutes='Mixed min';UnobservedMinutes='Unknown min';Interruptions='Zero periods';LongestZeroMinutes='Longest zero min'})
