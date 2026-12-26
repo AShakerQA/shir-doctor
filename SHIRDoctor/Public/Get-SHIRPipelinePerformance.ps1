@@ -15,7 +15,7 @@ function Get-SHIRPipelinePerformance {
     $failures = 0
     $codes = @{}
     $selected = [math]::Min($runs.Count, $MaxRuns)
-    $copies = foreach ($run in $runs | Sort-Object LastUpdated -Descending | Select-Object -First $MaxRuns) {
+    $copies = @(foreach ($run in $runs | Sort-Object LastUpdated -Descending | Select-Object -First $MaxRuns) {
         $argsForRun = $scope + @{PipelineRunId = $run.RunId; RunStartedAfter = $start; RunStartedBefore = $End }
         try { $activities = Invoke-SHIRRead Get-AzDataFactoryV2ActivityRun $argsForRun $Context }
         catch { $code = Get-SHIRFailureCode $_; $codes[$code]++; $failures++; $incomplete = $true; continue }
@@ -38,7 +38,7 @@ function Get-SHIRPipelinePerformance {
                 QueueSeconds = $details.durationInQueue.integrationRuntimeQueue
             }
         }
-    }
+    })
     $failed = @($runs | Where-Object Status -EQ Failed)
     $success = @($runs | Where-Object Status -EQ Succeeded).Count
     $finished = $success + $failed.Count
@@ -79,8 +79,8 @@ function Get-SHIRPipelinePerformance {
         CopiesWithBytes = $written.Count
         TimedCopies = $timed.Count
         WeightedBytesPerSecond = $(if ($copyTime) { ($timed | Measure-Object Bytes -Sum).Sum / $copyTime })
-        P95CopySeconds = Get-SHIRPercentile95 $copies.Seconds
-        P95QueueSeconds = Get-SHIRPercentile95 $copies.QueueSeconds
+        P95CopySeconds = Get-SHIRPercentile95 $successfulCopies.Seconds
+        P95QueueSeconds = Get-SHIRPercentile95 $successfulCopies.QueueSeconds
         SlowestCopies = @($copies | Where-Object { $null -ne $_.Seconds } | Sort-Object Seconds -Descending | Select-Object -First 5)
         WindowStart = $start; WindowEnd = $End; MaxRuns = $MaxRuns
         FactoryRuns = $runs.Count; FactoryFailures = $failed.Count; RunsInspected = $selected - $failures

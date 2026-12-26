@@ -5,6 +5,11 @@ function ConvertTo-SHIRHtml {
         if ($value -is [double] -or $value -is [decimal]) { return $value.ToString('#,0.######',[cultureinfo]::InvariantCulture) }
         [Net.WebUtility]::HtmlEncode([string]$value)
     }
+    function Format-Quantity($value, $unit) {
+        if ($null -eq $value) { return '&mdash;' }
+        $scale = switch ($unit) { 'GiB' { 1GB } 'MB/s' { 1000000 } 'MB' { 1000000 } }
+        Format-Cell (([double]$value/$scale).ToString('0.00',[cultureinfo]::InvariantCulture) + " $unit")
+    }
     function Format-ReportTable($title, $rows, $columns) {
         "<section><h2>$title</h2><div class='scroll'><table><thead><tr>"
         foreach ($field in $columns.Keys) { "<th>$($columns[$field])</th>" }
@@ -40,7 +45,7 @@ footer{color:#465f72;padding:18px 0;font-size:13px}@media print{main{padding:0}.
         $unit = if ($Report.Hours -eq 1) { 'hour' } else { 'hours' }
         "<header><small>SHIRDOCTOR / OPERATIONS</small><h1>$(Format-Cell $Report.Runtime)</h1>$(Format-Cell $Report.Hours) $unit ending $(Format-Cell (([datetimeoffset]$Report.EndUtc).UtcDateTime.ToString('u')))</header>"
         "<div class='grid'><article>Runtime and VM<strong class='$tone'>$(Format-Cell $a.Health)</strong></article><article>Evidence<strong>$coverage</strong></article>"
-        if ($vm) { "<article>Peak VM CPU (%)<strong>$(Format-Cell $vm.PeakCPU)</strong></article>" }
+        if ($vm) { "<article>Peak VM CPU (%)<strong>$(Format-Cell $(if ($null -ne $vm.PeakCPU) { [math]::Round([double]$vm.PeakCPU,2) }))</strong></article>" }
         if ($p) { "<article>Factory failures<strong>$(Format-Cell $p.FactoryFailures) / $(Format-Cell $p.FactoryRuns)</strong></article>" }
         '</div>'
         if ($a.Critical -or $a.Warnings -or $a.Cautions -or $gaps) {
@@ -54,7 +59,7 @@ footer{color:#465f72;padding:18px 0;font-size:13px}@media print{main{padding:0}.
         Format-ReportTable 'Runtime observations' $a.Summary ([ordered]@{Name='Metric';Samples='Minutes';Invalid='Rejected';Min='Min';Mean='Mean';Max='Max'})
         if ($vm) {
             Format-ReportTable 'Mapped VM' @($vm) ([ordered]@{Power='Power now';AverageCPU='Avg CPU %';P95CPU='P95 CPU %';PeakCPU='Peak CPU %';CPUSamples='Minutes'})
-            "<p>Minimum VM available memory (bytes): $(Format-Cell $vm.AvailableMemory.MinBytes) &middot; Minutes: $(Format-Cell $vm.AvailableMemory.Samples)</p>"
+            "<p>Minimum VM available memory: $(Format-Quantity $vm.AvailableMemory.MinBytes GiB) &middot; Minutes: $(Format-Cell $vm.AvailableMemory.Samples)</p>"
             $io = foreach ($key in $vm.IO.Keys | Sort-Object) {
                 [pscustomobject]@{Metric=$key;Bytes=$vm.IO[$key].Bytes;Samples=$vm.IO[$key].Samples}
             }
@@ -69,6 +74,7 @@ footer{color:#465f72;padding:18px 0;font-size:13px}@media print{main{padding:0}.
             Format-ReportTable 'Factory runs updated in window' @($p) ([ordered]@{FactoryRuns='Runs';FactorySucceeded='Succeeded';FactoryFailures='Failed';FactoryCancelled='Cancelled';FactoryInProgress='Active';P95RunSeconds='P95 seconds'})
             "<p>Inspected $(Format-Cell $p.RunsInspected) runs &middot; Inaccessible $(Format-Cell $p.RunsFailedToInspect) &middot; Outside limit $(Format-Cell $p.RunsNotSelected)</p>"
             foreach ($reason in $p.InspectionErrors.Keys) { "<p>$(Format-Cell $reason): $(Format-Cell $p.InspectionErrors[$reason])</p>" }
+            "<p>Observed writes: $(Format-Quantity $p.SuccessfulCopyBytes MB) across all successful copy stages. Weighted write rate: $(Format-Quantity $p.WeightedBytesPerSecond MB/s). P95 is the maximum for fewer than 20 samples.</p>"
             Format-ReportTable 'Successful transfers on this runtime' @($p) ([ordered]@{SuccessfulCopies='Copies';SuccessfulCopyBytes='Bytes written';WeightedBytesPerSecond='Bytes/s';P95CopySeconds='P95 seconds';P95QueueSeconds='P95 queue seconds'})
             Format-ReportTable 'Copies attributed to this runtime' $p.Copies ([ordered]@{Pipeline='Pipeline';Status='Status';Bytes='Bytes written';FilesWritten='Files written';KBps='KB/s';Seconds='Copy seconds';QueueSeconds='Queue seconds'})
         }

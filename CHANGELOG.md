@@ -1,4 +1,8 @@
 # Changelog
+## 2.0.1
+
+Separate successful copy timings, include daily gaps in Teams notifications and preserve sanitised node failures. Improve HTML units and sample context.
+
 ## 2.0.0
 
 Stabilise daily report schema 2, validate packaged output, enrich transfer summaries and enforce 95% command coverage.

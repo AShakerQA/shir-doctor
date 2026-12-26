@@ -12,11 +12,13 @@ function Send-SHIRDigest {
     if ($uri.Scheme -ne 'https' -or $uri.Host -ne $AllowedHost -or $uri.UserInfo -or $uri.Port -ne 443) { throw 'Webhook origin rejected.' }
     $a = $Report.Assessment
     $day = ([datetime]$Report.EndUtc).ToUniversalTime().ToString('yyyy-MM-dd')
-    $key = "$day/$($Report.Target)/$($Report.Runtime)/$($a.Health)"
+    $gaps = @($Report.Gaps ?? $a.Missing)
+    $signature = ($gaps | Sort-Object -Unique) -join "|"
+    $key = "$day/$($Report.Target)/$($Report.Runtime)/$($a.Health)/$signature"
     if ((Test-Path -LiteralPath $StatePath) -and (Get-Content -LiteralPath $StatePath -Raw).Trim() -eq $key) { return 'Duplicate' }
     $card = @{type='AdaptiveCard';version='1.4';body=@(
         @{type='TextBlock';weight='Bolder';text="SHIR $($Report.Runtime) - $($a.Health)"}
-        @{type='TextBlock';wrap=$true;text="$day UTC | Critical $($a.Critical.Count) | Warnings $($a.Warnings.Count) | Gaps $($a.Missing.Count)"}
+        @{type='TextBlock';wrap=$true;text="$day UTC | Critical $($a.Critical.Count) | Warnings $($a.Warnings.Count) | Gaps $($gaps.Count)"}
     )}
     $payload = @{type='message';attachments=@(@{contentType='application/vnd.microsoft.card.adaptive';content=$card})}
     if ($PSCmdlet.ShouldProcess($AllowedHost,'Post SHIR digest')) {
