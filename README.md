@@ -2,18 +2,18 @@
 
 Generate daily health reports for Azure Data Factory self-hosted integration runtimes (SHIR) with PowerShell 7.4+ or GitHub Actions. Check nodes, queues and telemetry quality alongside optional VM metrics, pipeline failures, copy throughput and capacity. Export HTML, Markdown or JSON without signing in to the VM.
 
-## Choose how to run 2.14.0
+## Choose how to run 2.15.0
 
 - **GitHub Actions** — Start with [the daily workflow](examples/daily.yml). In another repository replace `uses: ./` with `uses: AShakerQA/shir-doctor@<full-reviewed-commit-sha>`. The action includes the module. No Marketplace listing or Gallery installation is required.
 - **PowerShell from source** — Run the quick start below from the repository root.
-- **PowerShell Gallery** — Once [SHIRDoctor 2.14.0](https://www.powershellgallery.com/packages/SHIRDoctor) is published, use the following commands instead of the relative import.
+- **PowerShell Gallery** — Once [SHIRDoctor 2.15.0](https://www.powershellgallery.com/packages/SHIRDoctor) is published, use the following commands instead of the relative import.
 
 ~~~powershell
-Install-PSResource -Name SHIRDoctor -Version 2.14.0 -Repository PSGallery -Scope CurrentUser
-Import-Module SHIRDoctor -RequiredVersion 2.14.0
+Install-PSResource -Name SHIRDoctor -Version 2.15.0 -Repository PSGallery -Scope CurrentUser
+Import-Module SHIRDoctor -RequiredVersion 2.15.0
 ~~~
 
-Upgrading from 1.x? Existing health reports and configuration retain schema 1. Use `Invoke-SHIRDailyReport` for [schema 2](SHIRDoctor/daily.schema.json) and check both `Complete` and `Assessment.Health`. See the [changelog](CHANGELOG.md#2140).
+Upgrading from 1.x? Existing health reports and configuration retain schema 1. Use `Invoke-SHIRDailyReport` for [schema 2](SHIRDoctor/daily.schema.json) and check both `Complete` and `Assessment.Health`. See the [changelog](CHANGELOG.md#2150).
 
 ## Module layout and compatibility
 
@@ -70,7 +70,7 @@ One-minute runtime averages cover the last 24 hours by default. Memory is in byt
 
 CPUWarning (85 percent) applies to peak runtime CPU; VMCPUWarning (85 percent) separately applies to peak VM platform CPU when a VM is supplied. QueueWarning (10 tasks) applies to peak queue depth. Set either CPU threshold independently; fleet targets may include VMCPUWarning and the composite action accepts vm-cpu-warning. These are review cues, not sizing recommendations. A constant CPU value can also indicate suspect data, but the default assessment does not establish whether a constant value is genuine.
 
-Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer 1.24.0. Offline tests use synthetic fixtures. CI checks the manifest, changelog, static analysis, 95% command coverage and packaged module import. Packaging writes dist/SHIRDoctor. The [Publish SHIRDoctor workflow](.github/workflows/publish.yml) runs manually on `main`. For 2.14.0 enter `2.14.0` in `expected_version`. The workflow verifies and publishes the package to PowerShell Gallery. A GitHub release and optional Marketplace listing are separate steps.
+Run ./verify.ps1 from the repository root with Pester 5.7.1 and PSScriptAnalyzer 1.24.0. Offline tests use synthetic fixtures. CI checks the manifest, changelog, static analysis, 95% command coverage and packaged module import. Packaging writes dist/SHIRDoctor. The [Publish SHIRDoctor workflow](.github/workflows/publish.yml) runs manually on `main`. For 2.15.0 enter `2.15.0` in `expected_version`. The workflow verifies and publishes the package to PowerShell Gallery. A GitHub release and optional Marketplace listing are separate steps.
 
 ## Get-SHIRPipelinePerformance
 
@@ -215,3 +215,7 @@ With include-pipelines enabled, pass pipeline-schedule as a JSON array such as
 Use these exact keys. The action selects the previous completed UTC day. In PowerShell pass -PipelineSchedule with an array of hashtables and -EndUtc at midnight UTC.
 
 Expected runs are a minimum count of factory runs updated in the window. Missing means fewer updates than expected. Check ADF trigger history before diagnosing a missed start, especially for runs crossing midnight. Deadline and duration apply per run. File minimums require observed Delivery roles on this runtime. Incomplete observations produce Unknown. Results are advisory.
+
+## Observed availability
+
+Availability uses one-minute averages of AvailableNodeNumber. ObservedPercent counts minutes averaging at least one node divided by those minutes plus zero-node minutes. Fractional averages below one are mixed. Gaps and invalid readings are unobserved. Both interrupt a zero streak and are excluded from the percentage. Period ends are exclusive. These observations cannot establish exact uptime or successful file delivery.

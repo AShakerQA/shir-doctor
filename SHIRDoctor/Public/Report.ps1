@@ -86,6 +86,7 @@ function Invoke-SHIRHealthReport {
     if ($vm.CollectionErrors) { $errors += $vm.CollectionErrors }
     $result = Test-SHIRHealth -Nodes $nodes -Metrics $metrics -VM $vm -CPUWarning $CPUWarning -VMCPUWarning $VMCPUWarning -QueueWarning $QueueWarning -WindowStart $end.AddHours(-$LookbackHours) -WindowEnd $end -ExpectedSamples ([math]::Ceiling(0.95 * 60 * $LookbackHours))
     $report = [pscustomobject]@{Schema = 1; CollectionErrors=$errors; Target = "$($Context.Subscription.Id)/$ResourceGroupName/$DataFactoryName"; Runtime = $IntegrationRuntimeName; EndUtc = $end; Hours = $LookbackHours; Nodes = $nodes; VM = $vm; Assessment = $result }
+    $report | Add-Member -NotePropertyName Availability -NotePropertyValue (Get-SHIRAvailability $metrics $end $LookbackHours)
     $report | Add-Member -NotePropertyName Hourly -NotePropertyValue @(Get-SHIRHourlySeries $metrics $end $LookbackHours)
     if ($IncludeCapacityAnalysis) {
         $report | Add-Member -NotePropertyName Capacity -NotePropertyValue (Get-SHIRCapacity $report $metrics -CPUWarning $CPUWarning)

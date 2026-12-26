@@ -1,4 +1,8 @@
 # Changelog
+## 2.15.0
+
+Measure minute coverage, observed zero-node periods and uninterrupted zero-node duration.
+
 ## 2.14.0
 
 Evaluate expected run updates, completion deadlines, duration and attributed write counts for completed UTC days.
