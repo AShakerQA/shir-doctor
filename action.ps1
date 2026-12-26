@@ -51,6 +51,7 @@ if ($env:SHIR_HISTORY) {
     $params.BaselineDays=[int]$env:SHIR_DAYS
     $params.History=@(Import-SHIRHistory $historyPath $params.EndUtc $params.BaselineDays)
 }
+if ($env:SHIR_AUDIT) { $params.IncludeAudit=[bool]::Parse($env:SHIR_AUDIT) }
 if ($env:SHIR_SCHEDULE) {
     $schedule=ConvertFrom-Json $env:SHIR_SCHEDULE -AsHashtable -NoEnumerate
     if ($schedule -isnot [array] -or !$schedule.Count) { throw 'Use a nonempty pipeline schedule array.' }

@@ -17,7 +17,7 @@ function Invoke-SHIRDailyReport {
         [ValidateRange(1,100000)][int]$QueueWarning=10, $Context=(Get-AzContext),
         [array]$History, [ValidateSet(7,30)][int]$BaselineDays=7,
         [ValidateRange(0,2147483647)][int]$GuestMemoryFloorMB=0, [ValidateRange(0,2147483647)][int]$GuestDiskFloorMB=0, [string[]]$GuestVolumes, [hashtable]$ActivityRoles=@{},
-        [switch]$IncludeNodeWorkload, [hashtable]$NodeVMMap=@{}, [hashtable]$CostScenario,[array]$PipelineSchedule
+        [switch]$IncludeNodeWorkload, [hashtable]$NodeVMMap=@{}, [hashtable]$CostScenario,[array]$PipelineSchedule,[switch]$IncludeAudit
     )
     if (!$Context.Subscription.Id) { throw 'An Azure subscription context is required.' }
     if (($IncludeVM -or $IncludeGuestMetrics) -and !$VMName) { throw 'VMName is required for VM collection.' }
@@ -102,6 +102,7 @@ function Invoke-SHIRDailyReport {
         $report | Add-Member -NotePropertyName Plan -NotePropertyValue $plan
     }
     $report | Add-Member -NotePropertyName Findings -NotePropertyValue @(Get-SHIRFinding $report)
+    if ($IncludeAudit) { $report | Add-Member -NotePropertyName Audit -NotePropertyValue @(Get-SHIRAudit $report $Context) }
     $report | Add-Member -NotePropertyName CollectionMilliseconds -NotePropertyValue $clock.ElapsedMilliseconds
     $report
 }
