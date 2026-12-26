@@ -80,6 +80,9 @@ function Get-SHIRPipelinePerformance {
     $timed = @($written | Where-Object { $_.Seconds -gt 0 })
     $copyTime = ($timed | Measure-Object Seconds -Sum).Sum
     [pscustomobject]@{
+        ObservedRuns=@(foreach ($run in $runs) {
+            [pscustomobject]@{Pipeline=$run.PipelineName;RunId=$run.RunId;Status=$run.Status;Start=$run.RunStart;End=$run.RunEnd}
+        })
         Journeys=@(Get-SHIRJourney -Pipeline @{Copies=$copies;Incomplete=$incomplete})
         FailureDiagnostics=@(foreach ($bucket in $issues | Group-Object Pipeline,Activity,Category) {
             $first=$bucket.Group[0]

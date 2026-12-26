@@ -17,7 +17,7 @@ function Invoke-SHIRDailyReport {
         [ValidateRange(1,100000)][int]$QueueWarning=10, $Context=(Get-AzContext),
         [array]$History, [ValidateSet(7,30)][int]$BaselineDays=7,
         [ValidateRange(0,2147483647)][int]$GuestMemoryFloorMB=0, [ValidateRange(0,2147483647)][int]$GuestDiskFloorMB=0, [string[]]$GuestVolumes, [hashtable]$ActivityRoles=@{},
-        [switch]$IncludeNodeWorkload, [hashtable]$NodeVMMap=@{}, [hashtable]$CostScenario
+        [switch]$IncludeNodeWorkload, [hashtable]$NodeVMMap=@{}, [hashtable]$CostScenario,[array]$PipelineSchedule
     )
     if (!$Context.Subscription.Id) { throw 'An Azure subscription context is required.' }
     if (($IncludeVM -or $IncludeGuestMetrics) -and !$VMName) { throw 'VMName is required for VM collection.' }
@@ -35,6 +35,10 @@ function Invoke-SHIRDailyReport {
     }
     if ($CostScenario) { $null=Get-SHIRCost @options }
     $end = Get-SHIRMinute $EndUtc
+    if ($PipelineSchedule) {
+        if (!$IncludePipeline -or $LookbackHours -ne 24 -or $end.TimeOfDay.Ticks -or $end -gt [datetime]::UtcNow) { throw 'Schedule requires pipeline data for a completed UTC day.' }
+        Assert-SHIRSchedule $PipelineSchedule
+    }
     $target = @{
         ResourceGroupName=$ResourceGroupName; DataFactoryName=$DataFactoryName
         IntegrationRuntimeName=$IntegrationRuntimeName; LookbackHours=$LookbackHours; Context=$Context
@@ -66,6 +70,10 @@ function Invoke-SHIRDailyReport {
         StartUtc=$end.AddHours(-$LookbackHours); VMName=$VMName; VMResourceGroup=$VMResourceGroup
         Pipeline=$pipeline; Guest=$guest; Gaps=$gaps; Complete=(!$gaps)
         Requested=@{Capacity=[bool]$IncludeCapacityAnalysis;History=$PSBoundParameters.ContainsKey("History");VM=[bool]$VMName;Pipeline=[bool]$IncludePipeline;Guest=[bool]$IncludeGuestMetrics}
+    }
+    if ($PipelineSchedule) {
+        $report | Add-Member -NotePropertyName ServiceLevels -NotePropertyValue @(Get-SHIRServiceLevel $pipeline $PipelineSchedule)
+        if ($report.ServiceLevels.State -contains 'Unknown') { $report.Gaps+='Service levels';$report.Complete=$false }
     }
     if ($IncludeNodeWorkload -or $NodeVMMap.psbase.Count) {
         $workloads=@(Get-SHIRNodeWorkload @target -Nodes $report.Nodes -End $end -NodeVMMap $NodeVMMap -VMResourceGroup $VMResourceGroup)

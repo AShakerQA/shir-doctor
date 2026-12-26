@@ -1,4 +1,8 @@
 # Changelog
+## 2.14.0
+
+Evaluate expected run updates, completion deadlines, duration and attributed write counts for completed UTC days.
+
 ## 2.13.0
 
 Report explicitly paired delivery and archive outcomes with separate byte counts and ambiguity handling.
