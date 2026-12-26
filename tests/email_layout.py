@@ -37,6 +37,9 @@ class EmailLayout(unittest.TestCase):
                 with self.subTest(width=width):
                     page.set_viewport_size({"width": width, "height": 850})
                     self.assertEqual(page.evaluate("document.documentElement.scrollWidth"), width)
+            self.assertTrue(page.get_by_text("Evidence confidence", exact=True).is_visible())
+            self.assertIn("High runtime CPU", page.locator("body").inner_text())
+            self.assertEqual(page.locator("script, details, iframe, svg, [src], .copy-bar").count(), 0)
             statuses = page.get_by_text("Succeeded", exact=True).all()
             self.assertTrue(statuses)
             for status in statuses:

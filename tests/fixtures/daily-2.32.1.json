@@ -1,0 +1,150 @@
+{
+  "Schema": 2,
+  "ModuleVersion": "2.32.1",
+  "Target": "synthetic/demo-group/demo-factory",
+  "Runtime": "demo-shir-west",
+  "StartUtc": "2026-01-15T00:00:00Z",
+  "EndUtc": "2026-01-16T00:00:00Z",
+  "Hours": 24,
+  "Requested": {"VM": true, "Pipeline": true, "History": false, "Capacity": true, "Guest": false},
+  "Nodes": [
+    {"JobError": null, "Name": "worker-01", "Status": "Online", "Version": "5.0.0.0", "Jobs": 0, "Limit": 8},
+    {"JobError": null, "Name": "worker-02", "Status": "Online", "Version": "5.0.0.0", "Jobs": 0, "Limit": 8}
+  ],
+  "VMName": "worker-01",
+  "VMResourceGroup": "demo-group",
+  "VM": {
+    "IO": {
+      "Disk Write Bytes": {"Samples": 1440, "Bytes": 16459366400.0},
+      "Network Out Total": {"Samples": 1440, "Bytes": 24689049600.0},
+      "Network In Total": {"Samples": 1440, "Bytes": 26334986240.0},
+      "Disk Read Bytes": {"Samples": 1440, "Bytes": 13167493120.0}
+    },
+    "Power": "PowerState/running",
+    "PeakCPU": 80.10000000000001,
+    "AverageCPU": 31.39375,
+    "P95CPU": 57.6,
+    "CPUSamples": 1440,
+    "AvailableMemory": {"Samples": 1440, "MinBytes": 6959398912.0, "MeanBytes": 11215415978.666666},
+    "CollectionErrors": []
+  },
+  "Assessment": {
+    "Health": "Warning",
+    "Cautions": [],
+    "Critical": [],
+    "Warnings": ["CPU threshold reached"],
+    "Missing": [],
+    "Summary": [
+      {"Name": "CpuPercentage", "Invalid": 0, "Definition": "minute-v1", "Verified": true, "Samples": 1440, "Min": 10.0, "Mean": 34.88194444444444, "Max": 89.0},
+      {"Name": "AvailableMemory", "Invalid": 0, "Definition": "minute-v1", "Verified": true, "Samples": 1440, "Min": 5419040768.0, "Mean": 9958792305.777779, "Max": 12046041088.0},
+      {"Name": "AvailableNodeNumber", "Invalid": 0, "Definition": "minute-v1", "Verified": true, "Samples": 1440, "Min": 2.0, "Mean": 2.0, "Max": 2.0},
+      {"Name": "QueueLength", "Invalid": 0, "Definition": "minute-v1", "Verified": true, "Samples": 1440, "Min": 0.0, "Mean": 0.33567708333333335, "Max": 5.25},
+      {"Name": "AverageTaskPickupDelay", "Invalid": 0, "Definition": "minute-v1", "Verified": true, "Samples": 1440, "Min": 0.0, "Mean": 0.1342708333333333, "Max": 2.1}
+    ]
+  },
+  "Pipeline": {
+    "WindowBasis": "LastUpdated",
+    "FactoryRuns": 1,
+    "FactoryFailures": 0,
+    "FactorySucceeded": 1,
+    "SuccessPercent": 100.0,
+    "RunsSelected": 1,
+    "RunsInspected": 1,
+    "RunsNotSelected": 0,
+    "RunsFailedToInspect": 0,
+    "SuccessfulCopies": 2,
+    "FailedCopies": 0,
+    "SuccessfulCopyBytes": 1400000000.0,
+    "CopiesWithBytes": 2,
+    "RoleTotals": [{"Role": "Archive", "Copies": 1, "WithBytes": 1, "Bytes": 700000000.0}, {"Role": "Delivery", "Copies": 1, "WithBytes": 1, "Bytes": 700000000.0}],
+    "Copies": [
+      {
+        "StartUtc": "2026-01-15T02:00:05Z",
+        "Bytes": 700000000,
+        "EndUtc": "2026-01-15T02:02:25Z",
+        "Seconds": 140,
+        "FilesWritten": 1,
+        "Status": "Succeeded",
+        "Pipeline": "Daily exports",
+        "Activity": "Send",
+        "KBps": 4882.8125,
+        "RunStatus": "Succeeded",
+        "QueueSeconds": 2,
+        "BytesRead": 700000000,
+        "RetryAttempt": 0,
+        "FilesRead": 1,
+        "FailureType": null,
+        "RunId": "batch-2",
+        "Role": "Delivery"
+      },
+      {
+        "StartUtc": "2026-01-15T02:02:35Z",
+        "Bytes": 700000000,
+        "EndUtc": "2026-01-15T02:03:55Z",
+        "Seconds": 80,
+        "FilesWritten": 1,
+        "Status": "Succeeded",
+        "Pipeline": "Daily exports",
+        "Activity": "Retain",
+        "KBps": 8544.921875,
+        "RunStatus": "Succeeded",
+        "QueueSeconds": 2,
+        "BytesRead": 700000000,
+        "RetryAttempt": 0,
+        "FilesRead": 1,
+        "FailureType": null,
+        "RunId": "batch-2",
+        "Role": "Archive"
+      }
+    ],
+    "Incomplete": false
+  },
+  "Guest": null,
+  "Gaps": [],
+  "Complete": true,
+  "ComparisonProfile": "[85,85,10,0,0,\"demo-group\",\"worker-01\",\"\",[\"worker-01:8\",\"worker-02:8\"]]",
+  "Capacity": {
+    "State": "SustainedPressure",
+    "OnlineNodes": 2,
+    "AvailableSlots": 16,
+    "SustainedMinutes": 5,
+    "Pressure": [{"Metric": "CpuPercentage", "MatchedMinutes": 1440, "LongestQueuedPressureMinutes": 6}, {"Metric": "AvailableMemory", "MatchedMinutes": 1440, "LongestQueuedPressureMinutes": 0}],
+    "Recommendations": ["Review overlapping workloads and capacity during sustained queued pressure."]
+  },
+  "Findings": [
+    {
+      "RuleId": "SHIR005",
+      "Severity": "Warning",
+      "Title": "Sustained queued pressure",
+      "Evidence": {"Minutes": 5},
+      "Recommendation": "Inspect concurrent work and schedule overlap before resizing.",
+      "RootCauseConfirmed": false
+    }
+  ],
+  "CopyWindows": [
+    {
+      "Pipeline": "Daily exports",
+      "RunId": "batch-2",
+      "Activity": "Send",
+      "Minutes": 3.0,
+      "Matched": 3,
+      "PeakCPU": 34.2,
+      "MinimumMB": 10462.0,
+      "Signal": "NoThresholdCrossed",
+      "QueueSeconds": 2,
+      "KBps": 4882.8125
+    },
+    {
+      "Pipeline": "Daily exports",
+      "RunId": "batch-2",
+      "Activity": "Retain",
+      "Minutes": 2.0,
+      "Matched": 2,
+      "PeakCPU": 35.1,
+      "MinimumMB": 10387.0,
+      "Signal": "NoThresholdCrossed",
+      "QueueSeconds": 2,
+      "KBps": 8544.921875
+    }
+  ]
+}

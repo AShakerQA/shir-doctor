@@ -112,12 +112,12 @@ For a 2.x upgrade, run the new commit in Report mode first. Compare the same UTC
 
 ## Verification and packaging
 
-Run `./verify.ps1` from the repository root with Git, Pester 5.7.1 and PSScriptAnalyzer 1.24.0. CI checks the manifest, changelog, static analysis, 95% command coverage and the public exports of both packaged entry points. Packaging writes `dist/SHIRDoctor`. Tests use local fixtures.
+Run `./verify.ps1` from the repository root with Git, Pester 5.7.1 and PSScriptAnalyzer 1.24.0. CI checks the manifest, changelog, static analysis, 95% command coverage and the public exports of both packaged entry points. The Linux job runs in the America/Los_Angeles time zone to catch UTC conversion regressions. Packaging writes `dist/SHIRDoctor`. Tests use local fixtures.
 
 ### Manual Gallery publication
 
-1. Verify the reviewed merge commit on `main` and create its matching tag, such as `v2.34.0`. Lightweight and annotated tags both work.
-2. Dispatch [Publish SHIRDoctor](../.github/workflows/publish.yml) on `main` with `expected_version` set to `2.34.0` for this version. The workflow requires the dispatch commit, checkout and tag commit to agree and checks the manifest version before building.
+1. Verify the reviewed merge commit on `main` and create its matching tag, such as `v2.35.0`. Lightweight and annotated tags both work.
+2. Dispatch [Publish SHIRDoctor](../.github/workflows/publish.yml) on `main` with `expected_version` set to `2.35.0` for this version. The workflow requires the dispatch commit, checkout and tag commit to agree and checks the manifest version before building.
 3. If `main` has moved beyond the tag, stop and prepare a new reviewed version. Keep published tags immutable. The workflow publishes to PowerShell Gallery only. GitHub releases and Marketplace listings remain separate.
 
 For optional browser checks, run `python tests/report_layout.py` and `python tests/email_layout.py` in a development environment with Python Playwright, its Chromium browser and PowerShell installed. These checks cover offline rendering, keyboard controls, print styles, email contrast fallbacks and page widths from 320 to 1280 pixels. The module and action do not depend on Python.

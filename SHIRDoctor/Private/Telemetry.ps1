@@ -41,7 +41,12 @@ function Get-SHIRValidatedSeries {
         if ($null -eq $point.TimeStamp -and $Snapshot) { $time = [datetime]::UnixEpoch }
         else {
             if (!$point.TimeStamp) { $invalid++; continue }
-            try { $time = Get-SHIRMinute $point.TimeStamp }
+            # Mirror Get-SHIRMinute here. Invoking a PowerShell function for every
+            # sample allocates a new command scope thousands of times per report.
+            try {
+                $stamp = [datetimeoffset]$point.TimeStamp
+                $time = $stamp.UtcDateTime.AddTicks(-($stamp.UtcTicks % [timespan]::TicksPerMinute))
+            }
             catch { $invalid++; continue }
         }
         if (($Start -and $time -lt $Start) -or ($End -and $time -ge $End)) { continue }

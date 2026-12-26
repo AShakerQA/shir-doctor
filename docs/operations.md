@@ -116,6 +116,12 @@ Keep the standard primary target. To add runtimes in the same subscription set f
 
 The comparison is advisory. Health, complete, gate and history analysis refer to the primary report. Inspect Fleet rows for individual collection status. Guest queries, audit, definition reads, activity logs, history, policy and mappings are primary-only. Runs and failures are factory-wide and repeat when runtimes share a factory. Never sum those columns. Cross-subscription reports require separate authenticated jobs.
 
+## Measuring daily overhead
+
+Run `pwsh -NoProfile -File ./examples/daily-benchmark.ps1 -Hours 24 -Iterations 5` in a fresh process on each revision. The synthetic fixture maps the primary VM to a node, includes capacity and one copy, checks the gate and writes all four formats locally. It uses no credentials or Azure services. Compare medians after the excluded warm-up. Allocated MiB counts all managed allocations including reclaimed objects. Process peak MiB includes fixture generation and warm-up. Read counts measure calls into the Azure adapter and exclude SDK paging and retries.
+
+A node mapped to the primary VM within one daily request reuses that request’s VM observations, including failed reads. Other VMs and subsequent reports collect independently. The primary and node sections are independent copies.
+
 ## Private history storage
 
 Use a dedicated, restricted directory per target outside version control. Save-SHIRHistory writes a schema-checked daily report by UTC cutoff without overwriting. Import-SHIRHistory reads 7 or 30 preceding matching cutoffs. The action accepts history-directory (existing simple workspace folder) and baseline-days. This selects the last completed UTC day and writes one snapshot. The action exports reports before saving history. Reruns retain the first valid snapshot for that target and cutoff. Use a fresh output directory. Daily comparisons require the same recorded node limits, VM and thresholds. Older snapshots without a comparison profile need a fresh baseline. MaxRuns defaults to 100 and allows up to 5000 sequential inspections. Higher values increase API calls and time. CollectionMilliseconds excludes exports. Restore trusted snapshots before the job and retain them privately afterwards. No remote retention or deletion is implicit. Restrict access because full reports contain identifiers.

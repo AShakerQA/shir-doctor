@@ -34,6 +34,16 @@ class ReportLayout(unittest.TestCase):
     def check_layout(self, page, view):
         self.assertEqual(page.locator("script, iframe, [src]").count(), 0)
         self.assertEqual(page.locator(".finding").count(), 1)
+        self.assertTrue(page.get_by_text("Evidence confidence", exact=True).is_visible())
+        timeline = page.locator("details").filter(
+            has=page.get_by_text("Copy execution timeline", exact=True)
+        )
+        self.assertEqual(timeline.count(), 1)
+        bars = timeline.locator(".copy-bar")
+        self.assertEqual(bars.count(), 8)
+        self.assertEqual(bars.first.is_visible(), view == "Detailed")
+        self.assertEqual(timeline.locator(".copy-bar.Delivery").count(), 4)
+        self.assertEqual(timeline.locator(".copy-bar.Archive").count(), 4)
         links = page.locator("nav a").all()
         self.assertGreater(len(links), 2)
         for link in links:
@@ -44,6 +54,12 @@ class ReportLayout(unittest.TestCase):
         for width in (1280, 1024, 901, 768, 640, 375, 320):
             page.set_viewport_size({"width": width, "height": 850})
             self.assertEqual(page.evaluate("document.documentElement.scrollWidth"), width)
+            if view == "Detailed":
+                self.assertTrue(bars.evaluate_all("""bars => bars.every(bar => {
+                    const rect = bar.getBoundingClientRect();
+                    const track = bar.parentElement.getBoundingClientRect();
+                    return rect.width > 0 && rect.left >= track.left - 1 && rect.right <= track.right + 1;
+                })"""))
             self.assertTrue(page.locator("table").evaluate_all(
                 "tables => tables.every(t => t.closest('.scroll[tabindex=\"0\"]') && t.tBodies[0].rows.length)"
             ))
