@@ -1,4 +1,8 @@
 # Changelog
+## 2.22.0
+
+Compare pipeline and activity medians with prior matched days and suppress unreliable comparisons.
+
 ## 2.21.0
 
 Add opt-in read-only dependency discovery with unresolved references and offline navigation.
