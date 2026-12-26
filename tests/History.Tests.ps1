@@ -4,6 +4,10 @@ Describe 'Private daily snapshots' {
         $end=[datetime]::UtcNow.Date
         $r=Invoke-SHIRDailyReport rg factory ir -EndUtc $end -Context @{Subscription=@{Id='s'}}
         $path=Save-SHIRHistory $r $TestDrive
+        (Save-SHIRHistory $r $TestDrive -KeepExisting) | Should -Be $path
+        $r.Runtime='another'
+        {Save-SHIRHistory $r $TestDrive -KeepExisting} | Should -Throw '*another target*'
+        $r.Runtime='ir'
         {Save-SHIRHistory $r $TestDrive -ErrorAction Stop} | Should -Throw
         (Import-SHIRHistory $TestDrive $end.AddDays(1)).Target | Should -Be $r.Target
         @(Import-SHIRHistory $TestDrive $end).Count | Should -Be 0

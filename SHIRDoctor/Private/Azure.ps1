@@ -26,7 +26,8 @@ function Invoke-SHIRRead {
                 $failure.Data['SHIRCode'] = $code
                 throw $failure
             }
-            Start-Sleep -Seconds $attempt
+            $delay=$_.Exception.Response.Headers.RetryAfter.Delta.TotalSeconds
+            Start-Sleep -Seconds ([math]::Min(60.0,[math]::Max([double]$delay,[math]::Pow(2,$attempt-1))))
         }
     }
 }

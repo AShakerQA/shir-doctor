@@ -52,13 +52,13 @@ if ($env:SHIR_HISTORY) {
     $params.History=@(Import-SHIRHistory $historyPath $params.EndUtc $params.BaselineDays)
 }
 $report = Invoke-SHIRDailyReport @params
-if ($env:SHIR_HISTORY) { $null=Save-SHIRHistory $report $historyPath }
 $null = New-Item -ItemType Directory -Path $directory
 foreach ($format in $extensions.Keys) {
     if ($env:SHIR_FORMAT -in 'All',$format) {
         Export-SHIRReport $report (Join-Path $directory "shir-doctor.$($extensions[$format])") $format
     }
 }
+if ($env:SHIR_HISTORY) { $null=Save-SHIRHistory $report $historyPath -KeepExisting }
 $health = $report.Assessment.Health
 $complete = $report.Complete.ToString().ToLowerInvariant()
 @("directory=$directory","health=$health","complete=$complete") | Add-Content -LiteralPath $env:GITHUB_OUTPUT
