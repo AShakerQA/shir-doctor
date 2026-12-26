@@ -16,7 +16,8 @@ function Invoke-SHIRDailyReport {
         [ValidateRange(1,100)][int]$CPUWarning=85, [ValidateRange(1,100)][int]$VMCPUWarning=85,
         [ValidateRange(1,100000)][int]$QueueWarning=10, $Context=(Get-AzContext),
         [array]$History, [ValidateSet(7,30)][int]$BaselineDays=7,
-        [ValidateRange(0,2147483647)][int]$GuestMemoryFloorMB=0, [ValidateRange(0,2147483647)][int]$GuestDiskFloorMB=0, [string[]]$GuestVolumes, [hashtable]$ActivityRoles=@{}
+        [ValidateRange(0,2147483647)][int]$GuestMemoryFloorMB=0, [ValidateRange(0,2147483647)][int]$GuestDiskFloorMB=0, [string[]]$GuestVolumes, [hashtable]$ActivityRoles=@{},
+        [switch]$IncludeNodeWorkload, [hashtable]$NodeVMMap=@{}
     )
     if (!$Context.Subscription.Id) { throw 'An Azure subscription context is required.' }
     if (($IncludeVM -or $IncludeGuestMetrics) -and !$VMName) { throw 'VMName is required for VM collection.' }
@@ -56,6 +57,20 @@ function Invoke-SHIRDailyReport {
         StartUtc=$end.AddHours(-$LookbackHours); VMName=$VMName; VMResourceGroup=$VMResourceGroup
         Pipeline=$pipeline; Guest=$guest; Gaps=$gaps; Complete=(!$gaps)
         Requested=@{Capacity=[bool]$IncludeCapacityAnalysis;History=$PSBoundParameters.ContainsKey("History");VM=[bool]$VMName;Pipeline=[bool]$IncludePipeline;Guest=[bool]$IncludeGuestMetrics}
+    }
+    if ($IncludeNodeWorkload -or $NodeVMMap.Count) {
+        $workloads=@(Get-SHIRNodeWorkload @target -Nodes $report.Nodes -End $end -NodeVMMap $NodeVMMap -VMResourceGroup $VMResourceGroup)
+        $report.Requested.NodeWorkload=$true
+        $report | Add-Member -NotePropertyName NodeWorkload -NotePropertyValue $workloads
+        if (!$workloads -or $workloads.Verified -contains $false) { $report.Gaps+='Node workload' }
+        foreach ($row in $workloads) {
+            if ($row.VMName -and (!$row.VM.Power -or $row.VM.CPUSamples -lt 57*$LookbackHours -or
+                @($row.VM.IO.Values | Where-Object { $_.Samples -lt 57*$LookbackHours }).Count -or
+                @($row.VM.CollectionErrors | Where-Object { $_.Metric -ne 'Available Memory Bytes' }).Count)) {
+                $report.Gaps+='Mapped node VM'
+            }
+        }
+        $report.Complete=!$report.Gaps
     }
     Add-SHIRComponentHealth $report $GuestMemoryFloorMB $GuestDiskFloorMB $GuestVolumes
     if ($PSBoundParameters.ContainsKey('History')) {

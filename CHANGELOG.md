@@ -1,4 +1,8 @@
 # Changelog
+## 2.7.0
+
+Add per-node runtime measurements, job distribution snapshots and explicit node-to-VM mapping.
+
 ## 2.6.0
 
 Add opt-in daily snapshots, matched UTC history and median absolute deviation checks for verified observations.
