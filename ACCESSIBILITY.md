@@ -6,6 +6,8 @@ SHIRDoctor aims to make an operational report usable with a keyboard, at increas
 
 Use Tab to reach section links, disclosure controls and scrolling tables. The Detailed view opens all sections for reading or printing. Press Enter or Space on a summary to show details. On a narrow screen, scroll the table horizontally. JSON provides the structured data for alternative presentations. Markdown provides a shorter summary.
 
+The static email uses text labels, table headers and visible counts without interactive controls. Its summary is shorter than the dashboard. Choose Detailed before printing if you want all the diagnostic sections expanded.
+
 ## Support and known limitations
 
 The report targets modern browsers. Automated layout and keyboard checks cover Chromium. Very wide tables can require horizontal scrolling and print layouts may lose columns. Screen reader and browser combinations have not been comprehensively tested. No formal accessibility conformance is claimed.

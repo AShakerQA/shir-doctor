@@ -76,9 +76,12 @@ function Get-SHIRReviewItem($Report, $Gaps) {
     $items.psbase.Values | Sort-Object Rank -Stable
 }
 
+function Get-SHIRReportGap($Report) {
+    ($Report.Gaps + $Report.Assessment.Missing) | Where-Object { $_ } | Select-Object -Unique
+}
+
 function Format-SHIRAttention($Report, $Detailed) {
-    $assessment = $Report.Assessment
-    $gaps = @(($Report.Gaps + $assessment.Missing) | Where-Object { $_ } | Select-Object -Unique)
+    $gaps = @(Get-SHIRReportGap $Report)
     $items = @(Get-SHIRReviewItem $Report $gaps)
     if (!$items) { return }
 

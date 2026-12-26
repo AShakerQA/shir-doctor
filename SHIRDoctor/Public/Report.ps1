@@ -173,23 +173,29 @@ function Export-SHIRReport {
     <#
     .SYNOPSIS
     Write a report to a caller-selected file.
+    .PARAMETER Format
+    Write JSON, Markdown, standalone HTML or a static HTML email body. No mail is sent.
+    .PARAMETER PrintStyle
+    Choose Plain or Branded when printing the standalone HTML report.
     .PARAMETER View
     Choose Compact or Detailed for standalone HTML. Aggregate exports always use the redacted summary.
     .EXAMPLE
     Export-SHIRReport -Report $report -Path report.md -Format Markdown
+    .EXAMPLE
+    Export-SHIRReport -Report $report -Path email.html -Format Email
     #>
     param(
         [Parameter(Mandatory)]$Report,
         [Parameter(Mandatory)][string]$Path,
-        [ValidateSet('Json', 'Markdown', 'Html')]$Format = 'Json',
+        [ValidateSet('Json', 'Markdown', 'Html', 'Email')]$Format = 'Json',
         [switch]$RedactIdentifiers,
-        [ValidateSet('Compact', 'Detailed')][string]$View = 'Compact'
+        [ValidateSet('Compact', 'Detailed')][string]$View = 'Compact',
+        [ValidateSet('Plain', 'Branded')][string]$PrintStyle = 'Plain'
     )
     $body = if ($RedactIdentifiers) { ConvertTo-SHIRRedactedSummary $Report $Format }
     elseif ($Format -eq 'Json') { $Report | ConvertTo-Json -Depth 16 }
-    elseif ($Format -eq 'Html') {
-        ConvertTo-SHIRHtml $Report $View
-    }
+    elseif ($Format -eq 'Email') { ConvertTo-SHIREmail -Report $Report }
+    elseif ($Format -eq 'Html') { ConvertTo-SHIRHtml $Report $View $PrintStyle }
     else { ConvertTo-SHIRMarkdown $Report }
     Write-SHIRPrivateFile $Path $body
 }

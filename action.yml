@@ -42,6 +42,8 @@ inputs:
   mode: { description: Gate or Report, default: Gate }
   format: { description: Html or Json or Markdown or All, default: All }
   html-view: { description: Initial HTML view (Compact or Detailed), default: Compact }
+  print-style: { description: Print the HTML dashboard in Plain or Branded style, default: Plain }
+  include-email-report: { description: Write shir-doctor-email.html alongside the selected files without sending mail, default: "false" }
   output-directory: { description: New report folder name within the workspace or empty for runner temp, default: "" }
 outputs:
   directory:
@@ -94,6 +96,8 @@ runs:
         SHIR_DISK_MB: ${{ inputs.guest-disk-floor-mb }}
         SHIR_VOLUMES: ${{ inputs.guest-volumes }}
         SHIR_HTML_VIEW: ${{ inputs.html-view || 'invalid' }}
+        SHIR_PRINT_STYLE: ${{ inputs.print-style || 'invalid' }}
+        SHIR_INCLUDE_EMAIL_REPORT: ${{ inputs.include-email-report || 'invalid' }}
         SHIR_FORMAT: ${{ inputs.format }}
         SHIR_OUTPUT_DIRECTORY: ${{ inputs.output-directory }}
       run: |

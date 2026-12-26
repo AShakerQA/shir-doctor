@@ -4,7 +4,10 @@ Describe 'Action runner boundaries' {
         $null = New-Item "$TestDrive/SHIRDoctor" -ItemType Directory
         "@{RootModule='mock.psm1';ModuleVersion='1.0.0'}" | Set-Content "$TestDrive/SHIRDoctor/SHIRDoctor.psd1"
         @'
-function Get-AzContext { @{Subscription = @{Id = 'demo'}} }
+function Get-AzContext {
+    $global:contextRead = $true
+    @{Subscription = @{Id = 'demo'}}
+}
 function Import-SHIRHistory { throw 'private-canary' }
 function Invoke-SHIRDailyReport {
     @{Complete=$true; Assessment=@{Health='Healthy'; Critical=@(); Warnings=@(); Cautions=@()}}
@@ -35,6 +38,11 @@ function Test-Rejection($Key, $Value, $Expected) {
     finally { Remove-Item "Env:$Key" }
     throw "Expected rejection for $Key"
 }
+Test-Rejection SHIR_PRINT_STYLE "Branded`nprivate-canary" '*Invalid print style*'
+Test-Rejection SHIR_PRINT_STYLE "Plain`n" '*Invalid print style*'
+Test-Rejection SHIR_INCLUDE_EMAIL_REPORT "true`nprivate-canary" '*true or false*'
+Test-Rejection SHIR_INCLUDE_EMAIL_REPORT '1' '*true or false*'
+if ($global:contextRead) { throw 'Read Azure context before validating report options' }
 Test-Rejection SHIR_LOOKBACK_HOURS '1.5' '*numeric*'
 Test-Rejection SHIR_MAX_RUNS 'private-canary' '*numeric*'
 Test-Rejection SHIR_HTML_VIEW 'private-canary' '*Invalid HTML view*'
@@ -49,11 +57,13 @@ Test-Rejection SHIR_NODE_MAP ('{"a":' + ('[' * 10) + (']' * 10) + '}') 'Invalid 
 Test-Rejection RUNNER_TEMP "$PSScriptRoot`nbad" '*directory path*'
 if (Test-Path $env:GITHUB_OUTPUT) { throw 'Unexpected output' }
 $env:SHIR_OUTPUT_DIRECTORY = 'reports'
+$env:SHIR_INCLUDE_EMAIL_REPORT = 'false'
 & $entry
 '@ | Set-Content "$TestDrive/runner.ps1"
         $log = & pwsh -NoProfile -File "$TestDrive/runner.ps1" "$root/action.ps1" 2>&1 | Out-String
         $LASTEXITCODE | Should -Be 0 -Because $log
         $log | Should -Not -Match 'private-canary'
+        "$TestDrive/reports/shir-doctor-email.html" | Should -Not -Exist
         if (!$IsWindows) {
             $mode = [IO.File]::GetUnixFileMode("$TestDrive/reports")
             $mode | Should -Be ([IO.UnixFileMode]'UserRead, UserWrite, UserExecute')

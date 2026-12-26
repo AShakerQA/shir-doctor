@@ -17,6 +17,8 @@ $env:SHIR_MODE='Report'
 $env:SHIR_GATE='Critical'
 $env:SHIR_FORMAT='All'
 $env:SHIR_HTML_VIEW='Detailed'
+$env:SHIR_PRINT_STYLE='Branded'
+$env:SHIR_INCLUDE_EMAIL_REPORT='true'
 $env:SHIR_OUTPUT_DIRECTORY='reports'
 $env:SHIR_GROUP='rg'
 $env:SHIR_FACTORY='factory'
@@ -71,8 +73,21 @@ if ($global:sent) { throw 'Unexpected outbound request' }
         $safe.SuccessfulCopies | Should -Be 2
         $safe.Complete | Should -BeFalse
         $safe.Health | Should -Be Warning
-        foreach ($name in 'safe/shir-doctor.html','safe/shir-doctor.json','safe/shir-doctor.md','safe-summary') {
+        foreach ($name in 'safe/shir-doctor.html','safe/shir-doctor-email.html','safe/shir-doctor.json','safe/shir-doctor.md','safe-summary') {
             Get-Content "$TestDrive/$name" -Raw | Should -Not -Match 'worker|secondary|do-not-export|SHIR003|send|save'
+        }
+        $email = Get-Content "$TestDrive/reports/shir-doctor-email.html" -Raw
+        $email | Should -Match 'Delivery'
+        $email | Should -Match '100 B'
+        $email | Should -Not -Match 'do-not-export|<script|<details|<svg'
+        $aggregate = Get-Content "$TestDrive/safe/shir-doctor-email.html" -Raw
+        $aggregate | Should -Match 'Warning'
+        $aggregate | Should -Not -Match 'Delivery|100 B'
+        if (!$IsWindows) {
+            foreach ($directory in 'reports', 'safe') {
+                $mode = [IO.File]::GetUnixFileMode("$TestDrive/$directory/shir-doctor-email.html")
+                $mode | Should -Be ([IO.UnixFileMode]'UserRead, UserWrite')
+            }
         }
         $json=Get-Content "$TestDrive/reports/shir-doctor.json" -Raw
         Test-Json -Json $json -SchemaFile "$TestDrive/SHIRDoctor/daily.schema.json" | Should -BeTrue
@@ -83,8 +98,10 @@ if ($global:sent) { throw 'Unexpected outbound request' }
         $r.Fleet.Count | Should -Be 2
         $r.Fleet[1].Target | Should -Be 'rg/secondary/other'
         $r.Fleet[1].Copies | Should -Be 0
-        Get-Content "$TestDrive/reports/shir-doctor.html" -Raw | Should -Match 'Fleet comparison'
-        Get-Content "$TestDrive/reports/shir-doctor.html" -Raw | Should -Match '<details open>'
+        $dashboard = Get-Content "$TestDrive/reports/shir-doctor.html" -Raw
+        $dashboard | Should -Match 'Fleet comparison'
+        $dashboard | Should -Match '<details open>'
+        $dashboard | Should -Match 'print-color-adjust:\s*exact'
         Get-Content "$TestDrive/summary" -Raw | Should -Not -Match 'secondary'
         $r.PolicyResults[0].State | Should -Be Breach
         $r.Findings.RuleId | Should -Contain SHIR003

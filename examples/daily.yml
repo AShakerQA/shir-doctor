@@ -37,6 +37,8 @@ jobs:
           mode: Report
           format: All
           html-view: Compact
+          print-style: Plain
+          include-email-report: "false"
         id: daily
       - name: List report files
         shell: pwsh

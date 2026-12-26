@@ -41,7 +41,7 @@ Daily reports separate node status, VM power, core telemetry confidence, guest o
 
 ## Reading the offline dashboard
 
-**Compact** opens with the most important numbers and actions. **Detailed** expands all sections and includes the single-copy peak even when there was no overlap. Both work offline without scripts or external assets. Collapsed details remain in the file.
+**Compact** opens with the most important numbers and actions. **Detailed** expands all sections and includes the single-copy peak even when there was no overlap. Both work offline without scripts or external assets. Collapsed details remain in the file. The [email summary and print styles](operations.md#email-and-print) reuse the same measurements.
 
 - **Attention required** groups related symptoms. Expand diagnostic evidence for the rule IDs and measurements. A warning about counters does not identify a permissions fault.
 - **Infrastructure** separates runtime readings from the mapped VM. Charts start at the UTC window boundary and use independent scales. Check sample counts and quality labels. Optional signals can have gaps even when required data is complete.

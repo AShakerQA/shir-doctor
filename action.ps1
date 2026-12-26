@@ -45,6 +45,9 @@ function ConvertFrom-ActionJson([string]$Value, [string]$Name) {
     return ,$parsed
 }
 
+$includeEmail = ConvertTo-ActionFlag ($env:SHIR_INCLUDE_EMAIL_REPORT ?? 'false')
+$printStyle = $env:SHIR_PRINT_STYLE ?? 'Plain'
+if ($printStyle -notmatch '\A(?:Plain|Branded)\z') { throw 'Invalid print style. Use Plain or Branded.' }
 $ctx = Get-AzContext
 if (!$env:SHIR_SUB -or $ctx.Subscription.Id -ne $env:SHIR_SUB) { throw 'Check Azure login and subscription' }
 if ($env:SHIR_MODE -notin 'Gate', 'Report') { throw 'Invalid mode' }
@@ -133,8 +136,13 @@ if (!$IsWindows) {
 }
 foreach ($format in $extensions.Keys) {
     if ($env:SHIR_FORMAT -in 'All', $format) {
-        Export-SHIRReport $report (Join-Path $directory "shir-doctor.$($extensions[$format])") $format -RedactIdentifiers:$redact -View $view
+        $path = Join-Path $directory "shir-doctor.$($extensions[$format])"
+        Export-SHIRReport $report $path $format -RedactIdentifiers:$redact -View $view -PrintStyle $printStyle
     }
+}
+if ($includeEmail) {
+    $path = Join-Path $directory 'shir-doctor-email.html'
+    Export-SHIRReport $report $path -Format Email -RedactIdentifiers:$redact
 }
 if ($env:SHIR_HISTORY) {
     try { $null = Save-SHIRHistory $report $historyPath -KeepExisting }

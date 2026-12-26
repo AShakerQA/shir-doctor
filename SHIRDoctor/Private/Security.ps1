@@ -22,7 +22,7 @@ function ConvertTo-SHIRRedactedSummary {
     param($Report, $Format)
     # Only fixed labels, validated enums and aggregate counts cross this boundary.
     $health = $Report.Assessment.Health
-    if ($health -isnot [string] -or $health -cnotin 'Healthy', 'Warning', 'Critical', 'Unknown' -or
+    if ($health -isnot [string] -or $health -cnotmatch '\A(?:Healthy|Warning|Critical|Unknown)\z' -or
         $Report.Complete -isnot [bool]) { throw 'Invalid summary state.' }
     $summary = [ordered]@{
         Health       = $health
@@ -38,6 +38,7 @@ function ConvertTo-SHIRRedactedSummary {
         }
     }
     switch ($Format) {
+        Email { ConvertTo-SHIREmail -Summary $summary }
         Json { $summary | ConvertTo-Json }
         Markdown {
             '## SHIRDoctor aggregate summary'
