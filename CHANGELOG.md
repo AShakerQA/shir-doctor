@@ -1,4 +1,8 @@
 # Changelog
+## 2.3.0
+
+Add read-only local service, counter, group, agent, disk, uptime and event diagnostics with explicit identity boundaries.
+
 ## 2.2.0
 
 Probe requested Azure reads and report sanitised dependency, access and evidence status before scheduling.
