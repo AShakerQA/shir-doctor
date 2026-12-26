@@ -31,7 +31,17 @@ if ($env:SHIR_ROLES) {
     if ($roles -isnot [hashtable]) { throw "Activity roles must be an object" }
     $params.ActivityRoles=$roles
 }
+if ($env:SHIR_HISTORY) {
+    if ($env:SHIR_HISTORY -cnotmatch '\A[a-zA-Z0-9_-]{1,80}\z' -or $params.LookbackHours -ne 24) { throw 'Use a simple folder name and 24-hour history' }
+    $historyPath=Join-Path $env:GITHUB_WORKSPACE $env:SHIR_HISTORY
+    $folder=Get-Item -LiteralPath $historyPath -Force -ErrorAction Stop
+    if ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Use a real history folder' }
+    $params.EndUtc=[datetime]::UtcNow.Date
+    $params.BaselineDays=[int]$env:SHIR_DAYS
+    $params.History=@(Import-SHIRHistory $historyPath $params.EndUtc $params.BaselineDays)
+}
 $report = Invoke-SHIRDailyReport @params
+if ($env:SHIR_HISTORY) { $null=Save-SHIRHistory $report $historyPath }
 $null = New-Item -ItemType Directory -Path $directory
 foreach ($format in $extensions.Keys) {
     if ($env:SHIR_FORMAT -in 'All',$format) {

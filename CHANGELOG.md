@@ -1,4 +1,8 @@
 # Changelog
+## 2.6.0
+
+Add opt-in daily snapshots, matched UTC history and median absolute deviation checks for verified observations.
+
 ## 2.5.0
 
 Show runtime CPU, memory, queue history and factory timing with accessible charts and expandable evidence.
