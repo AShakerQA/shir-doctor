@@ -25,6 +25,8 @@ inputs:
   guest-memory-floor-mb: { description: Optional memory warning floor in MB, default: "0" }
   guest-disk-floor-mb: { description: Optional disk warning floor in MB, default: "0" }
   guest-volumes: { description: Comma-separated Windows drive labels, default: "" }
+  history-directory: { description: Optional trusted snapshot folder in workspace, default: "" }
+  baseline-days: { description: Prior daily windows (7 or 30), default: "7" }
   mode: { description: Gate or Report, default: Gate }
   format: { description: Html or Json or Markdown or All, default: All }
   output-directory: { description: New report folder name within the workspace or empty for runner temp, default: "" }
@@ -59,6 +61,8 @@ runs:
         SHIR_WORKSPACE_ID: ${{ inputs.workspace-id }}
         SHIR_LOOKBACK_HOURS: ${{ inputs.lookback-hours }}
         SHIR_MAX_RUNS: ${{ inputs.max-runs }}
+        SHIR_HISTORY: ${{ inputs.history-directory }}
+        SHIR_DAYS: ${{ inputs.baseline-days }}
         SHIR_MODE: ${{ inputs.mode }}
         SHIR_STRICT: ${{ inputs.strict-telemetry }}
         SHIR_MEMORY_MB: ${{ inputs.guest-memory-floor-mb }}

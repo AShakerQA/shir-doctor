@@ -41,3 +41,11 @@ function Get-SHIRPercentile95 {
     $sorted = @($Values | Where-Object { $null -ne $_ } | Sort-Object)
     if ($sorted.Count) { $sorted[[math]::Ceiling(0.95 * $sorted.Count) - 1] }
 }
+
+function Get-SHIRMedian {
+    param([double[]]$Values)
+    $sorted=@($Values | Sort-Object)
+    $mid=[int][math]::Floor($sorted.Count/2)
+    if ($sorted.Count % 2) { return $sorted[$mid] }
+    ($sorted[$mid-1]+$sorted[$mid])/2
+}

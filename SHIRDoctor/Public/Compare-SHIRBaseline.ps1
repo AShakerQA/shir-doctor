@@ -34,8 +34,13 @@ function Compare-SHIRBaseline {
         })
         $baseline = $null
         $change = $null
+        $median=$mad=$outlier=$null
         $state = 'Unknown'
         if ($means.Count -eq $Days -and (Test-Summary $metric $Report.Assessment)) {
+            $median=Get-SHIRMedian $means
+            $mad=Get-SHIRMedian @($means | ForEach-Object { [math]::Abs($_-$median) })
+            $delta=[math]::Abs($metric.Mean-$median)
+            $outlier=($delta -gt 3*1.4826*$mad -and $delta -ge $median*$ChangePercent/100)
             $baseline = ($means | Measure-Object -Average).Average
             if ($baseline -gt 0) {
                 $change = [math]::Round(100 * ($metric.Mean - $baseline) / $baseline,2)
@@ -43,6 +48,6 @@ function Compare-SHIRBaseline {
                 $state = if ($direction*$change -ge $ChangePercent) {'Regression'} else {'Stable'}
             } else { $state = 'ZeroBaseline' }
         }
-        [pscustomobject]@{Name=$metric.Name;Current=$metric.Mean;Days=$means.Count;Baseline=$baseline;ChangePercent=$change;State=$state}
+        [pscustomobject]@{Median=$median;MAD=$mad;Outlier=$outlier;Name=$metric.Name;Current=$metric.Mean;Days=$means.Count;Baseline=$baseline;ChangePercent=$change;State=$state}
     }
 }
