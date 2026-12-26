@@ -97,6 +97,7 @@ details{margin:12px 0}meter{width:min(300px,40vw)}li{overflow-wrap:anywhere}th{c
             foreach ($reason in $p.InspectionErrors.Keys) { "<p>$(Format-Cell $reason): $(Format-Cell $p.InspectionErrors[$reason])</p>" }
             "<p>Observed writes: $(Format-Quantity $p.SuccessfulCopyBytes MB) across all successful copy stages. Weighted write rate: $(Format-Quantity $p.WeightedBytesPerSecond MB/s). P95 is the maximum for fewer than 20 samples.</p>"
             Format-ReportTable 'Successful transfers on this runtime' @($p) ([ordered]@{SuccessfulCopies='Copies';SuccessfulCopyBytes='Bytes written';WeightedBytesPerSecond='Bytes/s';P95CopySeconds='P95 seconds';P95QueueSeconds='P95 queue seconds'})
+            if ($p.Journeys) { Format-ReportTable 'Observed delivery and archive stages' $p.Journeys ([ordered]@{Pipeline='Pipeline';RunId='Run';State='Outcome';DeliveryBytes='Delivery bytes';ArchiveBytes='Archive bytes';CombinedBytes='Both writes (bytes)'}) }
             if ($p.RoleTotals) { Format-ReportTable 'Successful workload by role' $p.RoleTotals ([ordered]@{Role='Role';Copies='Copies';Bytes='Bytes written';WithBytes='Measured'}) }
             if ($p.RunBreakdowns) { Format-ReportTable 'Observed factory run timing' $p.RunBreakdowns ([ordered]@{Pipeline='Pipeline';RunId='Run';Activities='Activities';Untimed='Untimed';CoveredSeconds='Covered (s)';UnobservedSeconds='Unobserved (s)'}) }
             foreach ($run in $p.RunBreakdowns) {

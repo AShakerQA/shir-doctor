@@ -63,6 +63,7 @@ function global:Get-AzDataFactoryV2ActivityRun {
         $r.Capacity.State | Should -Be Unknown
         $r.Plan.EstimatedMonthlyCost.Difference | Should -Be 73
         $r.NodeWorkload[0].VMName | Should -Be vm
+        $r.Pipeline.Journeys[0].State | Should -Be BothSucceeded
         $r.Pipeline.FactoryRuns | Should -Be 1
         $r.Pipeline.Copies.Role | Should -Be @('Delivery','Archive')
         Get-Content "$TestDrive/outputs" | Should -Contain 'complete=false'

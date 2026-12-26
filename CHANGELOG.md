@@ -1,4 +1,8 @@
 # Changelog
+## 2.13.0
+
+Report explicitly paired delivery and archive outcomes with separate byte counts and ambiguity handling.
+
 ## 2.12.0
 
 Group observed failures by pipeline and activity with safe categories, next checks and last observed success.
