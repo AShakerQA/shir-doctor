@@ -58,23 +58,11 @@ function Test-SHIRGateContract($Report) {
             $data.Pipeline = Get-SHIRGateField $data.Pipeline ($counts + $outcomes + 'WindowBasis' + 'WindowStart' + 'WindowEnd' + 'Incomplete' + 'Copies')
             if (!(Test-SHIRPipelineWindow $data)) { return $false }
             if ($data.Pipeline.Copies -isnot [array] -or $data.Pipeline.Incomplete -isnot [bool]) { return $false }
-            if ($data.Pipeline.Copies.Count -gt 20000 -or ($data.Pipeline.Copies.Count -and !$data.Pipeline.RunsInspected)) { return $false }
-            if (!(Test-SHIRFactoryEvidence $Report.Pipeline -CheckCopies -ReportEnd $Report.EndUtc)) { return $false }
+            if ($data.Pipeline.Copies.Count -gt 20000) { return $false }
+            if (!(Test-SHIRFactoryEvidence $Report.Pipeline -CheckCopies -RequireCounts -ReportEnd $Report.EndUtc)) { return $false }
+            if (!$data.Pipeline.Incomplete -and $data.Gaps -contains 'Pipeline detail incomplete') { return $false }
+            # The validator examined each original copy. Avoid serialising all rows again for Test-Json.
             $data.Pipeline.Copies = @()
-            foreach ($count in $counts) {
-                if (!(Test-SHIRMeasurement $data.Pipeline.$count -Whole)) { return $false }
-            }
-            $pipeline = $data.Pipeline
-            $classified = $pipeline.FactoryFailures
-            foreach ($outcome in $outcomes) {
-                if (!$pipeline.ContainsKey($outcome)) { continue }
-                if (!(Test-SHIRMeasurement $pipeline.$outcome -Whole)) { return $false }
-                $classified += $pipeline.$outcome
-            }
-            if ($classified -gt $pipeline.FactoryRuns -or
-                $pipeline.RunsSelected + $pipeline.RunsNotSelected -ne $pipeline.FactoryRuns -or
-                $pipeline.RunsInspected + $pipeline.RunsFailedToInspect -ne $pipeline.RunsSelected) { return $false }
-            if (!$pipeline.Incomplete -and ($pipeline.RunsNotSelected -or $pipeline.RunsFailedToInspect)) { return $false }
         }
         $json = ConvertTo-Json -InputObject $data -Depth 12 -Compress -WarningAction Stop -ErrorAction Stop
         if (!(Test-Json -Json $json -SchemaFile "$PSScriptRoot/../daily.schema.json" -ErrorAction Stop)) { return $false }
@@ -89,6 +77,12 @@ function Test-SHIRGateContract($Report) {
     catch { return $false }
 }
 
+function Test-SHIRMeanRange([double]$Mean, [double]$Minimum, [double]$Maximum) {
+    # Summing many repeated floating-point observations can move a mean
+    # slightly beyond an endpoint. Scale each allowance to its own bound.
+    return $Mean -ge $Minimum * (1.0 - 1e-10) -and $Mean -le $Maximum * (1.0 + 1e-10)
+}
+
 function Test-SHIRMetricRange($Row, $Maximum) {
     if (!(Test-SHIRMeasurement $Row.Samples -Whole) -or $Row.Samples -gt $Maximum) { return $false }
     if (!$Row.Samples) { return $null -eq $Row.Min -and $null -eq $Row.Mean -and $null -eq $Row.Max }
@@ -98,9 +92,12 @@ function Test-SHIRMetricRange($Row, $Maximum) {
     if ($Row.Min -gt $Row.Max) { return $false }
     if ($Row.Name -eq 'AvailableMemory' -and $Row.Min -le 0) { return $false }
     if ($Row.Name -eq 'CpuPercentage' -and $Row.Max -gt 100) { return $false }
-    # Averaging repeated floating-point values can round slightly outside the observed range.
-    $tolerance = [math]::Max(1.0, [double]$Row.Max) * 1e-10
-    return $Row.Mean -ge $Row.Min - $tolerance -and $Row.Mean -le $Row.Max + $tolerance
+    # Both extrema are observed. The other readings can all be at either end.
+    if ($Row.Samples -eq 1 -and $Row.Min -ne $Row.Max) { return $false }
+    $other = [double]$Row.Samples - 1
+    $low = ($other * $Row.Min + $Row.Max) / $Row.Samples
+    $high = ($other * $Row.Max + $Row.Min) / $Row.Samples
+    return Test-SHIRMeanRange $Row.Mean $low $high
 }
 
 function Test-SHIRVMMeasurement($Samples, $Value, $Maximum) {
@@ -114,16 +111,27 @@ function Test-SHIRRunningPower($Power) {
 }
 
 function Test-SHIRVMCPUProfile($VM) {
-    # Older reports can omit these fields. P95 is an observed sample, while
-    # averaging repeated values can round slightly above the peak.
-    foreach ($field in 'P95CPU', 'AverageCPU') {
-        $value = $VM.$field
-        if ($null -eq $value) { continue }
-        if ($null -eq $VM.PeakCPU -or !(Test-SHIRMeasurement $value)) { return $false }
-        $tolerance = if ($field -eq 'AverageCPU') { [math]::Max(1.0, [double]$VM.PeakCPU) * 1e-10 } else { 0 }
-        if ($value -gt $VM.PeakCPU + $tolerance) { return $false }
+    # Older reports may carry only a peak. Even without a percentile, one
+    # observation must equal the peak and every other reading is nonnegative.
+    if ($null -eq $VM.P95CPU -and $null -eq $VM.AverageCPU) { return $true }
+    $n = $VM.CPUSamples
+    if (!(Test-SHIRMeasurement $n -Whole) -or !$n -or !(Test-SHIRMeasurement $VM.PeakCPU)) { return $false }
+    $peak = [double]$VM.PeakCPU
+    $low = $peak / $n
+    $high = $peak
+    if ($null -ne $VM.P95CPU) {
+        $p95 = $VM.P95CPU
+        if (!(Test-SHIRMeasurement $p95) -or $p95 -gt $peak) { return $false }
+        # Get-SHIRPercentile95 uses nearest rank. At least rank readings
+        # are <= P95, and the readings from rank through n are >= P95.
+        $rank = [math]::Ceiling(0.95 * $n)
+        $tail = [double]$n - $rank
+        if (!$tail -and $p95 -ne $peak) { return $false }
+        $low = ($peak + $tail * $p95) / $n
+        $high = ($rank * $p95 + $tail * $peak) / $n
     }
-    return $true
+    return $null -eq $VM.AverageCPU -or ((Test-SHIRMeasurement $VM.AverageCPU) -and
+        (Test-SHIRMeanRange $VM.AverageCPU $low $high))
 }
 
 function Test-SHIRSharedVM($Report, $Mapped) {

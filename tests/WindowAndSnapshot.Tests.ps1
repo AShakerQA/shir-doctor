@@ -1,4 +1,38 @@
 Describe 'Caller-supplied health windows' {
+    It 'caps each VM counter at the number of UTC minute starts in a supplied window' {
+        $start = [datetime]::new(2026,7,1,0,0,0,[DateTimeKind]::Utc)
+        $metrics = foreach ($name in 'CpuPercentage','AvailableMemory','AvailableNodeNumber','QueueLength','AverageTaskPickupDelay') {
+            @{Name=$name; Points=@(foreach ($i in 0..59) { @{TimeStamp=$start.AddMinutes($i); Average=1+$i%2} })}
+        }
+        $base = @{Metrics=$metrics; Nodes=@(@{Status='Online'; Jobs=0; Limit=2}); ExpectedSamples=57}
+        $window = @{WindowStart=$start; WindowEnd='2026-07-01T02:00:00+01:00'}
+        $io = @{}
+        foreach ($name in 'Disk Read Bytes','Disk Write Bytes','Network In Total','Network Out Total') {
+            $io[$name] = @{Samples=60; Bytes=0}
+        }
+        $vm = @{Power='PowerState/running'; CPUSamples=60; PeakCPU=72; AverageCPU=1.2; IO=$io}
+        foreach ($hostData in $vm, ($vm | ConvertTo-Json -Depth 6 | ConvertFrom-Json)) {
+            (Test-SHIRHealth @base @window -VM $hostData).Health | Should -Be Healthy
+            $hostData.CPUSamples = 61
+            $assessment = Test-SHIRHealth @base @window -VM $hostData
+            $assessment.Missing | Should -Contain 'VM CPU'
+            Test-SHIRGate @{Assessment=$assessment} -StrictTelemetry | Should -BeFalse
+            (Test-SHIRHealth @base -VM $hostData).Health | Should -Be Healthy
+            $hostData.CPUSamples = 60
+            foreach ($name in $io.Keys) {
+                $hostData.IO.$name.Samples = 61
+                $assessment = Test-SHIRHealth @base @window -VM $hostData
+                $assessment.Missing | Should -Contain $name
+                Test-SHIRGate @{Assessment=$assessment} -StrictTelemetry | Should -BeFalse
+                $hostData.IO.$name.Samples = 60
+            }
+        }
+        $window.WindowStart = $start.AddSeconds(15)
+        (Test-SHIRHealth @base @window -VM $vm).Missing | Should -Contain 'VM CPU'
+        $window.WindowEnd = $start.AddHours(1).AddSeconds(1)
+        (Test-SHIRHealth @base @window -VM $vm).Health | Should -Be Healthy
+    }
+
     It 'preserves an early UTC outage and accepts the same day without it' {
         $start = [datetime]::new(2026,7,1,0,0,0,[DateTimeKind]::Utc)
         $metrics = @(foreach ($name in 'CpuPercentage','AvailableMemory','AvailableNodeNumber','QueueLength','AverageTaskPickupDelay') {
@@ -63,9 +97,12 @@ Describe 'Daily evidence after JSON import' {
     It 'requires the same primary snapshot only where the collector reused it' {
         $r = $json | ConvertFrom-Json
         $r.NodeWorkload[0].VMName = 'HOST1'
+        # Replace one 2% reading with 95% in each independent snapshot.
         $r.NodeWorkload[1].VM.PeakCPU = 95
+        $r.NodeWorkload[1].VM.AverageCPU = (90 - 2 + 95) / 60
         Test-SHIRGate $r -StrictTelemetry | Should -BeTrue
         $r.NodeWorkload[0].VM.PeakCPU = 95
+        $r.NodeWorkload[0].VM.AverageCPU = (90 - 2 + 95) / 60
         Test-SHIRGate $r -AllowPartial -StrictTelemetry | Should -BeFalse
         # Prior to 2.35 the two reads of the same VM were independent.
         $r.ModuleVersion = '2.34.0'
@@ -96,6 +133,32 @@ Describe 'Daily evidence after JSON import' {
         $r = $json | ConvertFrom-Json
         $r.VM.P95CPU = 95
         Test-SHIRGate $r -AllowPartial | Should -BeFalse
+    }
+
+    It 'rejects unattainable means even when a mapped VM matches its primary' {
+        foreach ($hash in $true, $false) {
+            $r = $json | ConvertFrom-Json -AsHashtable:$hash
+            $policy = @{thresholds=@{cpuWarningPercent=80}}
+            foreach ($vm in $r.VM, $r.NodeWorkload[0].VM) {
+                $vm.PeakCPU = 72
+                $vm.P95CPU = 3
+            }
+            foreach ($mean in ((72+3*3)/60), ((57*3+3*72)/60)) {
+                $r.VM.AverageCPU = $r.NodeWorkload[0].VM.AverageCPU = $mean
+                (Test-SHIRPolicy $r $policy).State | Should -Be Pass
+                Test-SHIRGate $r -StrictTelemetry | Should -BeTrue
+            }
+            foreach ($mean in 0.5, 1.34, 6.46) {
+                $r.VM.AverageCPU = $r.NodeWorkload[0].VM.AverageCPU = $mean
+                (Test-SHIRPolicy $r $policy).State | Should -Be Unknown
+                Test-SHIRGate $r -AllowPartial | Should -BeFalse
+            }
+            $r.VM.P95CPU = $r.NodeWorkload[0].VM.P95CPU = $null
+            $r.VM.AverageCPU = $r.NodeWorkload[0].VM.AverageCPU = 1.2
+            Test-SHIRGate $r -StrictTelemetry | Should -BeTrue
+            $r.VM.AverageCPU = $r.NodeWorkload[0].VM.AverageCPU = 1.19
+            Test-SHIRGate $r -StrictTelemetry | Should -BeFalse
+        }
     }
 
     It 'uses ordinal VM power labels for health and gate decisions' {

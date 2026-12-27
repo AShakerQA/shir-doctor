@@ -35,6 +35,8 @@ Describe 'Factory evidence after a JSON round trip' {
     }
 
     It 'rejects reversed runs but accepts the same instant at a different offset' {
+        # A zero-length parent needs its child at the same instant.
+        $p.Copies[0].StartUtc = $p.Copies[0].EndUtc
         $p.ObservedRuns[0].Start = '2026-01-15T02:00:00+01:00'
         Test-SHIRGate $report | Should -BeTrue
         $p.ObservedRuns[0].Start = '2026-01-15T02:00:00.0000001+01:00'

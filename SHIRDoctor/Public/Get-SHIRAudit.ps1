@@ -27,9 +27,10 @@ function Get-SHIRAudit {
         }
         [pscustomobject]$row
     }
-    $online = if (Test-SHIRNodeInventory $Report) { @($Report.Nodes | Where-Object { Test-SHIROnlineStatus $_.Status }).Count }
+    $inventory = Get-SHIRNodeInventory $Report
+    $redundant = if ($inventory.Minimum -ge 2) { $true } elseif ($inventory -and $inventory.Maximum -lt 2) { $false }
     $versions = @($Report.Nodes.Version | Where-Object { $_ } | Sort-Object -Unique)
-    Format-AuditRow Redundancy $(if ($null -ne $online) { $online -gt 1 }) $online
+    Format-AuditRow Redundancy $redundant $inventory.Exact
     Format-AuditRow ConsistentVersions $(if ($Report.Nodes -and !@($Report.Nodes | Where-Object { !$_.Version }).Count) { $versions.Count -eq 1 }) $versions.Count
     Format-AuditRow Guest $(if ($Report.Requested.Guest) { $Report.Components.Guest -eq 'Observed' }) $Report.Components.Guest
     try {
@@ -41,8 +42,8 @@ function Get-SHIRAudit {
     try {
         $rules = @(Get-SHIRFactoryAlert $id $scope $Context)
         foreach ($signal in 'AvailableNodeNumber', 'QueueLength', 'CpuPercentage', 'AvailableMemory', 'AverageTaskPickupDelay') {
-            $matchesForMetric = @($rules | Where-Object { "IntegrationRuntime$signal" -in $_.Criteria.MetricName })
-            $routed = @($matchesForMetric | Where-Object { $_.Actions.ActionGroupId -or $_.Action.ActionGroupId -or $_.ActionGroupId })
+            $matchesForMetric = @($rules | Where-Object { Test-SHIRAlertMetric $_ $signal })
+            $routed = @($matchesForMetric | Where-Object { Test-SHIRAlertReference $_ })
             Format-AuditRow "Alert/$signal" ($routed.Count -gt 0) "$($routed.Count) with action group / $($matchesForMetric.Count) candidates"
         }
     }

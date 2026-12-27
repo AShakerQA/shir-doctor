@@ -28,17 +28,9 @@ function Test-SHIRPolicy {
                 }
             }
             minimumOnlineNodes {
-                if ($null -eq $Report.Nodes -or $Report.CollectionErrors.Metric -contains 'Nodes') { break }
-                if (!(Test-SHIRNodeIdentity $Report.Nodes -RequireNames)) { break }
-                $online = $unknown = 0
-                foreach ($node in $Report.Nodes) {
-                    if (Test-SHIROnlineStatus $node.Status) { $online++ }
-                    elseif ($node.Status -isnot [string] -or !$node.Status.Trim()) { $unknown++ }
-                }
-                # Missing statuses can improve the count only up to this bound.
-                # Keep the exact observation null until all statuses are known.
-                if (!$unknown) { $value = $online }
-                elseif ($online + $unknown -lt $limit) { $shortfall = $true }
+                $inventory = Get-SHIRNodeInventory $Report -RequireNames
+                $value = $inventory.Exact
+                $shortfall = $null -ne $inventory -and $inventory.Maximum -lt $limit
             }
             maximumFailurePercent {
                 # Standalone callers may supply untyped summaries. Check both
@@ -57,7 +49,7 @@ function Test-SHIRPolicy {
                 if ($p.Copies -and (Test-SHIRPipelineWindow $Report)) {
                     # Missing measurements can conceal a larger maximum, but
                     # cannot undo an observed breach of an upper bound.
-                    $partial = [bool]$p.Incomplete
+                    $partial = $p.Incomplete -or $Report.Gaps -contains 'Pipeline detail incomplete'
                     $peak = $null
                     foreach ($copy in $p.Copies) {
                         $seconds = $copy.QueueSeconds

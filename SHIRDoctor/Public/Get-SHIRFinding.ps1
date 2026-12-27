@@ -19,7 +19,7 @@ function Get-SHIRFinding {
     $assessment = $Report.Assessment
     $cpu = $assessment.Summary | Where-Object Name -EQ CpuPercentage
     $memory = $assessment.Summary | Where-Object Name -EQ AvailableMemory
-    $online = @($Report.Nodes | Where-Object { Test-SHIROnlineStatus $_.Status })
+    $inventory = Get-SHIRNodeInventory $Report
     if ($cpu.Samples -ge 60 -and $null -ne $cpu.Min -and $cpu.Min -eq $cpu.Max) {
         Format-Finding SHIR001 Warning 'Flat runtime CPU' @{
             Percent = $cpu.Min
@@ -38,7 +38,7 @@ function Get-SHIRFinding {
             Rejected = $memory.Invalid
         } 'Check the host counters and Integration Runtime log. Verify service access separately.'
     }
-    if ($online.Count -eq 1) {
+    if ($inventory.Exact -eq 1) {
         Format-Finding SHIR004 Advisory 'One online node' @{
             Online = 1
             Registered = $Report.Nodes.Count

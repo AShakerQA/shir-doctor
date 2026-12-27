@@ -19,14 +19,14 @@ function Get-SHIRPlan {
         if ($PSBoundParameters.ContainsKey($key)) { $rates[$key] = $PSBoundParameters[$key] }
     }
     $cost = Get-SHIRCost @rates
-    $known = Test-SHIRNodeInventory $Report
-    $online = @(if ($known) { $Report.Nodes | Where-Object { Test-SHIROnlineStatus $_.Status } })
+    $inventory = Get-SHIRNodeInventory $Report
     $remaining = $null
-    if ($online.Count -and !@($online | Where-Object { !(Test-SHIRJobSnapshot $_) -or $_.Jobs -gt $_.Limit }).Count) {
-        $limits = $online | Measure-Object Limit -Sum -Maximum
-        $remaining = $limits.Sum - $limits.Maximum - ($online | Measure-Object Jobs -Sum).Sum
+    # Only online limits survive, but work on every registered node needs a slot.
+    if ($inventory.Exact -gt 0 -and !@($Report.Nodes | Where-Object { !(Test-SHIRJobSnapshot $_) -or $_.Jobs -gt $_.Limit }).Count) {
+        $limits = $inventory.Online | Measure-Object Limit -Sum -Maximum
+        $remaining = $limits.Sum - $limits.Maximum - ($Report.Nodes | Measure-Object Jobs -Sum).Sum
     }
-    $resilience = if (!$known) { 'Unknown' } elseif (!$online.Count) { 'NoOnlineNodes' } elseif ($online.Count -eq 1) { 'SingleNode' }
+    $resilience = if ($null -eq $inventory.Exact) { 'Unknown' } elseif (!$inventory.Exact) { 'NoOnlineNodes' } elseif ($inventory.Exact -eq 1) { 'SingleNode' }
     elseif ($null -eq $remaining) { 'Unknown' } elseif ($remaining -lt 0) { 'SlotDeficit' } else { 'SlotsCoverCurrentJobs' }
     $end = ConvertTo-SHIRUtcDate $Report.EndUtc
     $byDay = @{}

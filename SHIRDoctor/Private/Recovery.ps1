@@ -1,13 +1,35 @@
 function Get-SHIRRecovery($Pipeline) {
-    $known = @($Pipeline.ObservedRuns | Where-Object { $_.GroupId -and $_.RunId })
-    $groups = @(foreach ($group in $known | Group-Object Pipeline, GroupId) {
+    # Keep the two identity components separate, with no culture-dependent
+    # comparison, delimiter collisions or implicit conversion of collections.
+    $pipelines = [hashtable]::new([StringComparer]::OrdinalIgnoreCase)
+    $buckets = [Collections.Generic.List[object]]::new()
+    $known = 0
+    foreach ($run in $Pipeline.ObservedRuns) {
+        $id = $run.GroupId
+        if (($id -isnot [string] -and $id -isnot [guid]) -or !(Test-SHIRAttributionLabel ([string]$id)) -or
+            $null -eq $run.RunId -or
+            $run.RunId.GetType() -notin [string], [guid], [int], [long] -or
+            [string]$run.RunId -cnotmatch '\A[A-Za-z0-9_-]{1,128}\z') { continue }
+        $name = [string]$run.Pipeline
+        if (!$pipelines.ContainsKey($name)) { $pipelines[$name] = [hashtable]::new([StringComparer]::OrdinalIgnoreCase) }
+        $byGroup = $pipelines[$name]
+        if (!$byGroup.ContainsKey([string]$id)) {
+            $byGroup[[string]$id] = [Collections.Generic.List[object]]::new()
+            $buckets.Add($byGroup[[string]$id])
+        }
+        $byGroup[[string]$id].Add($run)
+        $known++
+    }
+    $groups = @(foreach ($group in $buckets) {
             if ($group.Count -lt 2) { continue }
             $valid = $true
             $ids = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-            $ordered = @(foreach ($run in $group.Group) {
+            $ordered = @(foreach ($run in $group) {
                     $begin = ConvertTo-SHIRUtcDate $run.Start
                     $finish = ConvertTo-SHIRUtcDate $run.End
-                    if (!$begin -or !$finish -or $finish -lt $begin -or !$ids.Add([string]$run.RunId) -or
+                    if (!(Test-SHIRAttributionLabel $run.Pipeline) -or
+                        $run.Status -isnot [string] -or [array]::IndexOf($script:shirRunStates, $run.Status) -lt 0 -or
+                        !$begin -or !$finish -or $finish -lt $begin -or !$ids.Add([string]$run.RunId) -or
                         ($null -ne $run.IsLatest -and $run.IsLatest -isnot [bool])) { $valid = $false }
                     [pscustomobject]@{Run=$run; Start=$begin; End=$finish}
                 }) | Sort-Object Start
@@ -49,7 +71,7 @@ function Get-SHIRRecovery($Pipeline) {
         })
     [pscustomobject]@{
         Groups               = $groups
-        RunsWithoutGroup     = $Pipeline.FactoryRuns - $known.Count
+        RunsWithoutGroup     = ($Pipeline.FactoryRuns ?? $Pipeline.ObservedRuns.Count) - $known
         Recovered            = @($groups | Where-Object State -EQ Recovered).Count
         CopiesWithoutAttempt = $Pipeline.Copies.Count - $attempts.Count
         RetryObservations    = @($attempts | Where-Object RetryNumber -GT 0)

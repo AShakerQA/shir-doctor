@@ -31,12 +31,24 @@ function Test-SHIRNodeIdentity($Nodes, [switch]$RequireNames) {
     return $true
 }
 
-function Test-SHIRNodeInventory($Report) {
-    if (!$Report.Nodes -or $Report.CollectionErrors.Metric -contains 'Nodes') { return $false }
-    foreach ($node in $Report.Nodes) {
-        if ($node.Status -isnot [string] -or !$node.Status.Trim()) { return $false }
+function Get-SHIRNodeInventory($Report, [switch]$RequireNames) {
+    # A successful empty read establishes zero. A missing or ambiguous inventory
+    # cannot establish even an upper bound on the number of online workers.
+    if ($null -eq $Report.Nodes -or $Report.CollectionErrors.Metric -contains 'Nodes') { return }
+    # A legacy summary may declare an inventory gap without recording read errors.
+    if (!$Report.Nodes -and $null -eq $Report.CollectionErrors -and $Report.Assessment.Missing -contains 'Nodes') { return }
+    if (!(Test-SHIRNodeIdentity $Report.Nodes -RequireNames:($RequireNames -or $Report.Schema))) { return }
+    $unknown = 0
+    $online = @(foreach ($node in $Report.Nodes) {
+        if (Test-SHIROnlineStatus $node.Status) { $node }
+        elseif ($node.Status -isnot [string] -or !$node.Status.Trim()) { $unknown++ }
+    })
+    @{
+        Minimum = $online.Count
+        Maximum = $online.Count + $unknown
+        Exact   = $(if (!$unknown) { $online.Count })
+        Online  = $online
     }
-    Test-SHIRNodeIdentity $Report.Nodes -RequireNames:([bool]$Report.Schema)
 }
 
 function Test-SHIRJobSnapshot($Node) {
@@ -167,8 +179,18 @@ function Get-SHIRHistoryPipeline($Day) {
     # inspection. Exclude their pipeline figures without losing independent signals.
     $p = $Day.Pipeline
     if (!$p -or !(Test-SHIRPipelineWindow $Day)) { return }
-    $checkCopies = !$p.Incomplete -and $null -ne $p.Copies
-    if (Test-SHIRFactoryEvidence $p -CheckCopies:$checkCopies -ReportEnd $Day.EndUtc) { $p }
+    if (!$p.Incomplete -and $Day.Gaps -notcontains 'Pipeline detail incomplete' -and
+        (Test-SHIRFactoryEvidence $p -CheckCopies -ReportEnd $Day.EndUtc)) { return $p }
+    # A missing inspection invalidates transfer comparisons, but the factory
+    # outcomes can still be independently reconciled. Never edit a saved day.
+    if (Test-SHIRFactoryEvidence $p -ReportEnd $Day.EndUtc) {
+        @{
+            Incomplete = $true
+            FactorySucceeded = $p.FactorySucceeded
+            FactoryFailures = $p.FactoryFailures
+            SuccessPercent = $p.SuccessPercent
+        }
+    }
 }
 
 function Test-SHIRHistoryMinute($Day, $Row) {
@@ -179,8 +201,8 @@ function Test-SHIRHistoryMinute($Day, $Row) {
         $Day.Assessment.Missing -contains "$($Row.Name) validity") { return $false }
     # Standalone callers may supply only the statistic they need. Daily snapshots
     # carry the whole range, including a count of rejected observations.
-    if ($Day.Schema -eq 2) {
-        if ($Row.Definition -cne 'minute-v1' -or !(Test-SHIRMeasurement $Row.Invalid -Whole)) { return $false }
+    if ($Day.Schema -eq 2 -and ($Row.Definition -cne 'minute-v1' -or !(Test-SHIRMeasurement $Row.Invalid -Whole))) { return $false }
+    if ($Day.Schema -eq 2 -or ($null -ne $Row.Min -and $null -ne $Row.Mean -and $null -ne $Row.Max)) {
         if (!(Test-SHIRMetricRange $Row 1440)) { return $false }
         if ($Row.Name -eq 'CpuPercentage' -and $Row.Min -eq $Row.Max) { return $false }
     }

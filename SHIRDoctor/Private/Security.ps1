@@ -13,6 +13,21 @@ function Test-SHIRMeasurement {
     return [SHIRMeasurement]::IsValid($Value, $Whole)
 }
 
+function Test-SHIRAttributionLabel($Label) {
+    if ($Label -isnot [string] -or [string]::IsNullOrWhiteSpace($Label) -or $Label -match '[\p{Cc}\p{Cf}]') { return $false }
+    # Regex character classes operate on UTF-16 code units. Check supplementary
+    # format characters by scalar value and reject unpaired surrogates.
+    if ($Label -match '\p{Cs}') {
+        for ($i = 0; $i -lt $Label.Length; $i++) {
+            if (![char]::IsSurrogate($Label[$i])) { continue }
+            if (![char]::IsSurrogatePair($Label, $i) -or
+                [char]::GetUnicodeCategory($Label, $i) -eq [Globalization.UnicodeCategory]::Format) { return $false }
+            $i++
+        }
+    }
+    return $true
+}
+
 function Assert-SHIRLocalPath {
     param([string]$Path)
     $provider = $drive = $null
@@ -35,8 +50,8 @@ function ConvertTo-SHIRRedactedSummary {
     $summary = [ordered]@{
         Health       = $health
         Complete     = $Report.Complete
-        OnlineNodes  = $(if ($Report.Nodes -and $Report.Assessment.Missing -notcontains 'Node status') {
-                @($Report.Nodes | Where-Object { Test-SHIROnlineStatus $_.Status }).Count
+        OnlineNodes  = $(if ($Report.Assessment.Missing -notcontains 'Node status') {
+                (Get-SHIRNodeInventory $Report).Exact
             })
         EvidenceGaps = @($Report.Gaps ?? @()).Count
     }

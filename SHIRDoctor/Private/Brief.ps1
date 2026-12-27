@@ -73,7 +73,7 @@ function Get-SHIRBriefEvidence($Day) {
         RuntimeCPU = $summary.CpuPercentage
         Queue = $summary.QueueLength
         VMCPU = $Day.VM.PeakCPU
-        Online = @($Day.Nodes | Where-Object { Test-SHIROnlineStatus $_.Status }).Count
+        Online = (Get-SHIRNodeInventory $Day).Exact
         Failures = $Day.Pipeline.FactoryFailures
         Finished = $finished
     }

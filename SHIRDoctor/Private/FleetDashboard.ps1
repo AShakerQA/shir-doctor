@@ -23,7 +23,7 @@ function Get-SHIRFleetRow($Day, $Label) {
         Target       = $Label
         Health       = ($Day.Assessment.Health ?? 'Unknown')
         Complete     = [bool]$Day.Complete
-        Online       = $(if ($Day.Nodes) { @($Day.Nodes | Where-Object { Test-SHIROnlineStatus $_.Status }).Count })
+        Online       = (Get-SHIRNodeInventory $Day).Exact
         Availability = $Day.Availability.ObservedPercent
         VMCPU        = $Day.VM.PeakCPU
         PeakQueue    = ($Day.Assessment.Summary | Where-Object Name -EQ QueueLength).Max
