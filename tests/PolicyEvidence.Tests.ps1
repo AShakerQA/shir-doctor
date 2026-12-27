@@ -48,7 +48,7 @@ Describe 'Policy evidence at public boundaries' {
             $status = 'online'
             $delay = 31
             $otherDelay = 5
-            function Invoke-SHIRRead($Command, $Arguments) {
+            Mock Invoke-SHIRRead {
                 switch ($Command) {
                     Get-AzMetric {
                         @{Data=@(foreach ($i in 0..59) {
