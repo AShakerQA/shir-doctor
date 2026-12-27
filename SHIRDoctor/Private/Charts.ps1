@@ -27,7 +27,8 @@ function Resolve-SHIRHourlySeries($Day, $Name) {
     $start = $end.AddHours(-$hours)
     $summary = @($Day.Assessment.Summary | Where-Object Name -EQ $Name)
     $range = $summary.Count -eq 1 -and ($Day.Schema -eq 2 -or $null -ne $summary[0].Min)
-    $validSummary = $summary.Count -le 1 -and (!$range -or (Test-SHIRMetricRange $summary[0] ($hours * 60)))
+    $validSummary = $summary.Count -le 1 -and !(Test-SHIREvidenceConflict $summary) -and
+        (!$range -or (Test-SHIRMetricRange $summary[0] ($hours * 60)))
     $consistent = $validSummary
     $rows = [object[]]::new($hours)
     $position = -1
@@ -65,6 +66,8 @@ function Resolve-SHIRHourlySeries($Day, $Name) {
     }
     if ($position -lt 0) { return }
     $count = $weighted = 0.0
+    $daily = $summary[0]
+    $canReachMin = $canReachMax = $false
     $missing = 0
     for ($i = 0; $i -lt $hours; $i++) {
         if (!$rows[$i]) {
@@ -73,15 +76,28 @@ function Resolve-SHIRHourlySeries($Day, $Name) {
         }
         elseif ($rows[$i].Samples) {
             $count += $rows[$i].Samples
-            $weighted += [double]$rows[$i].Mean * $rows[$i].Samples
+            $total = [double]$rows[$i].Mean * $rows[$i].Samples
+            $weighted += $total
+            if ($consistent -and $range) {
+                # An observed maximum must fit in at least one hour when
+                # every other sample is at the minimum, and vice versa.
+                $others = [double]$rows[$i].Samples - 1
+                if ($total -ge ($daily.Max + $others * $daily.Min) * (1 - 1e-10)) { $canReachMax = $true }
+                if ($total -le ($daily.Min + $others * $daily.Max) * (1 + 1e-10)) { $canReachMin = $true }
+            }
         }
     }
     if ($consistent -and $range) {
-        $daily = $summary[0]
         $remaining = $daily.Samples - $count
+        # A missing hour may carry either extremum, but the residual sum
+        # and count must accommodate every endpoint still to be placed.
+        $spread = [double]$daily.Max - $daily.Min
+        $needed = 0
         $low = $weighted + $remaining * [double]$daily.Min
         $high = $weighted + $remaining * [double]$daily.Max
-        if ($remaining -lt 0 -or $remaining -gt 60 * $missing -or
+        if ($spread -gt 0 -and !$canReachMax) { $needed++; $low += $spread }
+        if ($spread -gt 0 -and !$canReachMin) { $needed++; $high -= $spread }
+        if ($remaining -lt $needed -or $remaining -gt 60 * $missing -or
             ($daily.Samples -and !(Test-SHIRMeanRange ([double]$daily.Mean * $daily.Samples) $low $high))) {
             # No individual row can be identified as the source of the disagreement.
             $consistent = $false

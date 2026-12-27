@@ -289,5 +289,189 @@ Describe 'Cross-function history and pressure decisions' {
             $old.Hourly[0].Samples = 31
             Test-SHIRGate $old -AllowPartial | Should -BeFalse
         }
+
+        It 'requires proven adjacent hours of pressure and permits a missing minute to interrupt the run' {
+            $cpu = $old.Assessment.Summary[0]
+            $cpu.Max = 90
+            $cpu.Mean = (120 * 90 + 1320 * 2) / 1440
+            $old.Assessment.Health = 'Warning'
+            $old | Add-Member -NotePropertyName Hourly -NotePropertyValue @(foreach ($i in 0..23) {
+                @{Name='CpuPercentage'; StartUtc=$old.StartUtc.AddHours($i); Samples=60; Mean=$(if ($i -lt 2) {90} else {2})}
+            })
+            $pressure = $old.Capacity.Pressure[0]
+            $pressure.LongestQueuedPressureMinutes = 1
+            $old.Findings = @(Get-SHIRFinding $old)
+            Test-SHIRGate $old -StrictTelemetry | Should -BeFalse
+            (Get-SHIRPlan $today $prior).VerifiedWindows | Should -Be 7
+            (Get-SHIRBrief $today $prior).Comparison | Should -Be Unavailable
+            $old.Capacity.State = 'SustainedPressure'
+            $pressure.LongestQueuedPressureMinutes = 120
+            $old.Findings = @(Get-SHIRFinding $old)
+            $old.Findings.RuleId | Should -Contain SHIR005
+            ((ConvertTo-SHIRMarkdown $old) -join '') | Should -Match 'SHIR005'
+            $pressure.LongestQueuedPressureMinutes = 119
+            Test-SHIRGate $old -AllowPartial | Should -BeFalse
+            @(Get-SHIRFinding $old).RuleId | Should -Not -Contain SHIR005
+            (Get-SHIRDashboard $today $prior 7).Rows[-2].Rules | Should -Not -Contain SHIR005
+            ((Format-SHIRPlanningSection $old $true) -join '') | Should -Match 'Queued pressure</dt><dd>Unknown'
+            ((Format-SHIRAttention $old $true) -join '') | Should -Not -Match 'SHIR005|119 consecutive'
+            ((ConvertTo-SHIRMarkdown $old) -join '') | Should -Not -Match 'SHIR005'
+            $pressure.LongestQueuedPressureMinutes = 120
+            Test-SHIRGate $old -StrictTelemetry | Should -BeTrue
+            (Get-SHIRBrief $today $prior).Resolved | Should -Contain SHIR005
+            (Get-SHIRPlan $today $prior).State | Should -Be IsolatedPressure
+            $old.Hourly[0].Samples = 59
+            $cpu.Samples = $pressure.MatchedMinutes = 1439
+            $cpu.Mean = (119 * 90 + 1320 * 2) / 1439
+            Test-SHIRGate $old -StrictTelemetry | Should -BeFalse
+            $pressure.LongestQueuedPressureMinutes = 60
+            Test-SHIRGate $old -StrictTelemetry | Should -BeTrue
+            (Get-SHIRPlan $today $prior).State | Should -Be IsolatedPressure
+        }
+
+        It 'counts every CPU minute at the warning maximum and no queue minutes at a zero mean' {
+            $cpu = $old.Assessment.Summary[0]
+            $cpu.Max = 85
+            $cpu.Mean = (60 * 85 + 1380 * 2) / 1440
+            $old.Assessment.Health = 'Warning'
+            $old | Add-Member -NotePropertyName Hourly -NotePropertyValue @(foreach ($i in 0..23) {
+                @{Name='CpuPercentage'; StartUtc=$old.StartUtc.AddHours($i); Samples=60; Mean=$(if (!$i) {85} else {2})}
+            })
+            $pressure = $old.Capacity.Pressure[0]
+            $pressure.LongestQueuedPressureMinutes = 1
+            Test-SHIRGate $old -StrictTelemetry | Should -BeFalse
+            (Get-SHIRPlan $today $prior).VerifiedWindows | Should -Be 7
+            (Get-SHIRBrief $today $prior).Comparison | Should -Be Unavailable
+
+            $pressure.LongestQueuedPressureMinutes = 60
+            $old.Capacity.State = 'SustainedPressure'
+            $old.Capacity.Recommendations = @('Review overlapping workloads and capacity during sustained queued pressure.')
+            Test-SHIRGate $old -StrictTelemetry | Should -BeTrue
+            ((ConvertTo-SHIRMarkdown $old) -join '') | Should -Match 'Capacity: SustainedPressure.*Review overlapping'
+            $queue = $old.Assessment.Summary[3]
+            $queue.Min = 0
+            $queue.Mean = (1380 * 2) / 1440
+            $old.Hourly += @(foreach ($i in 0..23) {
+                @{Name='QueueLength'; StartUtc=$old.StartUtc.AddHours($i); Samples=60; Mean=$(if (!$i) {0} else {2})}
+            })
+            Test-SHIRGate $old -StrictTelemetry | Should -BeFalse
+            (Get-SHIRPlan $today $prior).VerifiedWindows | Should -Be 7
+            $markdown = (ConvertTo-SHIRMarkdown $old) -join ''
+            $markdown | Should -Match 'Capacity: Unknown'
+            $markdown | Should -Not -Match 'Review overlapping'
+            ((Format-SHIRPlanningSection $old $true) -join '') | Should -Not -Match 'Review overlapping'
+            $pressure.LongestQueuedPressureMinutes = 0
+            $old.Capacity.State = 'NoSustainedPressure'
+            Test-SHIRGate $old -StrictTelemetry | Should -BeTrue
+            ((ConvertTo-SHIRMarkdown $old) -join '') | Should -Not -Match 'Review overlapping'
+        }
+
+        It 'reconciles both extrema with hourly totals, including the residual for a missing hour' {
+            $q = $old.Assessment.Summary[3]
+            $q.Min = 1.98
+            $q.Max = 20
+            $old | Add-Member -NotePropertyName Hourly -NotePropertyValue @(foreach ($i in 0..23) {
+                @{Name='QueueLength'; StartUtc=$old.StartUtc.AddHours($i); Samples=60; Mean=2}
+            })
+            foreach ($field in 'Max','Min') {
+                if ($field -eq 'Min') { $q.Min = 0; $q.Max = 2.02 }
+                Test-SHIRGate $old -StrictTelemetry | Should -BeFalse
+                (Get-SHIROutlook $today $prior 85 10)[1].Days | Should -Be 7
+                (Get-SHIRPlan $today $prior).VerifiedWindows | Should -Be 7
+                (Get-SHIRTrend $today $prior | Where-Object Name -EQ QueueLength).State | Should -Be Unknown
+            }
+            $old.Hourly = $old.Hourly[0..22]
+            Test-SHIRGate $old -StrictTelemetry | Should -BeFalse
+            $q.Mean = (23 * 60 * 2 + 59 * 2.02) / 1440
+            Test-SHIRGate $old -StrictTelemetry | Should -BeTrue
+            (Get-SHIROutlook $today $prior 85 10)[1].Days | Should -Be 8
+        }
+
+        It 'treats conflicts as stronger than a saved verified flag while retaining unrelated observations' {
+            $old.Assessment.Summary[3].Conflicts = 1
+            foreach ($table in $true, $false) {
+                $prior[0] = $old | ConvertTo-Json -Depth 16 | ConvertFrom-Json -AsHashtable:$table
+                Test-SHIRGate $prior[0] -AllowPartial | Should -BeFalse
+                (Get-SHIRBrief $today $prior).Comparison | Should -Be Unavailable
+                (Get-SHIRPlan $today $prior).VerifiedWindows | Should -Be 7
+                (Get-SHIROutlook $today $prior 85 10)[1].Days | Should -Be 7
+                foreach ($command in 'Compare-SHIRBaseline','Get-SHIRTrend') {
+                    $result = & $command $today $prior
+                    ($result | Where-Object Name -EQ QueueLength).Days | Should -Be 6
+                    ($result | Where-Object Name -EQ CpuPercentage).Days | Should -Be 7
+                }
+            }
+        }
+
+        It 'never interprets an unsupported explicit schema as an older standalone shape' {
+            $old.StartUtc = $null
+            $old.Capacity.State = 'SustainedPressure'
+            $old.Capacity.Pressure = @()
+            foreach ($schema in 3, 1, '2', $null) {
+                $old.Schema = $schema
+                Test-SHIRGate $old | Should -BeFalse
+                (Get-SHIRDashboard $today $prior 7).Rows[-2].Available | Should -BeFalse
+                (Get-SHIRPlan $today $prior).VerifiedWindows | Should -Be 7
+                (Get-SHIROutlook $today $prior 85 10)[1].Days | Should -Be 7
+                (Get-SHIRTrend $today $prior | Where-Object Name -EQ QueueLength).Days | Should -Be 6
+            }
+        }
+
+        It 'recomputes failover from workers and rejects stale slot claims without modifying the saved report' {
+            foreach ($node in $old.Nodes) { $node.Jobs = 4 }
+            $old.Capacity.AvailableSlots = 8
+            $old | Add-Member -NotePropertyName Plan -NotePropertyValue (Get-SHIRPlan $old)
+            Test-SHIRGate $old -StrictTelemetry | Should -BeTrue
+            foreach ($table in $true,$false) {
+                $saved = $old | ConvertTo-Json -Depth 16 | ConvertFrom-Json -AsHashtable:$table
+                $saved.Capacity.OnlineNodes = 9
+                $saved.Capacity.AvailableSlots = 99
+                Test-SHIRGate $saved -AllowPartial | Should -BeFalse
+                $saved.Nodes[0].Jobs = 8
+                (Get-SHIRCapacity $saved).AvailableSlots | Should -Be 4
+                (Get-SHIRPlan $saved).SlotsAfterLargestLoss | Should -Be -4
+                $html = (Format-SHIRPlanningSection $saved $true) -join ''
+                $html | Should -Match 'Online nodes</dt><dd>2</dd>.*Free slots now</dt><dd>4</dd>'
+                $html | Should -Match 'Slot Deficit.*Slots after largest loss</dt><dd>-4</dd>'
+                $saved.Capacity.AvailableSlots | Should -Be 99
+                $saved.Capacity.OnlineNodes = 2
+                $saved.Capacity.AvailableSlots = 4
+                Test-SHIRGate $saved -StrictTelemetry | Should -BeFalse
+                $saved.Plan = Get-SHIRPlan $saved
+                Test-SHIRGate $saved -StrictTelemetry | Should -BeTrue
+            }
+        }
+
+        It 'withholds primary CPU when two copies of one VM read disagree' {
+            foreach ($day in $days) {
+                $day.Requested.VM = $day.Requested.NodeWorkload = $true
+                $day.ComparisonProfile = '[85,85,10,0,0,"rg","host","",["a:8","b:8"]]'
+                $day | Add-Member -NotePropertyMembers @{VMName='host'; VMResourceGroup='rg'}
+                $day.VM = @{Power='PowerState/running'; CPUSamples=1440; PeakCPU=40; AverageCPU=40; CollectionErrors=@(); IO=@{}}
+                foreach ($name in 'Disk Read Bytes','Disk Write Bytes','Network In Total','Network Out Total') {
+                    $day.VM.IO[$name] = @{Samples=1440; Bytes=1}
+                }
+                $day | Add-Member -NotePropertyName NodeWorkload -NotePropertyValue @(foreach ($node in $day.Nodes) {
+                    @{Node=$node.Name; Status='Online'; Limit=8; Jobs=1; Verified=$true; Metrics=$day.Assessment.Summary[0..1]}
+                })
+                $day.NodeWorkload[0].VMName = 'HOST'
+                $day.NodeWorkload[0].VM = $day.VM.Clone()
+            }
+            $policy = @{thresholds=@{cpuWarningPercent=85}}
+            Test-SHIRGate $old -StrictTelemetry | Should -BeTrue
+            (Test-SHIRPolicy $old $policy).State | Should -Be Pass
+            (Get-SHIROutlook $today $prior 85 10)[0].Days | Should -Be 8
+            $old.NodeWorkload[0].VM.PeakCPU = 95
+            $old.NodeWorkload[0].VM.AverageCPU = (1439 * 40 + 95) / 1440
+            foreach ($table in $true, $false) {
+                $prior[0] = $old | ConvertTo-Json -Depth 16 | ConvertFrom-Json -AsHashtable:$table
+                Test-SHIRGate $prior[0] -AllowPartial | Should -BeFalse
+                (Test-SHIRPolicy $prior[0] $policy).State | Should -Be Unknown
+                (Get-SHIRDashboard $today $prior 7).Rows[-2].CPU | Should -BeNullOrEmpty
+                (Get-SHIROutlook $today $prior 85 10)[0].Days | Should -Be 7
+                (Get-SHIRTrend $today $prior | Where-Object Name -EQ VMMeanCPU).State | Should -Be Unknown
+                (Get-SHIRBrief $today $prior).Comparison | Should -Be Unavailable
+            }
+        }
     }
 }

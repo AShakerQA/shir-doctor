@@ -1,6 +1,6 @@
 function Get-SHIRDailyCPU($Day, $Report, [switch]$Peak) {
     $vm = $Day.VM
-    if (!$vm -or $Day.VMName -ne $Report.VMName -or $Day.VMResourceGroup -ne $Report.VMResourceGroup -or
+    if (!$vm -or !(Test-SHIRCPUAgreement $Day) -or $Day.VMName -ne $Report.VMName -or $Day.VMResourceGroup -ne $Report.VMResourceGroup -or
         !(Test-SHIRMeasurement $vm.CPUSamples -Whole) -or $vm.CPUSamples -lt (Get-SHIRMinimumSampleCount 24) -or
         $vm.CPUSamples -gt 1440 -or $vm.CollectionErrors.Metric -contains 'Percentage CPU') { return }
     if (($Day.Schema -eq 2 -or $null -ne $vm.PeakCPU) -and (!(Test-SHIRMeasurement $vm.PeakCPU) -or $vm.PeakCPU -gt 100 -or
@@ -19,38 +19,7 @@ function Get-SHIRDailyWritesGiB($Pipeline) {
 }
 
 function Get-SHIRDailyRate($Pipeline) {
-    $rate = $Pipeline.WeightedBytesPerSecond
-    if ($Pipeline.Incomplete -or !(Test-SHIRMeasurement $rate)) { return }
-    # Legacy summaries can omit copy detail. When present, only timed writes
-    # contribute to the rate, independently of the total volume.
-    if ($null -ne $Pipeline.Copies) {
-        $bytes = $seconds = 0.0
-        $timed = 0
-        foreach ($copy in $Pipeline.Copies) {
-            if ($copy.Status -ne 'Succeeded' -or $null -eq $copy.Seconds -or $null -eq $copy.Bytes) { continue }
-            if (![SHIRMeasurement]::IsValid($copy.Seconds, $false) -or ![SHIRMeasurement]::IsValid($copy.Bytes, $true)) { return }
-            if (!$copy.Seconds) { continue }
-            $timed++
-            $bytes += $copy.Bytes
-            $seconds += $copy.Seconds
-        }
-        if ($null -ne $Pipeline.TimedCopies -and (!(Test-SHIRMeasurement $Pipeline.TimedCopies -Whole) -or
-            $Pipeline.TimedCopies -ne $timed)) { return }
-        if (!$timed -or [math]::Abs($bytes / $seconds - $rate) -gt $rate * 1e-12) { return }
-    }
-    $rate
-}
-
-function Get-SHIRDailySuccess($Pipeline) {
-    $percent = $Pipeline.SuccessPercent
-    if (!(Test-SHIRMeasurement $percent) -or $percent -gt 100) { return }
-    $good = $Pipeline.FactorySucceeded
-    $bad = $Pipeline.FactoryFailures
-    if ($null -ne $good -or $null -ne $bad) {
-        if (!(Test-SHIRMeasurement $good -Whole) -or !(Test-SHIRMeasurement $bad -Whole) -or
-            !($good + $bad) -or [math]::Round(100.0 * $good / ($good + $bad), 2) -ne $percent) { return }
-    }
-    $percent
+    if (!$Pipeline.Incomplete -and (Test-SHIRWriteRate $Pipeline)) { $Pipeline.WeightedBytesPerSecond }
 }
 
 function Test-SHIRAvailabilityRange($Row, $Availability) {
@@ -124,7 +93,7 @@ function Get-SHIRDailyAvailability($Day) {
             [math]::Round(100.0 * $a.OnlineMinutes / $known, 4) -ne $a.ObservedPercent -or
             !(Test-SHIRAvailabilityBreakdown $Day)) { return }
         $rows = @($Day.Assessment.Summary | Where-Object Name -EQ AvailableNodeNumber)
-        if ($rows.Count -gt 1) { return }
+        if ($rows.Count -gt 1 -or (Test-SHIREvidenceConflict $rows)) { return }
         if ($rows.Count -and ($Day.Schema -eq 2 -or ($null -ne $rows[0].Min -and $null -ne $rows[0].Mean -and
             $null -ne $rows[0].Max)) -and !(Test-SHIRAvailabilityRange $rows[0] $a)) { return }
     }
@@ -150,7 +119,7 @@ function Get-SHIRDashboard($Report, $History, $Days) {
             $day = $index[$age]
             $p = Get-SHIRHistoryPipeline $day
             $rate = Get-SHIRDailyRate $p
-            $codes = @($day.Findings.RuleId | Where-Object {
+            $codes = @((Get-SHIRSupportedFinding $day).RuleId | Where-Object {
                     $_ -and ($_ -ne 'ADF001' -or $p) -and ($_ -ne 'ADF002' -or ($p -and !$p.Incomplete))
                 } | Sort-Object -Unique)
             [pscustomobject]@{

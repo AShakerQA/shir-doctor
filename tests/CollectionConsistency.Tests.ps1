@@ -19,7 +19,12 @@ Describe 'Collection, policy and replay use the same observations' {
                 switch ($Command) {
                     Get-AzDataFactoryV2IntegrationRuntime { $fixture.Roster }
                     Get-AzDataFactoryV2IntegrationRuntimeMetric { $fixture.Snapshot }
-                    Get-AzVM { @{Name=$fixture.VMName;ResourceGroupName=$fixture.Group;Statuses=@(foreach ($state in $fixture.Power) { @{Code=$state} })} }
+                    Get-AzVM {
+                        @{Name=$fixture.VMName;ResourceGroupName=$fixture.Group;Id=$fixture.VMId
+                            Statuses=@(foreach ($state in $fixture.Power) { @{Code=$state} })
+                            HardwareProfile=@{VmSize='Standard_D2'}}
+                    }
+                    Get-AzVMExtension { $fixture.Extensions }
                     Get-AzMetric {
                         foreach ($metric in $Arguments.MetricName) {
                             $data = @(foreach ($i in 0..59) {
@@ -151,11 +156,128 @@ Describe 'Collection, policy and replay use the same observations' {
             $r.Nodes[0].Jobs | Should -BeNullOrEmpty
         }
 
-        It 'withholds a version verdict for absent or whitespace-only versions' {
-            $workers[0].Version = ' '
-            (Test-SHIRConfiguration rg factory ir -Context $context).VersionState | Should -Be Unknown
+        It 'derives version findings, configuration and audit from the same scalar observations' {
+            foreach ($case in @(
+                @{Version='5'; State='Consistent'; Audit='Observed'}
+                @{Version='6'; State='Drift'; Audit='Review'}
+                @{Version=$null; State='Unknown'; Audit='Unknown'}
+                @{Version='  '; State='Unknown'; Audit='Unknown'}
+                @{Version="6$([char]0x200b)"; State='Unknown'; Audit='Unknown'}
+                @{Version=@('6'); State='Unknown'; Audit='Unknown'}
+            )) {
+                $workers[0].Version = $case.Version
+                (Test-SHIRConfiguration rg factory ir -Context $context).VersionState | Should -Be $case.State
+                $r = Invoke-SHIRDailyReport rg factory ir @options -IncludeAudit
+                ($r.Audit | Where-Object Check -EQ ConsistentVersions).State | Should -Be $case.Audit
+                ($r.Findings.RuleId -contains 'SHIR006') | Should -Be ($case.State -eq 'Drift')
+            }
+        }
+
+        It 'keeps proved version drift when another worker has no readable version' {
+            $workers[0].Version = '6'
+            $third = @{NodeName='third';Status='Online';Version='  ';ConcurrentJobsRunning=1;ConcurrentJobsLimit=4}
+            $fixture.Roster.Nodes = $fixture.Snapshot.Nodes = $workers + $third
+            (Test-SHIRConfiguration rg factory ir -Context $context).VersionState | Should -Be Drift
             $r = Invoke-SHIRDailyReport rg factory ir @options -IncludeAudit
-            ($r.Audit | Where-Object Check -EQ ConsistentVersions).State | Should -Be Unknown
+            ($r.Audit | Where-Object Check -EQ ConsistentVersions).State | Should -Be Review
+            ($r.Findings | Where-Object RuleId -EQ SHIR006).Evidence.Versions | Should -Be @('5','6')
+            (Get-SHIRSupportedFinding $r).RuleId | Should -Contain SHIR006
+            foreach ($node in $r.Nodes) { $node.Version = '5' }
+            (Get-SHIRSupportedFinding $r).RuleId | Should -Not -Contain SHIR006
+        }
+
+        It 'reconciles extension rows in both orders before attributing a monitor agent' {
+            $ctx = @{Subscription=@{Id=[guid]::NewGuid()}}
+            $report = @{Target="$($ctx.Subscription.Id)/rg/f";VMName='vm';VMResourceGroup='rg'}
+            $agent = @{ExtensionType='AzureMonitorWindowsAgent';ProvisioningState='Succeeded'}
+            foreach ($case in @(
+                @{Extra=@{ProvisioningState='succeeded'}; Guest='Succeeded'; Audit='Observed'}
+                @{Extra=@{ProvisioningState='Failed'}; Guest='Unknown'; Audit='Unknown'}
+                @{Extra=@{ProvisioningState='private'}; Guest='Unknown'; Audit='Unknown'}
+                @{Extra=@{VMName='another'}; Guest='Unknown'; Audit='Unknown'}
+                @{Extra=@{ResourceGroupName='another'}; Guest='Unknown'; Audit='Unknown'}
+            )) {
+                $other = $agent.Clone()
+                foreach ($key in $case.Extra.Keys) { $other[$key] = $case.Extra[$key] }
+                $fixture.Extensions = @($agent,$other)
+                foreach ($i in 1..2) {
+                    (Get-SHIRGuestHealth rg vm -Context $ctx).Agent | Should -BeExactly $case.Guest
+                    (Get-SHIRAudit $report $ctx | Where-Object Check -EQ MonitorAgent).State | Should -Be $case.Audit
+                    [array]::Reverse($fixture.Extensions)
+                }
+            }
+            $fixture.Extensions = @(@{ExtensionType='AzureMonitorLinuxAgent';ProvisioningState='Failed'})
+            (Get-SHIRGuestHealth rg vm -Context $ctx).Agent | Should -Be Failed
+            (Get-SHIRAudit $report $ctx | Where-Object Check -EQ MonitorAgent).State | Should -Be Review
+        }
+
+        It 'matches VM identity before accepting either size or status and keeps conflicts in an isolated assessment' {
+            $id = '/subscriptions/demo/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/host'
+            foreach ($case in @(
+                @{Name='HOST'; Group='RG'; Id=$id.ToUpperInvariant(); Pass=$true}
+                @{Name='other'; Group='rg'; Id=$id; Pass=$false}
+                @{Name='host'; Group='other'; Id=$id; Pass=$false}
+                @{Name='host'; Group='rg'; Id=$id.Replace('/demo/', '/other/'); Pass=$false}
+            )) {
+                $fixture.VMName = $case.Name
+                $fixture.Group = $case.Group
+                $fixture.VMId = $case.Id
+                $r = Invoke-SHIRDailyReport rg factory ir @options -QueueWarning 1 -IncludeAudit -VMName host
+                $row = $r.Audit | Where-Object Check -EQ VMSize
+                ($row.State -eq 'Observed') | Should -Be $case.Pass
+                ($row.Detail -eq 'Standard_D2') | Should -Be $case.Pass
+                ($r.VM.CollectionErrors.Code -contains 'InvalidVMIdentity') | Should -Be (!$case.Pass)
+                Test-SHIRGate $r -AllowPartial | Should -Be $case.Pass
+                Test-SHIRGate @{Assessment=$r.Assessment} -AllowPartial | Should -Be $case.Pass
+            }
+        }
+
+        It 'retains rejected metric and job identities when a caller keeps only the assessment' {
+            $end = $options.EndUtc
+            $nodes = @(Get-SHIRNode rg factory ir $context)
+            foreach ($kind in 'correct','metric','job','missing') {
+                $fixture.Relabel = if ($kind -eq 'metric') { 'IntegrationRuntimeAvailableMemory' }
+                $metrics = @(Get-SHIRMetric rg factory ir 1 $context $end)
+                $nodes[0].JobError = if ($kind -eq 'job') { 'InvalidNodeIdentity' }
+                if ($kind -eq 'missing') { $metrics[1].Points = @() }
+                $a = Test-SHIRHealth -Metrics $metrics -Nodes $nodes -WindowStart $end.AddHours(-1) -WindowEnd $end -ExpectedSamples 57 -QueueWarning 1
+                $a.Health | Should -Be Warning
+                $json = @{Assessment=$a} | ConvertTo-Json -Depth 8
+                foreach ($table in $true,$false) {
+                    Test-SHIRGate ($json | ConvertFrom-Json -AsHashtable:$table) -AllowPartial | Should -Be ($kind -in 'correct','missing')
+                }
+            }
+        }
+
+        It 'distinguishes rejected identities without worker rows from an ordinary collection gap' {
+            foreach ($roster in @{Name='other';Nodes=$workers}, @{Nodes=@($workers[0],$workers[0])}, @{Nodes=@()}, @{}) {
+                $fixture.Roster = $roster
+                $r = Invoke-SHIRHealthReport rg factory ir @options -QueueWarning 1
+                $gap = !$roster.ContainsKey('Nodes')
+                $r.Assessment.Health | Should -Be Warning
+                Test-SHIRGate $r -AllowPartial | Should -Be $gap
+                Test-SHIRGate @{Assessment=$r.Assessment} -AllowPartial | Should -Be $gap
+            }
+        }
+
+        It 'requests the same complete minutes for direct VM, worker and runtime reads' {
+            $end = $options.EndUtc
+            $partial = $end.AddSeconds(30)
+            $null = Get-SHIRMetric rg factory ir 1 $context $partial
+            $null = Get-SHIRVMHealth rg vm 1 $context $partial
+            $null = Get-SHIRNodeWorkload rg factory ir -Context $context -Nodes @(@{Name='a'}) -LookbackHours 1 -End $partial
+            Should -Invoke Invoke-SHIRRead -Times 10 -Exactly -ParameterFilter {
+                $Command -eq 'Get-AzMetric' -and $Arguments.StartTime -eq $end.AddHours(-1) -and $Arguments.EndTime -eq $end
+            }
+        }
+
+        It 'rejects invalid warning levels before dispatching any read in either collector' {
+            foreach ($bad in @{CPUWarning=101}, @{QueueWarning=0}, @{QueueWarning=100001}, @{VMCPUWarning=0}) {
+                { Invoke-SHIRHealthReport rg factory ir @options @bad } | Should -Throw
+                { Invoke-SHIRDailyReport rg factory ir @options @bad } | Should -Throw
+                { Test-SHIRHealth @bad } | Should -Throw
+            }
+            Should -Invoke Invoke-SHIRRead -Times 0 -Exactly
         }
 
         It 'keeps legitimate counts while withholding an availability objective on invalid node telemetry' {

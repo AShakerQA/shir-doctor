@@ -101,9 +101,57 @@ function Read-SHIRMetricSeries($Query, $Context) {
     return $series
 }
 
+function Test-SHIRVMIdentity($Response, $Group, $VMName, $Context, [switch]$Extension) {
+    # Some SDK shapes omit identity fields. Any supplied field must agree
+    # with the request, including the subscription when a resource ID exists.
+    $expected = "/subscriptions/$($Context.Subscription.Id)/resourceGroups/$Group/providers/Microsoft.Compute/virtualMachines/$VMName"
+    $nameField = if ($Extension) { 'VMName' } else { 'Name' }
+    foreach ($item in $Response) {
+        $name = $item.$nameField
+        if (($null -ne $name -and ($name -isnot [string] -or !$VMName.Equals($name, [StringComparison]::OrdinalIgnoreCase))) -or
+            ($null -ne $item.ResourceGroupName -and ($item.ResourceGroupName -isnot [string] -or
+                !$Group.Equals($item.ResourceGroupName, [StringComparison]::OrdinalIgnoreCase)))) { return $false }
+        foreach ($id in $item.Id, $item.ResourceId) {
+            if ($null -eq $id) { continue }
+            if ($id -isnot [string]) { return $false }
+            if ($Extension) {
+                $prefix = "$expected/extensions/"
+                if (!$id.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) -or
+                    $id.Substring($prefix.Length) -cnotmatch '\A[^/]+\z') { return $false }
+            }
+            elseif (!$expected.Equals($id, [StringComparison]::OrdinalIgnoreCase)) { return $false }
+        }
+    }
+    return $true
+}
+
+function Get-SHIRMonitorAgent($Group, $VMName, $Context) {
+    $rows = Invoke-SHIRRead Get-AzVMExtension @{ResourceGroupName = $Group; VMName = $VMName} $Context
+    $state = 'NotDetected'
+    $succeeded = 0
+    foreach ($row in $rows) {
+        $kind = $row.ExtensionType
+        if ($kind -isnot [string] -or (!$kind.Equals('AzureMonitorWindowsAgent', [StringComparison]::OrdinalIgnoreCase) -and
+            !$kind.Equals('AzureMonitorLinuxAgent', [StringComparison]::OrdinalIgnoreCase))) { continue }
+        $value = $row.ProvisioningState
+        $known = foreach ($label in 'Succeeded','Failed','Canceled','Creating','Updating','Deleting') {
+            if ($value -is [string] -and $label.Equals($value, [StringComparison]::OrdinalIgnoreCase)) { $label }
+        }
+        if (!$known -or !(Test-SHIRVMIdentity $row $Group $VMName $Context -Extension) -or
+            ($state -ne 'NotDetected' -and $state -ne $known)) {
+            # Never select a successful or failed row by provider response order.
+            return @{State = 'Unknown'; Succeeded = $null}
+        }
+        $state = $known
+        if ($state -eq 'Succeeded') { $succeeded++ }
+    }
+    return @{State = $state; Succeeded = $succeeded}
+}
+
 function Get-SHIRWindow {
     param($End, $Hours)
-    $End = ConvertTo-SHIRUtcDate $End
+    # Query only complete minutes, including when a caller supplies seconds.
+    $End = Get-SHIRMinute $End
     @{
         StartTime       = $End.AddHours(-$Hours)
         EndTime         = $End

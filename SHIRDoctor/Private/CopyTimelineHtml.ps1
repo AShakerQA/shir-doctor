@@ -2,7 +2,7 @@ function Format-SHIRCopyContext($Window) {
     if (!$Window) { return 'VM data unavailable' }
     $minutes = $Window.Minutes
     $coverage = if ($Window.Matched -lt $minutes) { 'Partial VM data' } else { 'VM' }
-    "$coverage &middot; $(Format-SHIRCell $Window.Matched)/$minutes paired min &middot; Peak CPU $(Format-SHIRCell $Window.PeakCPU)% &middot; Min available memory $(Format-SHIRCell $Window.MinimumMB) MiB"
+    "$coverage &middot; $(Format-SHIRCell $Window.Matched)/$minutes paired min &middot; Peak CPU $(Format-SHIRCell $Window.PeakCPU -Exact)% &middot; Min available memory $(Format-SHIRCell $Window.MinimumMB -Exact) MiB"
 }
 
 function Format-SHIRCopyGroup($Rows, $End, $Copies, $Windows) {
@@ -39,7 +39,7 @@ function Format-SHIRCopyGroup($Rows, $End, $Copies, $Windows) {
         )
         $facts = @(
             if (Test-SHIRMeasurement $copy.Seconds) { "Copy $(Format-SHIRCell $copy.Seconds) s" }
-            if (Test-SHIRMeasurement $copy.QueueSeconds) { "Queue $(Format-SHIRCell $copy.QueueSeconds) s" }
+            if (Test-SHIRMeasurement $copy.QueueSeconds) { "Queue $(Format-SHIRCell $copy.QueueSeconds -Exact) s" }
             if ($Windows) {
                 $window = Get-SHIRWindowForCopy $Copies $Windows $row.Index -RequireBounds
                 Format-SHIRCopyContext $window

@@ -32,7 +32,7 @@ function ConvertTo-SHIRMarkdown {
         }
         foreach ($check in $Report.PolicyResults) { "- Policy $($check.Rule) $($check.State)" }
         if ($Report.Availability) { "- Observed zero-node minutes $($Report.Availability.ZeroMinutes), unobserved $($Report.Availability.UnobservedMinutes)" }
-        foreach ($finding in $Report.Findings) { "- $($finding.RuleId) [$($finding.Severity)] $($finding.Title). $($finding.Recommendation)" }
+        foreach ($finding in Get-SHIRSupportedFinding $Report) { "- $($finding.RuleId) [$($finding.Severity)] $($finding.Title). $($finding.Recommendation)" }
         if ($Report.VM) {
             "- Mean CPU (%): $($Report.VM.AverageCPU), P95 (%): $($Report.VM.P95CPU)"
             "- Minimum VM memory (bytes): $($Report.VM.AvailableMemory.MinBytes)"
@@ -49,8 +49,11 @@ function ConvertTo-SHIRMarkdown {
         }
         foreach ($row in $Report.Guest.Counters) { "- Guest $(Format-SHIRMarkdownText $row.Signal) minimum MB: $($row.MinimumMB), minutes: $($row.Samples)" }
         if ($Report.Capacity) {
-            "### Capacity: $($Report.Capacity.State)"
-            foreach ($tip in $Report.Capacity.Recommendations) { "- $tip" }
+            $verified = Test-SHIRPressureEvidence $Report
+            $state = if ($verified) { $Report.Capacity.State } else { 'Unknown' }
+            "### Capacity: $state"
+            $slots = Get-SHIRSlotSummary $Report
+            foreach ($tip in Get-SHIRCapacityRecommendation $Report $slots $verified) { "- $(Format-SHIRMarkdownText $tip)" }
         }
         foreach ($trend in $Report.Trends) { "- $(Format-SHIRMarkdownText $trend.Name): $($trend.State) ($($trend.Days) historical days)" }
     }

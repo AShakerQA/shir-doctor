@@ -1,6 +1,7 @@
 function Get-SHIRTimeline($Report, $Cache, $Limit, $Context, $IncludeLog) {
     $events = [Collections.Generic.List[object]]::new()
     $errors = [Collections.Generic.List[string]]::new()
+    $readableScopes = 0
     function Add-Observation($At, $Source, $Kind, $Name) {
         if ($null -eq $At) { return }
         $utc = ConvertTo-SHIRUtcDate $At
@@ -45,16 +46,27 @@ function Get-SHIRTimeline($Report, $Cache, $Limit, $Context, $IncludeLog) {
             try {
                 $entries = @(Invoke-SHIRRead Get-AzActivityLog $query $Context)
                 if ($entries.Count -ge 200) { $errors.Add("$scope/Limit") }
+                # Empty success is evidence of a readable scope. Invalid rows
+                # alone cannot establish that no activity occurred.
+                $readable = !$entries.Count
                 foreach ($entry in $entries) {
+                    $stamp = ConvertTo-SHIRUtcDate $entry.EventTimestamp
+                    if (!$stamp) {
+                        if (!$errors.Contains('ActivityLog/InvalidTime')) { $errors.Add('ActivityLog/InvalidTime') }
+                        continue
+                    }
+                    $readable = $true
                     $op = [string]($entry.OperationName.Value ?? $entry.OperationName)
                     if ($op -notmatch '\A[A-Za-z0-9./_-]{1,180}\z') { $op = 'OtherOperation' }
-                    Add-Observation $entry.EventTimestamp ActivityLog $op $scope
+                    Add-Observation $stamp ActivityLog $op $scope
                 }
+                if ($readable) { $readableScopes++ }
             }
             catch { $errors.Add("$scope/$(Get-SHIRFailureCode $_)") }
         }
     }
     [pscustomobject]@{
+        ReadableLogScopes = $readableScopes
         Events = @($events | Sort-Object Utc, Source, Event, Subject)
         Errors = $errors.ToArray()
     }

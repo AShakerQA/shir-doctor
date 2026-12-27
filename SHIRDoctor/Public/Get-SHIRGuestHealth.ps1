@@ -19,18 +19,7 @@ function Get-SHIRGuestHealth {
     $startTime = $endTime.AddHours(-$LookbackHours)
     $subscription = [guid]$Context.Subscription.Id
     $resource = "/subscriptions/$subscription/resourceGroups/$ResourceGroupName/providers/Microsoft.Compute/virtualMachines/$VMName"
-    $agent = 'NotDetected'
-    try {
-        $extensions = Invoke-SHIRRead Get-AzVMExtension @{ResourceGroupName = $ResourceGroupName; VMName = $VMName } $Context
-        foreach ($ext in $extensions) {
-            if ($ext.ExtensionType -in 'AzureMonitorWindowsAgent', 'AzureMonitorLinuxAgent') {
-                $state = $ext.ProvisioningState
-                $agent = if ($state -is [string] -and $state -in 'Succeeded', 'Failed', 'Canceled', 'Creating', 'Updating', 'Deleting') {
-                    $state
-                } else { 'Unknown' }
-            }
-        }
-    }
+    try { $agent = (Get-SHIRMonitorAgent $ResourceGroupName $VMName $Context).State }
     catch { $agent = 'Unknown' }
     $sources = [ordered]@{
         Perf            = @'

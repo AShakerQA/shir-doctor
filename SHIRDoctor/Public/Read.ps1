@@ -121,7 +121,8 @@ function Get-SHIRVMHealth {
     )
     Assert-SHIRResourceName Group $ResourceGroupName
     Assert-SHIRResourceName VM $VMName
-    $End = Get-SHIRMinute $End
+    $query = Get-SHIRWindow $End $LookbackHours
+    $End = $query.EndTime
     if ($null -ne $MinuteCache) { $MinuteCache.Remove("Percentage CPU"); $MinuteCache.Remove("Available Memory Bytes") }
     $errors = @()
     $power = $null
@@ -131,16 +132,9 @@ function Get-SHIRVMHealth {
             Name              = $VMName
             Status            = $true
         } $Context
-        # Unnamed status responses are supported. Never attribute another VM's state to this request.
-        foreach ($item in $vm) {
-            if (($null -ne $item.Name -and ($item.Name -isnot [string] -or
-                    !$VMName.Equals($item.Name, [StringComparison]::OrdinalIgnoreCase))) -or
-                ($null -ne $item.ResourceGroupName -and ($item.ResourceGroupName -isnot [string] -or
-                    !$ResourceGroupName.Equals($item.ResourceGroupName, [StringComparison]::OrdinalIgnoreCase)))) {
-                $errors += @{Metric = 'Power'; Code = 'InvalidVMIdentity'}
-                $vm = $null
-                break
-            }
+        if (!(Test-SHIRVMIdentity $vm $ResourceGroupName $VMName $Context)) {
+            $errors += @{Metric = 'Power'; Code = 'InvalidVMIdentity'}
+            $vm = $null
         }
         $states = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
         foreach ($code in $vm.Statuses.Code) {
@@ -156,7 +150,6 @@ function Get-SHIRVMHealth {
         }
     }
     catch { $errors += @{Metric = 'Power'; Code = (Get-SHIRFailureCode $_) } }
-    $query = Get-SHIRWindow $End $LookbackHours
     $query.ResourceId = "/subscriptions/$($Context.Subscription.Id)/resourceGroups/$ResourceGroupName/providers/Microsoft.Compute/virtualMachines/$VMName"
     $io = @{}
     $counters = 'Disk Read Bytes', 'Disk Write Bytes', 'Network In Total', 'Network Out Total'

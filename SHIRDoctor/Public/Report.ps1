@@ -23,10 +23,14 @@ function Test-SHIRHealth {
     $warnings = @()
     $critical = @()
     $summary = foreach ($key in 'CpuPercentage', 'AvailableMemory', 'AvailableNodeNumber', 'QueueLength', 'AverageTaskPickupDelay') {
-        $points = @($Metrics | Where-Object Name -EQ $key | ForEach-Object { $_.Points })
+        $blocks = @($Metrics | Where-Object Name -EQ $key)
+        $points = @($blocks | ForEach-Object { $_.Points })
+        # An assessment can be gated without its enclosing report. Preserve
+        # the rejected identity even if another block has sufficient points.
+        $identityError = $blocks.ErrorCode -contains 'InvalidMetricIdentity'
         $series = Get-SHIRValidatedSeries $key $points $WindowStart $WindowEnd -Snapshot:(!$WindowEnd -and $points.Count -eq 1)
         $values = @($series.Minutes.Values)
-        if ($series.Invalid) { $missing += "$key validity" }
+        if ($series.Invalid -or $identityError) { $missing += "$key validity" }
         if ($values.Count -lt $ExpectedSamples) { $missing += $key }
         $stats = $values | Measure-Object -Maximum -Minimum -Average
         if ($key -eq 'AvailableNodeNumber' -and $values.Count) {
@@ -43,7 +47,8 @@ function Test-SHIRHealth {
             Invalid    = $series.Invalid
             Conflicts  = $series.Conflicts
             Definition = "minute-v1"
-            Verified   = (!$series.Invalid -and $values.Count -ge $ExpectedSamples)
+            Code       = $(if ($identityError) { 'InvalidMetricIdentity' })
+            Verified   = (!$identityError -and !$series.Invalid -and $values.Count -ge $ExpectedSamples)
             Samples    = $values.Count
             Min        = $stats.Minimum
             Mean       = $stats.Average
@@ -60,7 +65,7 @@ function Test-SHIRHealth {
         }
     }
     if (!$Nodes) { $missing += 'Nodes' }
-    elseif (!(Test-SHIRNodeIdentity $Nodes)) { $missing += 'Node identity' }
+    elseif (!(Test-SHIRNodeIdentity $Nodes) -or $Nodes.JobError -contains 'InvalidNodeIdentity') { $missing += 'Node identity' }
     foreach ($node in $Nodes) {
         if ([string]::Equals($node.Status, 'Offline', [StringComparison]::OrdinalIgnoreCase)) { $critical += 'Offline node' }
         elseif ($node.Status -isnot [string] -or !$node.Status.Trim()) { $missing += 'Node status' }
@@ -97,6 +102,7 @@ function Test-SHIRHealth {
     $state = if ($critical) { 'Critical' } elseif ($warnings) { 'Warning' } elseif ($missing) { 'Unknown' } else { 'Healthy' }
     [pscustomobject]@{
         Health   = $state
+        VMConflict = Test-SHIREvidenceConflict $VM.CollectionErrors
         Cautions = $cautions
         Critical = $critical
         Warnings = $warnings
@@ -120,8 +126,8 @@ function Invoke-SHIRHealthReport {
         [string]$VMName,
         [string]$VMResourceGroup = $ResourceGroupName,
         $Context = (Get-SHIRAzContext),
-        [int]$CPUWarning = 85,
-        [int]$QueueWarning = 10,
+        [ValidateRange(1, 100)][int]$CPUWarning = 85,
+        [ValidateRange(1, 100000)][int]$QueueWarning = 10,
         [ValidateRange(1, 100)][int]$VMCPUWarning = 85,
         [datetime]$EndUtc = [datetime]::UtcNow,
         [switch]$IncludeCapacityAnalysis,
@@ -177,6 +183,9 @@ function Invoke-SHIRHealthReport {
         ExpectedSamples = Get-SHIRMinimumSampleCount $LookbackHours
     }
     $result = Test-SHIRHealth @assessmentOptions
+    # A rejected roster or a contradictory snapshot against an empty roster
+    # leaves no node row on which Test-SHIRHealth could see the identity error.
+    if ($nodeErrors.Code -contains 'InvalidNodeIdentity') { $result.Missing += 'Node identity' }
     $report = [pscustomobject]@{
         Schema           = 1
         CollectionErrors = $errors

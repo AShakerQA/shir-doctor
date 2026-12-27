@@ -80,7 +80,7 @@ function Get-SHIRCoverage($Report, $IncludeActivityLog) {
     $errors = $Report.Timeline.Errors
     $log = @{
         Requested = $IncludeActivityLog
-        Observed  = $errors.Count -lt (1 + [int]$request.VM) -or $errors -like '*/Limit'
+        Observed  = $Report.Timeline.ReadableLogScopes -gt 0
         Partial   = [bool]$errors
         Check     = 'Check activity log access and record limits.'
     }

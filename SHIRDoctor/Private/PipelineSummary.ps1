@@ -2,6 +2,54 @@
 $script:shirRunStates = [string[]]@('Succeeded','Failed','Cancelled','Canceling','Cancelling','InProgress','Queued','Pending')
 $script:shirCopyStates = $script:shirRunStates + @('Skipped','Waiting','Retrying')
 
+# Values identify which observations must be whole numbers. Keep ingestion,
+# stored evidence, replay and rendering on the same numeric contract.
+$script:shirCopyMeasurements = @{
+    Bytes = $true; BytesRead = $true; FilesRead = $true; FilesWritten = $true
+    KBps = $false; Seconds = $false; QueueSeconds = $false
+}
+
+# PowerShell objects ignore field casing but JSON dictionaries may not.
+# Check known names exactly while leaving room for additional metadata.
+$script:shirPipelineFields = @{}
+foreach ($name in 'WindowBasis','WindowStart','WindowEnd','ObservedRuns','RunBreakdowns','Copies','Incomplete',
+    'InspectionErrors','MaxRuns','RunsSelected','RunsInspected','RunsNotSelected','RunsFailedToInspect',
+    'FactoryRuns','FactorySucceeded','FactoryFailures','FactoryInProgress','FactoryCancelled','SuccessPercent',
+    'SuccessfulCopies','FailedCopies','CopiesWithBytes','SuccessfulCopyBytes','TimedCopies','WeightedBytesPerSecond',
+    'P95QueueSeconds','P95CopySeconds','TransferTotals','RoleTotals') {
+    $script:shirPipelineFields[$name] = $name
+}
+$script:shirCopyFields = @{}
+foreach ($name in @($script:shirCopyMeasurements.Keys) + @('Status','Role','RunStatus','Activity','Pipeline','RunId',
+    'ActivityRunId','RetryAttempt','StartUtc','EndUtc','FailureType')) {
+    $script:shirCopyFields[$name] = $name
+}
+
+function Test-SHIRFieldSpelling($Object, $Names) {
+    $keys = if ($Object -is [Collections.IDictionary]) { $Object.psbase.Keys } else { $Object.PSObject.Properties.Name }
+    foreach ($key in $keys) {
+        if ($key -isnot [string] -or $key -match '[\p{Cf}\p{Cc}]') { return $false }
+        $expected = $Names[$key]
+        if ($expected -and !$expected.Equals($key)) { return $false }
+    }
+    return $true
+}
+
+function Test-SHIRPipelineBasis($Pipeline, [switch]$Required) {
+    if (!(Test-SHIRFieldSpelling $Pipeline $script:shirPipelineFields)) { return $false }
+    # Standalone legacy schedules may omit a basis. Daily reports and
+    # collector summaries carrying inspection counts must identify it.
+    if ($Required -or $null -ne $Pipeline.RunsSelected -or (Get-SHIRFieldName $Pipeline) -contains 'WindowBasis') {
+        return 'LastUpdated'.Equals($Pipeline.WindowBasis)
+    }
+    return $true
+}
+
+function Test-SHIRCopyLabel($ActivityName, $PipelineName, $Required) {
+    return ((!$Required -and $null -eq $ActivityName) -or (Test-SHIRAttributionLabel $ActivityName)) -and
+        ((!$Required -and $null -eq $PipelineName) -or (Test-SHIRAttributionLabel $PipelineName))
+}
+
 function Get-SHIRActivityKey($RunId, $Activity) {
     # No provider ID means we cannot tell two loop iterations from a replay.
     $id = $Activity.ActivityRunId
@@ -14,18 +62,19 @@ function Get-SHIRActivityKey($RunId, $Activity) {
     "$RunId/$id/$([int]$attempt)"
 }
 
-function Test-SHIRCopyInterval($Start, $Finish, $ParentStart, $ParentEnd, $Seconds, $QueueSeconds) {
-    # Inclusive parent bounds, independent of the factory's LastUpdated window.
+function Test-SHIRCopyInterval($Start, $Finish, $ParentStart, $ParentEnd, $Seconds, $QueueSeconds, $Cutoff) {
+    # Earlier work can have a current update, but neither a future start nor
+    # a future completion is evidence of a write by the exclusive cutoff.
     # Check a lone endpoint too. Older summaries can omit either or both times.
     if ($Start -and $Finish -and $Finish -lt $Start) { return $false }
     foreach ($stamp in $Start, $Finish) {
-        if ($stamp -and (($ParentStart -and $stamp -lt $ParentStart) -or
+        if ($stamp -and (($Cutoff -and $stamp -ge $Cutoff) -or ($ParentStart -and $stamp -lt $ParentStart) -or
             ($ParentEnd -and $stamp -gt $ParentEnd))) { return $false }
     }
     # Each reported duration must fit the known interval. They can overlap.
     # A provider can report a fraction of a second as the next whole second.
     $left = $Start ?? $ParentStart
-    $right = $Finish ?? $ParentEnd
+    $right = $Finish ?? $ParentEnd ?? $Cutoff
     if ($left -and $right) {
         $ceiling = [math]::Ceiling(($right - $left).TotalSeconds)
         foreach ($duration in $Seconds, $QueueSeconds) {
@@ -35,8 +84,7 @@ function Test-SHIRCopyInterval($Start, $Finish, $ParentStart, $ParentEnd, $Secon
     return $true
 }
 
-function Test-SHIRCopyEvidence($Copy, $Parent, $Seen, [switch]$WithoutParent) {
-    # Copy intervals may extend beyond the factory update window.
+function Test-SHIRCopyEvidence($Copy, $Parent, $Seen, $Cutoff, [switch]$WithoutParent) {
     $start = $Copy.StartUtc
     $finish = $Copy.EndUtc
     if ($null -ne $start -and ($start -isnot [datetime] -or $start.Kind -eq 'Local')) {
@@ -57,12 +105,15 @@ function Test-SHIRCopyEvidence($Copy, $Parent, $Seen, [switch]$WithoutParent) {
         $end = ConvertTo-SHIRUtcDate $end
         if (!$end) { return $false }
     }
-    if (!(Test-SHIRCopyInterval $start $finish $begin $end $Copy.Seconds $Copy.QueueSeconds)) { return $false }
-    if ($WithoutParent) { return $true }
-    if (!$Parent -or ($null -ne $Copy.RunStatus -and ![object]::Equals($Parent.Status, $Copy.RunStatus)) -or
-        ($null -ne $Copy.Pipeline -and ![object]::Equals($Parent.Pipeline, $Copy.Pipeline))) { return $false }
+    if (!(Test-SHIRCopyInterval $start $finish $begin $end $Copy.Seconds $Copy.QueueSeconds $Cutoff)) { return $false }
+    if (!$WithoutParent -and (!$Parent -or ($null -ne $Copy.RunStatus -and ![object]::Equals($Parent.Status, $Copy.RunStatus)) -or
+        ($null -ne $Copy.Pipeline -and ![object]::Equals($Parent.Pipeline, $Copy.Pipeline)))) { return $false }
     if ($null -eq $Copy.ActivityRunId) { return $true }
-    try { return $Seen.Add((Get-SHIRActivityKey $Parent.RunId $Copy)) }
+    # A supplied parent already has a validated ID. Legacy standalone
+    # schedules also allow integer IDs, including after JSON conversion.
+    if (($WithoutParent -and $Copy.RunId -isnot [string] -and $Copy.RunId -isnot [guid]) -or
+        [string]$Copy.RunId -cnotmatch '\A[A-Za-z0-9_-]{1,128}\z') { return $false }
+    try { return $Seen.Add((Get-SHIRActivityKey $Copy.RunId $Copy)) }
     catch [IO.InvalidDataException] { return $false }
 }
 
@@ -123,12 +174,13 @@ function Test-SHIRInspectionEvidence($Pipeline, [switch]$RequireCounts) {
 }
 
 function Test-SHIRFactoryEvidence($Pipeline, [switch]$CheckCopies, $ReportEnd, [switch]$RequireCounts) {
-    if (!$Pipeline -or $Pipeline.InspectionErrors.InvalidRunStatus) { return $false }
+    if (!$Pipeline -or $Pipeline.InspectionErrors.InvalidRunStatus -or !(Test-SHIRPipelineBasis $Pipeline)) { return $false }
+    if ($RequireCounts -and $null -ne $Pipeline.SuccessPercent -and $null -eq (Get-SHIRDailySuccess $Pipeline)) { return $false }
+    $cutoff = ConvertTo-SHIRUtcDate ($Pipeline.WindowEnd ?? $ReportEnd)
     $runs = $Pipeline.ObservedRuns
     $byId = @{}
     if ($null -ne $runs) {
         if ($runs -isnot [array] -or $runs.Count -gt 50000) { return $false }
-        $cutoff = ConvertTo-SHIRUtcDate ($Pipeline.WindowEnd ?? $ReportEnd)
         $counts = @{}
         foreach ($run in $runs) {
             if (($run.RunId -isnot [string] -and $run.RunId -isnot [guid]) -or
@@ -148,7 +200,7 @@ function Test-SHIRFactoryEvidence($Pipeline, [switch]$CheckCopies, $ReportEnd, [
         if (!(Test-SHIRRunCount $Pipeline $counts)) { return $false }
     }
     if (!$CheckCopies) { return $true }
-    return Test-SHIRCopySet $Pipeline $byId -RequireCounts:$RequireCounts
+    return Test-SHIRCopySet $Pipeline $byId -Cutoff $cutoff -RequireCounts:$RequireCounts
 }
 
 function Test-SHIRCopyPercentile($Pipeline, $Field, $Claim) {
@@ -165,6 +217,50 @@ function Test-SHIRCopyPercentile($Pipeline, $Field, $Claim) {
 function Test-SHIRQueuePercentile($Pipeline) {
     return $null -eq $Pipeline.P95QueueSeconds -or
         (Test-SHIRCopyPercentile $Pipeline QueueSeconds $Pipeline.P95QueueSeconds)
+}
+
+function Get-SHIRSuccessPercent($Good, $Bad) {
+    if ((Test-SHIRMeasurement $Good -Whole) -and (Test-SHIRMeasurement $Bad -Whole) -and ($Good + $Bad)) {
+        [math]::Round(100.0 * $Good / ($Good + $Bad), 2)
+    }
+}
+
+function Get-SHIRDailySuccess($Pipeline) {
+    $percent = $Pipeline.SuccessPercent
+    if (!(Test-SHIRMeasurement $percent) -or $percent -gt 100) { return }
+    $good = $Pipeline.FactorySucceeded
+    $bad = $Pipeline.FactoryFailures
+    if ($null -ne $good -or $null -ne $bad) {
+        if ((Get-SHIRSuccessPercent $good $bad) -ne $percent) { return }
+    }
+    $percent
+}
+
+function Get-SHIRWriteRate($Copies) {
+    # Sum only successful writes with both bytes and positive duration.
+    $bytes = $seconds = 0.0
+    $timed = 0
+    foreach ($copy in $Copies) {
+        if (!'Succeeded'.Equals($copy.Status) -or $null -eq $copy.Seconds -or $null -eq $copy.Bytes) { continue }
+        if (![SHIRMeasurement]::IsValid($copy.Seconds, $false) -or ![SHIRMeasurement]::IsValid($copy.Bytes, $true)) { return }
+        if (!$copy.Seconds) { continue }
+        $timed++
+        $bytes += $copy.Bytes
+        $seconds += $copy.Seconds
+    }
+    @{TimedCopies=$timed; WeightedBytesPerSecond=$(if ($timed) { $bytes / $seconds })}
+}
+
+function Test-SHIRWriteRate($Pipeline) {
+    $rate = $Pipeline.WeightedBytesPerSecond
+    if ($null -eq $rate -and $null -eq $Pipeline.TimedCopies) { return $true }
+    if ($null -ne $rate -and !(Test-SHIRMeasurement $rate)) { return $false }
+    if ($null -ne $Pipeline.TimedCopies -and !(Test-SHIRMeasurement $Pipeline.TimedCopies -Whole)) { return $false }
+    # Legacy summaries can omit copy detail.
+    if ($null -eq $Pipeline.Copies) { return $true }
+    $actual = Get-SHIRWriteRate $Pipeline.Copies
+    if (!$actual -or ($null -ne $Pipeline.TimedCopies -and $Pipeline.TimedCopies -ne $actual.TimedCopies)) { return $false }
+    return $null -eq $rate -or ($actual.TimedCopies -and [math]::Abs($actual.WeightedBytesPerSecond - $rate) -le $rate * 1e-12)
 }
 
 function Test-SHIRWriteTotal($Pipeline) {
@@ -293,10 +389,11 @@ function Get-SHIRPartialMatchCount($Slots, $Requests) {
     return $owner.Count
 }
 
-function Test-SHIRCopySet($Pipeline, $ById, $Deliveries, [switch]$RequireCounts) {
+function Test-SHIRCopySet($Pipeline, $ById, $Deliveries, $Cutoff, [switch]$RequireCounts) {
     if (!(Test-SHIRInspectionEvidence $Pipeline -RequireCounts:$RequireCounts)) { return $false }
     # Legacy summaries may omit runs or include only queue measurements.
     $hasRuns = $null -ne $Pipeline.ObservedRuns
+    $hasDetails = $null -ne $Pipeline.RunBreakdowns
     $keys = if ($Pipeline -is [Collections.IDictionary]) { $Pipeline.psbase.Keys } else { $Pipeline.PSObject.Properties.Name }
     # A historical aggregate with no copy list has no rows to reconcile.
     if (!$RequireCounts -and $null -eq $Deliveries -and $keys -notcontains 'Copies') { return $true }
@@ -305,16 +402,18 @@ function Test-SHIRCopySet($Pipeline, $ById, $Deliveries, [switch]$RequireCounts)
     $slots = @{}
     $untimed = @{}
     $partial = @{}
-    if ($hasRuns -and $null -ne $Pipeline.RunBreakdowns) {
+    # A supplied breakdown remains binding if the optional parent list is absent.
+    if ($hasDetails) {
         if ($Pipeline.RunBreakdowns -isnot [array] -or ($null -ne $Pipeline.RunsInspected -and
             $Pipeline.RunBreakdowns.Count -ne $Pipeline.RunsInspected)) { return $false }
         foreach ($detail in $Pipeline.RunBreakdowns) {
             if ($null -eq $detail.RunId -or $detail.RunId.GetType() -notin [string],[guid],[int],[long] -or
                 ![SHIRMeasurement]::IsValid($detail.Activities, $true)) { return $false }
             $id = [string]$detail.RunId
-            if (!$ById.ContainsKey($id) -or $activities.ContainsKey($id) -or
-                ($null -ne $detail.Pipeline -and ![object]::Equals($ById[$id].Pipeline, $detail.Pipeline))) { return $false }
-            $activities[$id] = $detail.Activities
+            if ($id -cnotmatch '\A[A-Za-z0-9_-]{1,128}\z' -or $activities.ContainsKey($id)) { return $false }
+            if ($hasRuns -and (!$ById.ContainsKey($id) -or
+                ($null -ne $detail.Pipeline -and ![object]::Equals($ById[$id].Pipeline, $detail.Pipeline)))) { return $false }
+            $activities[$id] = $detail
             # Legacy breakdowns can supply a count alone. With interval detail,
             # a timed Lookup cannot serve as evidence for an attributed Copy.
             $fields = Get-SHIRFieldName $detail
@@ -327,7 +426,10 @@ function Test-SHIRCopySet($Pipeline, $ById, $Deliveries, [switch]$RequireCounts)
                 if ($span.Type -isnot [string] -or !$span.Type.Equals('Copy', [StringComparison]::OrdinalIgnoreCase)) { continue }
                 if ($span.Status -isnot [string] -or [array]::IndexOf($script:shirCopyStates, $span.Status) -lt 0 -or
                     ($null -ne $span.Name -and $span.Name -isnot [string])) { continue }
-                $time = Get-SHIRIntervalKey $span.StartUtc $span.EndUtc
+                $start = ConvertTo-SHIRUtcDate $span.StartUtc
+                $finish = ConvertTo-SHIRUtcDate $span.EndUtc
+                if ($Cutoff -and ($start -ge $Cutoff -or $finish -ge $Cutoff)) { continue }
+                $time = Get-SHIRIntervalKey $start $finish
                 if (!$time) { continue }
                 $key = "$($span.Status)/$($span.Name)"
                 if (!$slots[$id][$key]) { $slots[$id][$key] = @{} }
@@ -336,6 +438,9 @@ function Test-SHIRCopySet($Pipeline, $ById, $Deliveries, [switch]$RequireCounts)
         }
     }
     $hasTotals = $keys -contains 'SuccessfulCopies' -or $keys -contains 'FailedCopies'
+    # Modern claims of complete inspection imply all supplied measurements
+    # were usable. Legacy per-signal snapshots can omit inspection metadata.
+    $checkMeasurements = $RequireCounts -or $hasDetails -or $keys -contains 'RunsInspected'
     $totals = $Pipeline.TransferTotals
     $files = $totals.FilesWritten
     if ($null -ne $totals -and $null -eq $files) {
@@ -347,25 +452,34 @@ function Test-SHIRCopySet($Pipeline, $ById, $Deliveries, [switch]$RequireCounts)
     $observed = 0
     $total = 0.0
     foreach ($copy in $Pipeline.Copies) {
+        if (!(Test-SHIRFieldSpelling $copy $script:shirCopyFields)) { return $false }
         if ($null -ne $copy.Role -and !'Unclassified'.Equals($copy.Role) -and
             !(Test-SHIRExactName $copy.Role $script:shirActivityRoles)) { return $false }
-        if (($null -ne $copy.Activity -and !(Test-SHIRAttributionLabel $copy.Activity)) -or
-            ($null -ne $copy.Pipeline -and !(Test-SHIRAttributionLabel $copy.Pipeline))) { return $false }
-        if (!$hasRuns -and ($null -ne $copy.StartUtc -or $null -ne $copy.EndUtc) -and
-            !(Test-SHIRCopyEvidence $copy -WithoutParent)) { return $false }
-        if (!$hasRuns -and !$hasTotals -and $null -eq $files -and $null -eq $copy.Status) { continue }
+        # Standalone legacy schedules can supply just a run ID, role and count.
+        # Classified rows with inspection detail require both original labels.
+        $mapped = $copy.Role -and !'Unclassified'.Equals($copy.Role)
+        if (!(Test-SHIRCopyLabel $copy.Activity $copy.Pipeline ($mapped -and ($hasDetails -or $hasTotals -or $RequireCounts)))) { return $false }
+        if ($checkMeasurements) {
+            foreach ($field in $script:shirCopyMeasurements.Keys) {
+                if ($null -ne $copy.$field -and ![SHIRMeasurement]::IsValid($copy.$field, $script:shirCopyMeasurements[$field])) { return $false }
+            }
+        }
+        if (!$hasRuns -and !(Test-SHIRCopyEvidence $copy $null $seen $Cutoff -WithoutParent)) { return $false }
+        if (!$hasRuns -and !$hasDetails -and !$hasTotals -and $null -eq $files -and $null -eq $copy.Status) { continue }
         if ($copy.Status -isnot [string] -or [array]::IndexOf($script:shirCopyStates, $copy.Status) -lt 0) { return $false }
         $counts[$copy.Status]++
-        if ($hasRuns) {
+        if ($hasRuns -or $hasDetails) {
             # Standalone schedules also support integer run IDs.
             if ($copy.RunId -isnot [string] -and $copy.RunId -isnot [guid] -and
                 !($null -ne $Deliveries -and ($copy.RunId -is [int] -or $copy.RunId -is [long]))) { return $false }
             $id = [string]$copy.RunId
-            if (!(Test-SHIRCopyEvidence $copy $ById[$id] $seen)) { return $false }
+            if ($hasRuns -and !(Test-SHIRCopyEvidence $copy $ById[$id] $seen $Cutoff)) { return $false }
             # A breakdown includes other runtimes and non-copy activities, so
             # it supplies an upper bound rather than an exact copy count.
             $perRun[$id]++
-            if ($null -ne $Pipeline.RunBreakdowns -and $perRun[$id] -gt $activities[$id]) { return $false }
+            if ($hasDetails -and (!$activities.ContainsKey($id) -or $perRun[$id] -gt $activities[$id].Activities -or
+                ($null -ne $activities[$id].Pipeline -and $null -ne $copy.Pipeline -and
+                    ![object]::Equals($activities[$id].Pipeline, $copy.Pipeline)))) { return $false }
             if ($slots.ContainsKey($id)) {
                 $key = "$($copy.Status)/$($copy.Activity)"
                 $slot = $slots[$id][$key]
@@ -422,7 +536,8 @@ function Test-SHIRCopySet($Pipeline, $ById, $Deliveries, [switch]$RequireCounts)
     }
     if ($keys -contains 'RoleTotals' -and !(Test-SHIRRoleSummary $Pipeline)) { return $false }
     if ($RequireCounts) {
-        if (!(Test-SHIRQueuePercentile $Pipeline) -or !(Test-SHIRWriteTotal $Pipeline)) { return $false }
+        if (!(Test-SHIRQueuePercentile $Pipeline) -or !(Test-SHIRWriteTotal $Pipeline) -or
+            !(Test-SHIRWriteRate $Pipeline)) { return $false }
         if ($null -ne $Pipeline.P95CopySeconds -and
             !(Test-SHIRCopyPercentile $Pipeline Seconds $Pipeline.P95CopySeconds)) { return $false }
     }
@@ -435,7 +550,7 @@ function Test-SHIRCopySet($Pipeline, $ById, $Deliveries, [switch]$RequireCounts)
 }
 
 function ConvertTo-SHIRCopyObservation {
-    param($Activity, $Run, $IntegrationRuntimeName, $ActivityRoles)
+    param($Activity, $Run, $IntegrationRuntimeName, $ActivityRoles, $Cutoff)
 
     $details = $activity.Output
     if ($null -ne $details -and $details.GetType().FullName -eq 'Newtonsoft.Json.Linq.JObject') {
@@ -458,8 +573,7 @@ function ConvertTo-SHIRCopyObservation {
     }
     # Never turn an array into a name through PowerShell string interpolation.
     # Legacy observations without labels can still contribute unclassified totals.
-    if ((($null -ne $activity.ActivityName -or $ActivityRoles.psbase.Count) -and !(Test-SHIRAttributionLabel $activity.ActivityName)) -or
-        (($null -ne $run.PipelineName -or $ActivityRoles.psbase.Count) -and !(Test-SHIRAttributionLabel $run.PipelineName))) {
+    if (!(Test-SHIRCopyLabel $activity.ActivityName $run.PipelineName $ActivityRoles.psbase.Count)) {
         return @{Incomplete = $true; InvalidLabel = $true; Copy = $null}
     }
     $status = $activity.Status
@@ -478,14 +592,19 @@ function ConvertTo-SHIRCopyObservation {
         QueueSeconds = $details.durationInQueue.integrationRuntimeQueue
     }
     if ($details.durationInQueue -is [array]) { $values.QueueSeconds = $null; $invalid = $true }
-    foreach ($field in @($values.Keys)) {
-        $whole = $field -in 'Bytes', 'BytesRead', 'FilesRead', 'FilesWritten'
-        if ($null -ne $values[$field] -and !(Test-SHIRMeasurement $values[$field] -Whole:$whole)) {
+    foreach ($field in $script:shirCopyMeasurements.Keys) {
+        if ($null -ne $values[$field] -and ![SHIRMeasurement]::IsValid($values[$field], $script:shirCopyMeasurements[$field])) {
             $values[$field] = $null
             $invalid = $true
         }
+        elseif ($values[$field] -is [single]) {
+            # Match the Single round-trip text written to JSON. A direct
+            # widening cast would change replay equality and weighted rates.
+            $culture = [cultureinfo]::InvariantCulture
+            $values[$field] = [double]::Parse($values[$field].ToString('R', $culture), $culture)
+        }
     }
-    if (!(Test-SHIRCopyInterval $startUtc $endUtc $Run.RunStart $Run.RunEnd $values.Seconds $values.QueueSeconds) -or
+    if (!(Test-SHIRCopyInterval $startUtc $endUtc $Run.RunStart $Run.RunEnd $values.Seconds $values.QueueSeconds $Cutoff) -or
         ($invalidTime -and $status -eq 'Succeeded')) {
         return @{Incomplete = $true; InvalidTime = $true; Copy = $null}
     }
@@ -513,7 +632,10 @@ function ConvertTo-SHIRCopyObservation {
 function Test-SHIRActivityReplay($First, $Next) {
     # Compare the fields used by the breakdown, diagnostics and copy statistics.
     # Comparing raw provider JSON would make object property order significant.
-    foreach ($field in 'ActivityType','ActivityName','Status') {
+    if (![object]::Equals($First.Row.ActivityType, $Next.Row.ActivityType) -and
+        !($First.Row.ActivityType -is [string] -and $Next.Row.ActivityType -is [string] -and
+            $First.Row.ActivityType.Equals($Next.Row.ActivityType, [StringComparison]::OrdinalIgnoreCase))) { return $false }
+    foreach ($field in 'ActivityName','Status') {
         if (![object]::Equals($First.Row.$field, $Next.Row.$field)) { return $false }
     }
     foreach ($field in 'ActivityRunStart','ActivityRunEnd') {
@@ -526,10 +648,19 @@ function Test-SHIRActivityReplay($First, $Next) {
     foreach ($field in 'Incomplete','InvalidTime','InvalidLabel','Copy') {
         if ([bool]$First.Result.$field -ne [bool]$Next.Result.$field) { return $false }
     }
-    foreach ($field in 'BytesRead','FilesRead','FilesWritten','KBps','Bytes','Seconds','QueueSeconds','FailureType') {
-        if (![object]::Equals($First.Result.Copy.$field, $Next.Result.Copy.$field)) { return $false }
+    # Values have already passed the numeric contract. Preserve large integers
+    # exactly across Int32/Int64 JSON representations. Missing is distinct from 0.
+    foreach ($field in $script:shirCopyMeasurements.Keys) {
+        $a = $First.Result.Copy.$field
+        $b = $Next.Result.Copy.$field
+        if ([object]::Equals($a, $b)) { continue }
+        if ($null -eq $a -or $null -eq $b) { return $false }
+        if ($a % 1 -eq 0 -and $b % 1 -eq 0) {
+            if ([long]$a -ne [long]$b) { return $false }
+        }
+        elseif ($a -ne $b -or $b -ne $a) { return $false }
     }
-    return $true
+    return [object]::Equals($First.Result.Copy.FailureType, $Next.Result.Copy.FailureType)
 }
 
 function Get-SHIRPipelineSummary {
@@ -639,7 +770,7 @@ function Get-SHIRPipelineSummary {
                     $incomplete = $true
                 }
                 elseif ($type.Equals('Copy', [StringComparison]::OrdinalIgnoreCase)) {
-                    ConvertTo-SHIRCopyObservation $activity $run $IntegrationRuntimeName $ActivityRoles
+                    ConvertTo-SHIRCopyObservation $activity $run $IntegrationRuntimeName $ActivityRoles $End
                 }
                 if ($null -ne $activity.ActivityRunId) {
                     $key = Get-SHIRActivityKey $run.RunId $activity
@@ -679,7 +810,6 @@ function Get-SHIRPipelineSummary {
         })
     $failed = @($runs | Where-Object Status -EQ Failed)
     $success = @($runs | Where-Object Status -EQ Succeeded).Count
-    $finished = $success + $failed.Count
     $durations = @(foreach ($run in $runs) {
             if ($run.RunStart -and $run.RunEnd -and $run.Status -in 'Succeeded', 'Failed', 'Cancelled') {
                 $seconds = ($run.RunEnd - $run.RunStart).TotalSeconds
@@ -696,8 +826,7 @@ function Get-SHIRPipelineSummary {
         }
     }
     $written = @($copies | Where-Object { $null -ne $_.Bytes -and $_.Status -eq 'Succeeded' })
-    $timed = @($written | Where-Object { $_.Seconds -gt 0 })
-    $copyTime = ($timed | Measure-Object Seconds -Sum).Sum
+    $rate = Get-SHIRWriteRate $copies
     [pscustomobject]@{
         ObservedRuns           = @(foreach ($run in $runs) {
                 [pscustomobject]@{
@@ -733,15 +862,15 @@ function Get-SHIRPipelineSummary {
         FactorySucceeded       = $success
         FactoryCancelled       = @($runs | Where-Object Status -EQ Cancelled).Count
         FactoryInProgress      = @($runs | Where-Object Status -EQ InProgress).Count
-        SuccessPercent         = $(if ($finished -and !$codes.InvalidRunStatus) { [math]::Round(100 * $success / $finished, 2) })
+        SuccessPercent         = $(if (!$codes.InvalidRunStatus) { Get-SHIRSuccessPercent $success $failed.Count })
         MeanRunSeconds         = ($durations | Measure-Object Seconds -Average).Average
         P95RunSeconds          = Get-SHIRPercentile95 $durations.Seconds
         LongestRuns            = @($durations | Sort-Object Seconds -Descending | Select-Object -First 5)
         FailuresByPipeline     = @($failed | Group-Object PipelineName | Sort-Object Count -Descending | Select-Object Name, Count)
         SuccessfulCopyBytes    = $(if ($written.Count) { ($written | Measure-Object Bytes -Sum).Sum })
         CopiesWithBytes        = $written.Count
-        TimedCopies            = $timed.Count
-        WeightedBytesPerSecond = $(if ($copyTime) { ($timed | Measure-Object Bytes -Sum).Sum / $copyTime })
+        TimedCopies            = $rate.TimedCopies
+        WeightedBytesPerSecond = $rate.WeightedBytesPerSecond
         P95CopySeconds         = Get-SHIRPercentile95 $successfulCopies.Seconds
         P95QueueSeconds        = Get-SHIRPercentile95 $successfulCopies.QueueSeconds
         SlowestCopies          = @($copies | Where-Object { $null -ne $_.Seconds } | Sort-Object Seconds -Descending | Select-Object -First 5)

@@ -11,18 +11,7 @@ function Invoke-SHIRFleetReport {
         [ValidateRange(1, 168)][int]$LookbackHours = 24
     )
     $requests = foreach ($target in $Targets) {
-        foreach ($field in 'Environment', 'SubscriptionId', 'ResourceGroupName', 'DataFactoryName', 'IntegrationRuntimeName') {
-            if ([string]::IsNullOrWhiteSpace($target[$field])) { throw "Missing field $field." }
-        }
-        if ($target.SubscriptionId -ne $target.Context.Subscription.Id) { throw 'Subscription mismatch.' }
-        Assert-SHIRTarget $target.ResourceGroupName $target.DataFactoryName $target.IntegrationRuntimeName
-        if ($target.VMName) { Assert-SHIRResourceName VM $target.VMName }
-        if ($target.VMResourceGroup) { Assert-SHIRResourceName Group $target.VMResourceGroup }
-        $params = @{LookbackHours = $LookbackHours }
-        foreach ($field in 'Context', 'ResourceGroupName', 'DataFactoryName', 'IntegrationRuntimeName', 'VMName', 'VMResourceGroup', 'VMCPUWarning') {
-            if ($target.ContainsKey($field)) { $params[$field] = $target[$field] }
-        }
-        @{Label = $target.Environment; Params = $params }
+        ConvertTo-SHIRFleetRequest $target $LookbackHours
     }
     $modulePath = Join-Path $PSScriptRoot '../SHIRDoctor.psd1'
     $results = if ($ThrottleLimit -gt 1) {

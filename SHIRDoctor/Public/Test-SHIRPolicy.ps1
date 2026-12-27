@@ -23,7 +23,7 @@ function Test-SHIRPolicy {
         switch ($key) {
             cpuWarningPercent {
                 $vm = $Report.VM
-                if ((Test-SHIRMeasurement $Report.Hours -Whole) -and $Report.Hours -ge 1 -and $Report.Hours -le 168 -and
+                if ((Test-SHIRCPUAgreement $Report) -and (Test-SHIRMeasurement $Report.Hours -Whole) -and $Report.Hours -ge 1 -and $Report.Hours -le 168 -and
                     (Test-SHIRMeasurement $vm.CPUSamples -Whole) -and $vm.CPUSamples -gt 0 -and $vm.CPUSamples -le 60 * $Report.Hours -and
                     (Test-SHIRMeasurement $vm.PeakCPU) -and $vm.PeakCPU -le 100) {
                     $covered = $vm.CPUSamples -ge (Get-SHIRMinimumSampleCount $Report.Hours) -and
@@ -55,9 +55,19 @@ function Test-SHIRPolicy {
                     # cannot undo an observed breach of an upper bound.
                     $partial = $p.Incomplete -or $Report.Gaps -contains 'Pipeline detail incomplete'
                     $peak = $null
+                    $cutoff = ConvertTo-SHIRUtcDate ($p.WindowEnd ?? $Report.EndUtc)
+                    $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
                     foreach ($copy in $p.Copies) {
                         $seconds = $copy.QueueSeconds
                         if (!(Test-SHIRMeasurement $seconds)) { $partial = $true; continue }
+                        # A breach can survive incomplete inspection, but a row
+                        # outside this window cannot establish a breach here.
+                        if ($seconds -gt $limit -and
+                            (!(Test-SHIRFieldSpelling $copy $script:shirCopyFields) -or
+                            !(Test-SHIRCopyEvidence $copy $null $seen $cutoff -WithoutParent))) {
+                            $partial = $true
+                            continue
+                        }
                         if ($null -eq $peak -or $seconds -gt $peak) { $peak = $seconds }
                     }
                     if ($peak -gt $limit -or (!$partial -and (Test-SHIRFactoryEvidence $p -CheckCopies -ReportEnd $Report.EndUtc) -and

@@ -4,13 +4,18 @@ function Test-SHIROnlineStatus($Status) {
 }
 
 function Test-SHIRWorkerVersion($Version) {
-    return $Version -is [string] -and ![string]::IsNullOrWhiteSpace($Version)
+    return Test-SHIRAttributionLabel $Version
 }
 
 function Get-SHIRVersionSummary($Nodes) {
-    $versions = @($Nodes.Version | Where-Object { Test-SHIRWorkerVersion $_ } | Sort-Object -Unique)
-    $known = $Nodes -and !@($Nodes | Where-Object { !(Test-SHIRWorkerVersion $_.Version) }).Count
-    @{Versions = $versions; Consistent = $(if ($known) { $versions.Count -eq 1 })}
+    # Read each version as a scalar before any PowerShell member enumeration.
+    $observed = @(foreach ($node in $Nodes) {
+        if (Test-SHIRWorkerVersion $node.Version) { $node.Version }
+    })
+    $versions = @($observed | Sort-Object -Unique)
+    $known = $Nodes -and $observed.Count -eq $Nodes.Count
+    # Two different readings prove drift even if another worker lacks a version.
+    @{Versions = $versions; Consistent = $(if ($versions.Count -gt 1) { $false } elseif ($known) { $true })}
 }
 
 function Get-SHIRNodeIdentityError([switch]$JobSnapshot) {
@@ -76,6 +81,59 @@ function Get-SHIRNodeInventory($Report, [switch]$RequireNames) {
 
 function Test-SHIRJobSnapshot($Node) {
     (Test-SHIRMeasurement $Node.Jobs -Whole) -and (Test-SHIRMeasurement $Node.Limit -Whole) -and $Node.Limit -gt 0
+}
+
+function Get-SHIRSlotSummary($Report) {
+    $inventory = Get-SHIRNodeInventory $Report
+    $available = $remaining = $null
+    # Headroom only uses online workers. Failover must also absorb work
+    # assigned to unavailable workers, so it needs every job count.
+    if ($inventory.Exact -gt 0) {
+        $valid = $true
+        foreach ($node in $inventory.Online) {
+            if (!(Test-SHIRJobSnapshot $node) -or $node.Jobs -gt $node.Limit) { $valid = $false; break }
+        }
+        if ($valid) {
+            $limits = $inventory.Online | Measure-Object Limit -Sum -Maximum
+            $available = $limits.Sum - ($inventory.Online | Measure-Object Jobs -Sum).Sum
+            if ($inventory.Exact -eq $Report.Nodes.Count -or
+                !@($Report.Nodes | Where-Object { !(Test-SHIRJobSnapshot $_) -or $_.Jobs -gt $_.Limit }).Count) {
+                $remaining = $limits.Sum - $limits.Maximum - ($Report.Nodes | Measure-Object Jobs -Sum).Sum
+            }
+        }
+    }
+    $resilience = if ($null -eq $inventory.Exact) { 'Unknown' } elseif (!$inventory.Exact) { 'NoOnlineNodes' }
+    elseif ($inventory.Exact -eq 1) { 'SingleNode' } elseif ($null -eq $remaining) { 'Unknown' }
+    elseif ($remaining -lt 0) { 'SlotDeficit' } else { 'SlotsCoverCurrentJobs' }
+    @{
+        OnlineNodes = $inventory.Exact
+        AvailableSlots = $available
+        SlotsAfterLargestLoss = $remaining
+        Resilience = $resilience
+    }
+}
+
+function Get-SHIRCapacityRecommendation($Report, $Slots, $Verified) {
+    foreach ($tip in $Report.Capacity.Recommendations) {
+        if ($tip -like 'Review single-node*' -and ($Slots.OnlineNodes -ne 1 -or $Report.Findings.RuleId -contains 'SHIR004')) { continue }
+        if ($tip -like 'All online job slots*' -and $Slots.AvailableSlots -ne 0) { continue }
+        if ($tip -like 'Review overlapping*' -and (!$Verified -or $Report.Capacity.State -ne 'SustainedPressure' -or
+            $Report.Findings.RuleId -contains 'SHIR005')) { continue }
+        $tip
+    }
+}
+
+function Test-SHIRSlotEvidence($Report) {
+    if ($null -eq $Report.Capacity -and $null -eq $Report.Plan) { return $true }
+    $slots = Get-SHIRSlotSummary $Report
+    foreach ($field in 'OnlineNodes','AvailableSlots','SlotsAfterLargestLoss') {
+        $source = if ($field -eq 'SlotsAfterLargestLoss') { $Report.Plan } else { $Report.Capacity }
+        if ($null -eq $source) { continue }
+        $value = $source.$field
+        if ($null -ne $value -and ![SHIRMeasurement]::IsNumeric($value)) { return $false }
+        if ($value -ne $slots.$field) { return $false }
+    }
+    return $null -eq $Report.Plan -or $slots.Resilience.Equals($Report.Plan.Resilience)
 }
 
 function Get-SHIRJobTotal($Nodes) {
@@ -233,8 +291,18 @@ function Test-SHIRProfileRoster($Report, $Settings) {
     return !$expected.Count
 }
 
+function Test-SHIRReportSchema($Report) {
+    # Legacy standalone summaries can omit a schema. An explicit version
+    # must be supported, even for direct callers bypassing history import.
+    $fields = @(Get-SHIRFieldName $Report)
+    if ($fields -notcontains 'Schema') { return !($fields -contains 'ModuleVersion' -and $fields -contains 'StartUtc') }
+    if ($Report.Schema -isnot [int] -and $Report.Schema -isnot [long]) { return $false }
+    return $Report.Schema -eq 2 -or ($Report.Schema -eq 1 -and $fields -notcontains 'Requested' -and
+        !($fields -contains 'ModuleVersion' -and $fields -contains 'StartUtc'))
+}
+
 function Get-SHIRHistoryAge($Day, $Report) {
-    if (!$Day -or ($Day.Schema -eq 2 -and $Day.Nodes -isnot [array])) { return }
+    if (!$Day -or !(Test-SHIRReportSchema $Day) -or ($Day.Schema -eq 2 -and $Day.Nodes -isnot [array])) { return }
     foreach ($key in 'Target', 'Runtime') {
         if ($null -eq $Day.$key -and $null -eq $Report.$key -and $Day.Schema -ne 2) { continue }
         if ($Day.$key -isnot [string] -or $Report.$key -isnot [string] -or [string]::IsNullOrWhiteSpace($Day.$key) -or
@@ -300,19 +368,20 @@ function Get-SHIRHistoryPipeline($Day) {
     }
 }
 
-function Test-SHIRHistoryMinute($Day, $Row) {
+function Test-SHIRVerifiedMinute($Day, $Row, $Hours = 24, [switch]$CheckPressure) {
     # Check each signal separately. An unusable queue peak need not discard CPU history.
-    if ($Row.Verified -isnot [bool] -or !$Row.Verified -or $Row.Invalid -or
-        !(Test-SHIRMeasurement $Row.Samples -Whole) -or $Row.Samples -lt (Get-SHIRMinimumSampleCount 24) -or
-        $Row.Samples -gt 1440 -or $Day.Assessment.Missing -contains $Row.Name -or
+    if ((Test-SHIREvidenceConflict $Row) -or $Row.Verified -isnot [bool] -or !$Row.Verified -or $Row.Invalid -or
+        !(Test-SHIRMeasurement $Row.Samples -Whole) -or $Row.Samples -lt (Get-SHIRMinimumSampleCount $Hours) -or
+        $Row.Samples -gt ($Hours * 60) -or $Day.Assessment.Missing -contains $Row.Name -or
         $Day.Assessment.Missing -contains "$($Row.Name) validity") { return $false }
     # Standalone callers may supply only the statistic they need. Daily snapshots
     # carry the whole range, including a count of rejected observations.
     if ($Day.Schema -eq 2 -and ($Row.Definition -cne 'minute-v1' -or !(Test-SHIRMeasurement $Row.Invalid -Whole))) { return $false }
     if ($Day.Schema -eq 2 -or ($null -ne $Row.Min -and $null -ne $Row.Mean -and $null -ne $Row.Max)) {
-        if (!(Test-SHIRMetricRange $Row 1440)) { return $false }
-        if ($Row.Name -eq 'CpuPercentage' -and $Row.Min -eq $Row.Max) { return $false }
-        if ($Day.Hourly -and $Row.Name -in 'CpuPercentage','AvailableMemory','QueueLength') {
+        if (!(Test-SHIRMetricRange $Row ($Hours * 60))) { return $false }
+        if ($Row.Name -eq 'CpuPercentage' -and $Row.Samples -ge 60 -and $Row.Min -eq $Row.Max) { return $false }
+        # Pressure evaluation resolves the same hourly series while bounding the run.
+        if (!$CheckPressure -and $Day.Hourly -and $Row.Name -in 'CpuPercentage','AvailableMemory','QueueLength') {
             $hourly = Resolve-SHIRHourlySeries $Day $Row.Name
             if ($hourly -and !$hourly.Consistent) { return $false }
         }
@@ -327,7 +396,7 @@ function Compare-SHIRDayIndex($Report, $DaysByDate, $Days, $ChangePercent) {
             return $row.Definition -eq 'daily-v1' -and $row.Verified -is [bool] -and $row.Verified -and
                 $day.Assessment.Missing -notcontains "$($row.Name) validity"
         }
-        $row.Definition -eq 'minute-v1' -and (Test-SHIRHistoryMinute $day $row) -and
+        $row.Definition -eq 'minute-v1' -and (Test-SHIRVerifiedMinute $day $row) -and
         ($row.Name -ne 'AvailableMemory' -or ($row.Min -gt 0 -and $row.Mean -gt 0))
     }
     foreach ($metric in $Report.Assessment.Summary) {

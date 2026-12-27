@@ -11,9 +11,9 @@ function Get-SHIRServiceLevel {
     # targets on observations without window metadata. Validate any supplied bounds.
     $day = ConvertTo-SHIRUtcDate $Pipeline.WindowStart
     $end = ConvertTo-SHIRUtcDate $Pipeline.WindowEnd
-    $invalid = $false
+    $invalid = !(Test-SHIRPipelineBasis $Pipeline)
     if ($null -ne $Pipeline.WindowStart -or $null -ne $Pipeline.WindowEnd) {
-        $invalid = !$day -or $day.TimeOfDay.Ticks -ne 0 -or $day -ge [datetime]::UtcNow.Date -or
+        $invalid = $invalid -or !$day -or $day.TimeOfDay.Ticks -ne 0 -or $day -ge [datetime]::UtcNow.Date -or
             ($null -ne $Pipeline.WindowEnd -and $end -ne $day.AddDays(1))
         if (!$invalid) { $end = $day.AddDays(1) }
     }
@@ -38,7 +38,7 @@ function Get-SHIRServiceLevel {
     $deliveries = @{}
     $invalidCopies = $false
     if ($Schedule.minimumFilesWritten) {
-        $invalidCopies = !(Test-SHIRCopySet $Pipeline $byId $deliveries)
+        $invalidCopies = !(Test-SHIRCopySet $Pipeline $byId $deliveries -Cutoff $end)
     }
     foreach ($item in $Schedule) {
         $runs = $byPipeline[$item.name]

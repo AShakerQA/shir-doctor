@@ -128,7 +128,7 @@ Describe 'Private HTML email export' {
     }
 
     It 'limits aggregate exports to validated labels and counts, irrespective of view or style' {
-        $report.Pipeline = @{FactoryRuns = 27; FactoryFailures = 2; SuccessfulCopies = 26; Copies = @(@{Activity = 'sensitive'})}
+        $report.Pipeline = @{FactoryRuns = 27; FactoryFailures = 2; SuccessfulCopies = 26; Copies = @(@{Activity = 'sensitive'; Status = 'Succeeded'}) * 26}
         $report.Assessment.Cautions = @('sensitive')
         Export-SHIRReport $report $path Email -RedactIdentifiers -View Detailed -PrintStyle Branded
         $html = Get-Content $path -Raw

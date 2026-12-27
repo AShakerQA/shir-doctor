@@ -165,32 +165,34 @@ function Format-SHIRPlanningSection($Report, $Detailed) {
     $capacity = $Report.Capacity
     $plan = $Report.Plan
     if (!$capacity -and !$plan) { return }
+    $slots = Get-SHIRSlotSummary $Report
+    $verified = !$capacity -or (Test-SHIRPressureEvidence $Report)
     '<dl class="facts">'
     if ($capacity) {
-        $state = $capacity.State -creplace '([a-z])([A-Z])', '$1 $2'
+        $state = if ($verified) { $capacity.State -creplace '([a-z])([A-Z])', '$1 $2' } else { 'Unknown' }
         "<div><dt>Queued pressure</dt><dd>$(Format-SHIRCell $state)</dd></div>"
-        "<div><dt>Online nodes</dt><dd>$(Format-SHIRCell $capacity.OnlineNodes)</dd></div>"
-        "<div><dt>Free slots now</dt><dd>$(Format-SHIRCell $capacity.AvailableSlots)</dd></div>"
+        "<div><dt>Online nodes</dt><dd>$(Format-SHIRCell $slots.OnlineNodes)</dd></div>"
+        "<div><dt>Free slots now</dt><dd>$(Format-SHIRCell $slots.AvailableSlots)</dd></div>"
     }
     if ($plan) {
-        $resilience = $plan.Resilience -creplace '([a-z])([A-Z])', '$1 $2'
+        $resilience = $slots.Resilience -creplace '([a-z])([A-Z])', '$1 $2'
         "<div><dt>Resilience</dt><dd>$(Format-SHIRCell $resilience)</dd></div>"
-        "<div><dt>Slots after largest loss</dt><dd>$(Format-SHIRCell $plan.SlotsAfterLargestLoss)</dd></div>"
+        "<div><dt>Slots after largest loss</dt><dd>$(Format-SHIRCell $slots.SlotsAfterLargestLoss)</dd></div>"
     }
     '</dl>'
     if ($capacity.Pressure -or $plan -or $capacity.Recommendations) {
         Format-SHIRDisclosure 'Sizing evidence' $Detailed
-        Format-SHIRTable 'Queued pressure' $Report.Capacity.Pressure ([ordered]@{
-                Metric                       = 'Signal'
-                MatchedMinutes               = 'Matched minutes'
-                LongestQueuedPressureMinutes = 'Longest streak (minutes)'
-            })
-        foreach ($tip in $capacity.Recommendations) {
-            if ($tip -like 'Review single-node*' -and $Report.Findings.RuleId -contains 'SHIR004') { continue }
-            if ($tip -like 'Review overlapping*' -and $Report.Findings.RuleId -contains 'SHIR005') { continue }
+        if ($verified) {
+            Format-SHIRTable 'Queued pressure' $capacity.Pressure ([ordered]@{
+                    Metric                       = 'Signal'
+                    MatchedMinutes               = 'Matched minutes'
+                    LongestQueuedPressureMinutes = 'Longest streak (minutes)'
+                })
+        }
+        foreach ($tip in Get-SHIRCapacityRecommendation $Report $slots $verified) {
             "<p>$(Format-SHIRCell $tip)</p>"
         }
-        if ($plan) {
+        if ($plan -and $verified) {
             $pressure = $plan.State -creplace '([a-z])([A-Z])', '$1 $2'
             "<p>$(Format-SHIRCell $pressure) &middot; $(Format-SHIRCell $plan.VerifiedWindows) / $(Format-SHIRCell $plan.RequiredWindows) days verified &middot; $(Format-SHIRCell $plan.PressureDays) pressure days</p>"
         }

@@ -19,15 +19,7 @@ function Get-SHIRPlan {
         if ($PSBoundParameters.ContainsKey($key)) { $rates[$key] = $PSBoundParameters[$key] }
     }
     $cost = Get-SHIRCost @rates
-    $inventory = Get-SHIRNodeInventory $Report
-    $remaining = $null
-    # Only online limits survive, but work on every registered node needs a slot.
-    if ($inventory.Exact -gt 0 -and !@($Report.Nodes | Where-Object { !(Test-SHIRJobSnapshot $_) -or $_.Jobs -gt $_.Limit }).Count) {
-        $limits = $inventory.Online | Measure-Object Limit -Sum -Maximum
-        $remaining = $limits.Sum - $limits.Maximum - ($Report.Nodes | Measure-Object Jobs -Sum).Sum
-    }
-    $resilience = if ($null -eq $inventory.Exact) { 'Unknown' } elseif (!$inventory.Exact) { 'NoOnlineNodes' } elseif ($inventory.Exact -eq 1) { 'SingleNode' }
-    elseif ($null -eq $remaining) { 'Unknown' } elseif ($remaining -lt 0) { 'SlotDeficit' } else { 'SlotsCoverCurrentJobs' }
+    $slots = Get-SHIRSlotSummary $Report
     $byDay = Get-SHIRComparisonIndex $Report $History $Days -IncludeToday
     $valid = @(foreach ($day in $byDay.Values) {
             if ($day.Complete -isnot [bool] -or !$day.Complete -or $day.Assessment.Cautions -or $day.Assessment.Critical -or
@@ -35,14 +27,7 @@ function Get-SHIRPlan {
             # Full daily snapshots must support the stored state with matching measurements.
             if ($day.Schema -eq 2) {
                 if (!$day.Requested.Capacity -or $day.Capacity.SustainedMinutes -ne $Report.Capacity.SustainedMinutes) { continue }
-                $verified = $true
-                foreach ($name in 'QueueLength','CpuPercentage','AvailableMemory') {
-                    $rows = @($day.Assessment.Summary | Where-Object Name -EQ $name)
-                    if ($rows.Count -ne 1 -or !(Test-SHIRHistoryMinute $day $rows[0])) { $verified = $false; break }
-                }
-                if (!$verified) { continue }
-                try { $limits = Get-SHIRGateLimit $day } catch { continue }
-                if (!(Test-SHIRBriefCapacity $day $limits.CpuPercentage)) { continue }
+                if (!(Test-SHIRPressureEvidence $day)) { continue }
             }
             $day
         })
@@ -54,8 +39,8 @@ function Get-SHIRPlan {
         RequiredWindows       = $Days + 1
         VerifiedWindows       = $valid.Count
         PressureDays          = $pressure
-        Resilience            = $resilience
-        SlotsAfterLargestLoss = $remaining
+        Resilience            = $slots.Resilience
+        SlotsAfterLargestLoss = $slots.SlotsAfterLargestLoss
         EstimatedMonthlyCost  = $cost
     }
 }
