@@ -24,6 +24,7 @@ function Test-SHIRGateContract($Report) {
             $data.Pipeline = Get-SHIRGateField $data.Pipeline ($counts + $outcomes + 'WindowBasis' + 'Incomplete' + 'Copies')
             if ($data.Pipeline.Copies -isnot [array] -or $data.Pipeline.Incomplete -isnot [bool]) { return $false }
             if ($data.Pipeline.Copies.Count -gt 20000 -or ($data.Pipeline.Copies.Count -and !$data.Pipeline.RunsInspected)) { return $false }
+            if (!(Test-SHIRFactoryEvidence $Report.Pipeline -CheckCopies)) { return $false }
             $data.Pipeline.Copies = @()
             foreach ($count in $counts) {
                 if (!(Test-SHIRMeasurement $data.Pipeline.$count -Whole)) { return $false }
@@ -44,55 +45,93 @@ function Test-SHIRGateContract($Report) {
         if (!(Test-Json -Json $json -SchemaFile "$PSScriptRoot/../daily.schema.json" -ErrorAction Stop)) { return $false }
         if ($data.Requested.Capacity -and !$data.Capacity) { return $false }
         if ($data.Requested.History -and ($data.Hours -ne 24 -or $data.Trends -isnot [array])) { return $false }
-        if ($data.Requested.NodeWorkload) {
-            if ($data.NodeWorkload -isnot [array] -or $data.NodeWorkload.Count -ne $data.Nodes.Count) { return $false }
-            foreach ($row in $data.NodeWorkload) {
-                if ($row.Verified -isnot [bool] -or ($data.Complete -and !$row.Verified)) { return $false }
-            }
-        }
         if (!$data.Target.Trim() -or !$data.Runtime.Trim()) { return $false }
-        $window = [datetimeoffset]$data.EndUtc - [datetimeoffset]$data.StartUtc
-        return $window.TotalHours -eq $data.Hours
+        $start = ConvertTo-SHIRUtcDate $data.StartUtc
+        $end = ConvertTo-SHIRUtcDate $data.EndUtc
+        return $null -ne $start -and $null -ne $end -and ($end - $start).TotalHours -eq $data.Hours
     }
     catch { return $false }
 }
 
+function Test-SHIRMetricRange($Row, $Maximum) {
+    if (!(Test-SHIRMeasurement $Row.Samples -Whole) -or $Row.Samples -gt $Maximum) { return $false }
+    if (!$Row.Samples) { return $null -eq $Row.Min -and $null -eq $Row.Mean -and $null -eq $Row.Max }
+    foreach ($field in 'Min', 'Mean', 'Max') {
+        if (!(Test-SHIRMeasurement $Row.$field)) { return $false }
+    }
+    if ($Row.Min -gt $Row.Max -or ($Row.Name -eq 'AvailableNodeNumber' -and $Row.Min -lt 1)) { return $false }
+    if ($Row.Name -eq 'AvailableMemory' -and $Row.Min -le 0) { return $false }
+    if ($Row.Name -eq 'CpuPercentage' -and $Row.Max -gt 100) { return $false }
+    # Averaging repeated floating-point values can round slightly outside the observed range.
+    $tolerance = [math]::Max(1.0, [double]$Row.Max) * 1e-10
+    return $Row.Mean -ge $Row.Min - $tolerance -and $Row.Mean -le $Row.Max + $tolerance
+}
+
+function Test-SHIRWorkloadEvidence($Report, $Registered, $Minimum) {
+    $rows = $Report.NodeWorkload
+    if (!$Report.Requested.NodeWorkload) { return $null -eq $rows }
+    if ($rows -isnot [array] -or $rows.Count -ne $Registered.psbase.Count) { return $false }
+    $gap = $Report.Gaps -ccontains 'Node workload'
+    if (!$rows -and !$gap) { return $false }
+    foreach ($row in $rows) {
+        if ($row.Node -isnot [string] -or !$Registered.ContainsKey($row.Node)) { return $false }
+        $node = $Registered[$row.Node]
+        $Registered.Remove($row.Node)
+        if (![object]::Equals($row.Status, $node.Status) -or ![object]::Equals($row.Jobs, $node.Jobs) -or
+            ![object]::Equals($row.Limit, $node.Limit)) { return $false }
+        if ($row.Verified -isnot [bool] -or (!$row.Verified -and !$gap)) { return $false }
+        if ($row.Metrics -isnot [array] -or $row.Metrics.Count -ne 2) { return $false }
+        $expected = @('CpuPercentage','AvailableMemory')
+        $verified = $true
+        foreach ($metric in $row.Metrics) {
+            if ($metric.Name -isnot [string] -or $metric.Name -cnotin $expected -or $metric.Verified -isnot [bool]) { return $false }
+            $expected = @($expected | Where-Object { $_ -cne $metric.Name })
+            if (!$metric.Verified) { $verified = $false }
+            if ($metric.Code) {
+                if ($metric.Verified -or $null -ne $metric.Samples) { return $false }
+                continue
+            }
+            if (!(Test-SHIRMetricRange $metric ($Report.Hours * 60))) { return $false }
+            $flat = $metric.Name -eq 'CpuPercentage' -and $metric.Samples -ge 60 -and $metric.Min -eq $metric.Max
+            if ($metric.Verified -and ($flat -or $metric.Samples -lt $Minimum)) { return $false }
+        }
+        if ($row.Verified -ne $verified) { return $false }
+        if ($row.VMName) {
+            Assert-SHIRResourceName VM $row.VMName
+            if (!(Test-SHIRMappedVM $row.VM $Minimum) -and $Report.Gaps -cnotcontains 'Mapped node VM') { return $false }
+        }
+        elseif ($null -ne $row.VM) { return $false }
+    }
+    return $true
+}
+
 function Test-SHIRRuntimeEvidence($Report, $Minimum, $Limits) {
     $signals = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $missing = $Report.Assessment.Missing
     foreach ($row in $Report.Assessment.Summary) {
         if ($row.Name -isnot [string] -or !$signals.Add($row.Name) -or $row.Verified -isnot [bool] -or
             $row.Definition -isnot [string] -or $row.Definition -cnotmatch '\Aminute-v1\z' -or
-            !(Test-SHIRMeasurement $row.Samples -Whole) -or !(Test-SHIRMeasurement $row.Invalid -Whole)) { return $false }
-        if ($row.Samples -gt 60 * $Report.Hours) { return $false }
-        if (!$row.Samples) {
-            if ($Report.Complete -or $row.Verified -or $null -ne $row.Min -or $null -ne $row.Mean -or $null -ne $row.Max) { return $false }
-            continue
-        }
-        foreach ($field in 'Min', 'Mean', 'Max') {
-            if (!(Test-SHIRMeasurement $row.$field)) { return $false }
-        }
-        if ($row.Min -gt $row.Max -or ($row.Name -eq 'AvailableNodeNumber' -and $row.Min -lt 1)) { return $false }
-        # Averaging repeated floating-point values can round slightly outside the observed range.
-        $tolerance = [math]::Max(1.0, [double]$row.Max) * 1e-10
-        if ($row.Mean -lt $row.Min - $tolerance -or $row.Mean -gt $row.Max + $tolerance) { return $false }
-        if ($row.Name -eq 'AvailableMemory' -and $row.Min -le 0) { return $false }
-        if ($row.Name -eq 'CpuPercentage' -and $row.Max -gt 100) { return $false }
+            !(Test-SHIRMeasurement $row.Invalid -Whole) -or !(Test-SHIRMetricRange $row ($Report.Hours * 60))) { return $false }
+        # A partial report must declare the missing signal itself. Strict mode checks this same list.
+        if ($row.Samples -lt $Minimum -and $missing -cnotcontains $row.Name) { return $false }
+        if ($row.Invalid -and $missing -cnotcontains "$($row.Name) validity") { return $false }
+        $flat = $row.Name -eq 'CpuPercentage' -and $row.Samples -ge 60 -and $row.Min -eq $row.Max
+        if ($flat -and !$Report.Assessment.Cautions) { return $false }
+        if ($row.Verified -ne (!$flat -and !$row.Invalid -and $row.Samples -ge $Minimum)) { return $false }
         if ($Report.Assessment.Health -eq 'Healthy' -and $Limits.ContainsKey($row.Name) -and $row.Max -ge $Limits[$row.Name]) { return $false }
-        if (($Report.Complete -or $row.Verified) -and ($row.Invalid -or $row.Samples -lt $Minimum)) { return $false }
-        if ($row.Name -eq 'CpuPercentage' -and $row.Samples -ge 60 -and $row.Min -eq $row.Max) {
-            if (!$Report.Assessment.Cautions -or $row.Verified) { return $false }
-        }
-        elseif ($Report.Complete -and !$row.Verified) { return $false }
     }
     foreach ($name in 'CpuPercentage', 'AvailableMemory', 'AvailableNodeNumber', 'QueueLength', 'AverageTaskPickupDelay') {
         if (!$signals.Contains($name)) { return $false }
     }
-    if ($Report.Complete -and !$Report.Nodes.Count) { return $false }
+    if (!$Report.Nodes.Count -and $missing -cnotcontains 'Nodes') { return $false }
+    $registered = Get-SHIRNodeIndex $Report.Nodes
+    if (!(Test-SHIRWorkloadEvidence $Report $registered $Minimum)) { return $false }
     foreach ($node in $Report.Nodes) {
         if ($null -ne $node.Status -and ($node.Status -isnot [string] -or $node.Status -eq 'Offline')) { return $false }
         if ($null -ne $node.Jobs -and !(Test-SHIRMeasurement $node.Jobs -Whole)) { return $false }
         if ($null -ne $node.Limit -and !(Test-SHIRMeasurement $node.Limit -Whole)) { return $false }
-        if ($Report.Complete -and (!$node.Status -or !$node.Status.Trim() -or !$node.Limit -or $null -eq $node.Jobs)) { return $false }
+        if ((!$node.Status -or !$node.Status.Trim()) -and $missing -cnotcontains 'Node status') { return $false }
+        if ((!$node.Limit -or $null -eq $node.Jobs) -and $missing -cnotcontains 'Job snapshot') { return $false }
         if ($node.Status -and $node.Status -ne 'Online' -and $Report.Assessment.Health -eq 'Healthy') { return $false }
     }
     return $true
@@ -100,29 +139,28 @@ function Test-SHIRRuntimeEvidence($Report, $Minimum, $Limits) {
 
 function Test-SHIRHostEvidence($Report, $Minimum, $Limits) {
     $vm = $Report.VM
-    if ($Report.Complete) {
-        foreach ($issue in @($Report.CollectionErrors) + @($vm.CollectionErrors)) {
-            # Available Memory Bytes is optional even when the other VM metrics were requested.
-            if ($null -ne $issue -and $issue.Metric -ne 'Available Memory Bytes') { return $false }
-        }
+    $missing = $Report.Assessment.Missing
+    foreach ($issue in @($Report.CollectionErrors) + @($vm.CollectionErrors)) {
+        # Available Memory Bytes is optional even when the other VM metrics were requested.
+        if ($null -ne $issue -and $issue.Metric -ne 'Available Memory Bytes' -and $missing -cnotcontains $issue.Metric) { return $false }
     }
     if ($null -ne $vm) {
         if ($null -ne $vm.Power -and ($vm.Power -isnot [string] -or $vm.Power -ne 'PowerState/running')) { return $false }
         if (!$vm.Power) {
             # A VM can return metrics without a power status or an Azure error.
-            if ($Report.Complete -or $Report.Gaps -notcontains 'VM') { return $false }
+            if ($missing -cnotcontains 'VM') { return $false }
             if (!$vm.CollectionErrors -and $null -eq $vm.CPUSamples) { return $false }
         }
         if ($null -ne $vm.PeakCPU -and (!(Test-SHIRMeasurement $vm.PeakCPU) -or $vm.PeakCPU -gt 100)) { return $false }
         if ($Report.Assessment.Health -eq 'Healthy' -and $vm.PeakCPU -ge $Limits.VM) { return $false }
         $maximum = $Report.Hours * 60
         if ($null -ne $vm.CPUSamples -and (!(Test-SHIRMeasurement $vm.CPUSamples -Whole) -or $vm.CPUSamples -gt $maximum)) { return $false }
-        if ([bool]$vm.CPUSamples -ne ($null -ne $vm.PeakCPU) -or ($Report.Complete -and $vm.CPUSamples -lt $Minimum)) { return $false }
+        if ([bool]$vm.CPUSamples -ne ($null -ne $vm.PeakCPU) -or ($vm.CPUSamples -lt $Minimum -and $missing -cnotcontains 'VM CPU')) { return $false }
         foreach ($counter in 'Disk Read Bytes', 'Disk Write Bytes', 'Network In Total', 'Network Out Total') {
             $io = $vm.IO.$counter
-            if ($null -eq $io -and !$Report.Complete) { continue }
+            if ($null -eq $io -and $missing -ccontains $counter) { continue }
             if (!(Test-SHIRMeasurement $io.Samples -Whole) -or $io.Samples -gt $maximum) { return $false }
-            if ([bool]$io.Samples -ne ($null -ne $io.Bytes) -or ($Report.Complete -and $io.Samples -lt $Minimum)) { return $false }
+            if ([bool]$io.Samples -ne ($null -ne $io.Bytes) -or ($io.Samples -lt $Minimum -and $missing -cnotcontains $counter)) { return $false }
             if ($null -ne $io.Bytes -and !(Test-SHIRMeasurement $io.Bytes)) { return $false }
         }
     }
@@ -130,7 +168,7 @@ function Test-SHIRHostEvidence($Report, $Minimum, $Limits) {
     if ($Limits.MemoryMB -or $Limits.DiskMB) {
         if (!$Report.Requested.Guest) { return $false }
         $result = Get-SHIRGuestThresholdResult $Report.Guest.Counters $Limits.MemoryMB $Limits.DiskMB $Limits.GuestVolumes
-        if ($Report.Complete -and $result.Gaps) { return $false }
+        foreach ($gap in $result.Gaps) { if ($Report.Gaps -cnotcontains $gap) { return $false } }
         if ($Report.Assessment.Health -eq 'Healthy' -and $result.Breaches) { return $false }
     }
     return $true
@@ -139,7 +177,7 @@ function Test-SHIRHostEvidence($Report, $Minimum, $Limits) {
 function Test-SHIRGuestEvidence($Report, $Minimum) {
     if (!$Report.Requested.VM) { return $false }
     $guest = $Report.Guest
-    if ($null -eq $guest) { return !$Report.Complete }
+    if ($null -eq $guest) { return [bool]($Report.Gaps -clike 'Guest query failed (*)') }
     $rows = $guest.Counters
     if ($rows -isnot [array] -or $rows.Count -gt 2048) { return $false }
     $errors = $guest.QueryErrors
@@ -147,16 +185,17 @@ function Test-SHIRGuestEvidence($Report, $Minimum) {
     elseif ($errors -is [pscustomobject]) { $failed = @($errors.PSObject.Properties | ForEach-Object Name) }
     else { return $false }
     if ($failed -cnotmatch '\A(?:Perf|InsightsMetrics)\z') { return $false }
-    if ($Report.Complete -and ($failed.Count -or $rows.Signal -notcontains 'Memory' -or $rows.Signal -notcontains 'Disk')) {
-        return $false
+    if ($failed.Count -and $Report.Gaps -cnotcontains 'Guest query incomplete') { return $false }
+    foreach ($signal in 'Memory','Disk') {
+        if ($rows.Signal -notcontains $signal -and $Report.Gaps -cnotcontains "Guest $signal") { return $false }
     }
 
     # Recompute the collector's distinct-minute coverage, even when a different source has a gap.
     $counts = @{Perf = 0; InsightsMetrics = 0}
     try {
-        $start = [datetimeoffset]$Report.StartUtc
-        $end = [datetimeoffset]$Report.EndUtc
-        if ([datetimeoffset]$guest.StartUtc -ne $start -or [datetimeoffset]$guest.EndUtc -ne $end) { return $false }
+        $start = ConvertTo-SHIRUtcDate $Report.StartUtc
+        $end = ConvertTo-SHIRUtcDate $Report.EndUtc
+        if ((ConvertTo-SHIRUtcDate $guest.StartUtc) -ne $start -or (ConvertTo-SHIRUtcDate $guest.EndUtc) -ne $end) { return $false }
         foreach ($row in $rows) {
             if ($row.Source -isnot [string] -or $row.Source -cnotmatch '\A(?:Perf|InsightsMetrics)\z' -or
                 $row.Signal -isnot [string] -or $row.Signal -cnotmatch '\A(?:Memory|Disk)\z' -or
@@ -167,11 +206,11 @@ function Test-SHIRGuestEvidence($Report, $Minimum) {
             $counts[$row.Source]++
             $latest = $null
             if ($null -ne $row.Latest) {
-                $latest = [datetimeoffset]$row.Latest
-                if ($latest -lt $start -or $latest -ge $end) { return $false }
+                $latest = ConvertTo-SHIRUtcDate $row.Latest
+                if ($null -eq $latest -or $latest -lt $start -or $latest -ge $end) { return $false }
             }
             $sufficient = $row.Samples -ge $Minimum -and $latest -ge $start.AddMinutes($row.Samples - 1)
-            if ($row.Sufficient -ne $sufficient -or ($Report.Complete -and !$sufficient)) { return $false }
+            if ($row.Sufficient -ne $sufficient -or (!$sufficient -and $Report.Gaps -cnotcontains "Guest $($row.Signal)")) { return $false }
         }
     }
     catch { return $false }
@@ -234,6 +273,7 @@ function Test-SHIRPolicyEvidence($Report, $Limits) {
     $results = @(Test-SHIRPolicy $Report @{thresholds = $thresholds} -GuestVolumes $Limits.GuestVolumes)
     if ($results.Count -ne $claims.Count) { return $false }
     foreach ($result in $results) {
+        if ($result.State -eq 'Unknown' -and $Report.Gaps -cnotcontains 'Policy evidence') { return $false }
         $claim = $claims[$result.Rule]
         if (!$result.State.Equals($claim.State) -or $result.Observed -ne $claim.Observed) { return $false }
     }
@@ -254,13 +294,18 @@ function Test-SHIRDailyEvidence($Report) {
     foreach ($gap in $Report.Gaps) {
         if ($gap -isnot [string] -or !$gap.Trim()) { return $false }
     }
-    if ($Report.Complete -and ($Report.Assessment.Missing.Count -or $Report.Pipeline.Incomplete)) { return $false }
-    foreach ($source in 'Pipeline', 'Guest', 'VM') {
-        if ($Report.Requested.$source) {
-            if ($Report.Complete -and $null -eq $Report.$source) { return $false }
-        }
-        elseif ($null -ne $Report.$source) { return $false }
+    foreach ($signal in $Report.Assessment.Missing) {
+        if ($Report.Gaps -cnotcontains $signal) { return $false }
     }
+    if ($Report.Assessment.Health -eq 'Healthy' -and $Report.Assessment.Missing.Count) { return $false }
+    if ($Report.Requested.VM -ne ($null -ne $Report.VM)) { return $false }
+    if (!$Report.Requested.Guest -and $null -ne $Report.Guest) { return $false }
+    if ($Report.Requested.Pipeline) {
+        if ($Report.Gaps -contains 'Pipeline query failed (ConflictingRun)') { return $false }
+        if ($null -eq $Report.Pipeline -and !($Report.Gaps -clike 'Pipeline query failed (*)')) { return $false }
+        if ($Report.Pipeline.Incomplete -and $Report.Gaps -cnotcontains 'Pipeline detail incomplete') { return $false }
+    }
+    elseif ($null -ne $Report.Pipeline) { return $false }
     try {
         $ErrorActionPreference = 'Stop'
         $minimum = Get-SHIRMinimumSampleCount $Report.Hours

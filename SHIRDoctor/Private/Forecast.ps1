@@ -1,16 +1,18 @@
 function Get-SHIROutlook($Report, $History, $CpuLimit, $QueueLimit) {
-    $end = ([datetimeoffset]$Report.EndUtc).UtcDateTime
+    $end = ConvertTo-SHIRUtcDate $Report.EndUtc
+    if (!$end) { return }
     $byDate = @{}
-    foreach ($day in @($Report) + @($History)) { $byDate[([datetimeoffset]$day.EndUtc).UtcDateTime] = $day }
+    foreach ($day in @($Report) + @($History)) {
+        $cutoff = ConvertTo-SHIRUtcDate $day.EndUtc
+        if ($cutoff) { $byDate[$cutoff] = $day }
+    }
     foreach ($signal in 'VM peak CPU %', 'Peak queue', 'Writes GiB') {
         $limit = switch ($signal) { 'VM peak CPU %' { $CpuLimit } 'Peak queue' { $QueueLimit } }
         $y = @(foreach ($i in 7..0) {
                 $day = $byDate[$end.AddDays(-$i)]
                 if (!$day) { continue }
                 switch ($signal) {
-                    'VM peak CPU %' {
-                        if ($day.VM.CPUSamples -ge (Get-SHIRMinimumSampleCount 24) -and $day.VM.CollectionErrors.Metric -notcontains 'Percentage CPU' -and $null -ne $day.VM.PeakCPU) { $day.VM.PeakCPU }
-                    }
+                    'VM peak CPU %' { Get-SHIRDailyCPU $day $Report -Peak }
                     'Peak queue' {
                         $q = $day.Assessment.Summary | Where-Object Name -EQ QueueLength
                         if ($q.Verified -and $q.Samples -ge (Get-SHIRMinimumSampleCount 24) -and $null -ne $q.Max) { $q.Max }

@@ -26,7 +26,10 @@ function Test-SHIRHealth {
         if ($series.Invalid) { $missing += "$key validity" }
         if ($values.Count -lt $ExpectedSamples) { $missing += $key }
         $stats = $values | Measure-Object -Maximum -Minimum -Average
-        if ($key -eq 'AvailableNodeNumber' -and $values.Count -and $stats.Minimum -lt 1) { $critical += 'No available nodes observed' }
+        if ($key -eq 'AvailableNodeNumber' -and $values.Count) {
+            if ($stats.Minimum -eq 0) { $critical += 'No available nodes observed' }
+            elseif ($stats.Minimum -lt 1) { $critical += 'Mixed availability observed (minute average below one node)' }
+        }
         if ($series.NonPositiveMemory) {
             $warnings += 'Available memory is zero or negative; verify runtime telemetry'
         }

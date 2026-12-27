@@ -119,7 +119,9 @@ function Get-SHIRBrief($Report, $History) {
     # adjacent window and an exact profile, including the mapped VM and node limits.
     try {
         $ErrorActionPreference = 'Stop'
-        $prior = @($History | Where-Object { [datetimeoffset]$_.EndUtc -eq [datetimeoffset]$Report.StartUtc })
+        $start = ConvertTo-SHIRUtcDate $Report.StartUtc
+        if ($null -eq $start) { return $brief }
+        $prior = @($History | Where-Object { (ConvertTo-SHIRUtcDate $_.EndUtc) -eq $start })
         if ($prior.Count -ne 1) { return $brief }
         $old = $prior[0]
         foreach ($key in 'Target', 'Runtime', 'ComparisonProfile') {

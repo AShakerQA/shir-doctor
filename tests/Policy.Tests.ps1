@@ -3,7 +3,7 @@ Describe 'Environment policies' {
         $policy=Get-Content "$PSScriptRoot/../examples/policy.json" -Raw | ConvertFrom-Json -AsHashtable
         $r=@{Hours=24;Assessment=@{Health='Healthy'}
             VM=@{PeakCPU=80;CPUSamples=1440}
-            Nodes=@([pscustomobject]@{Status='Online'},[pscustomobject]@{Status='Online'})
+            Nodes=@([pscustomobject]@{Name='a';Status='Online'},[pscustomobject]@{Name='b';Status='Online'})
             Pipeline=@{FactorySucceeded=19;FactoryFailures=1;Copies=@([pscustomobject]@{QueueSeconds=30})}
             Guest=@{Counters=@([pscustomobject]@{Signal='Memory';MinimumMB=2048;Sufficient=$true},
                 [pscustomobject]@{Signal='Disk';MinimumMB=20480;Volume='C:';Sufficient=$true})}}

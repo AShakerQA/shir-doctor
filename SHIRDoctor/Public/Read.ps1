@@ -39,11 +39,16 @@ function Get-SHIRNode {
         Name              = $IntegrationRuntimeName
     }
     $status = Invoke-SHIRRead Get-AzDataFactoryV2IntegrationRuntime ($scope + @{Status = $true }) $Context
+    if ($null -eq $status.Nodes) { throw 'Node inventory unavailable.' }
+    $null = Get-SHIRNodeIndex $status.Nodes NodeName
     $jobError = $null
-    try { $jobs = (Invoke-SHIRRead Get-AzDataFactoryV2IntegrationRuntimeMetric $scope $Context).Nodes }
-    catch { $jobError = Get-SHIRFailureCode $_; $jobs = @() }
+    try {
+        $snapshot = Invoke-SHIRRead Get-AzDataFactoryV2IntegrationRuntimeMetric $scope $Context
+        $jobs = Get-SHIRNodeIndex $snapshot.Nodes NodeName
+    }
+    catch { $jobError = Get-SHIRFailureCode $_; $jobs = @{} }
     foreach ($node in $status.Nodes) {
-        $match = $jobs | Where-Object NodeName -EQ $node.NodeName | Select-Object -First 1
+        $match = $jobs[$node.NodeName]
         [pscustomobject]@{
             JobError = $jobError
             Name     = $node.NodeName

@@ -17,6 +17,15 @@ function ConvertTo-SHIRUtcDate($Value) {
     [datetime]::SpecifyKind($utc, [DateTimeKind]::Utc)
 }
 
+function ConvertTo-SHIRUtcBoundary($Value) {
+    # Do this before any DateTimeOffset binding can infer the runner's zone.
+    # Only caller-supplied boundaries may omit the clock (midnight UTC).
+    if ($Value -is [string] -and $Value -cmatch '\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z') { $Value += 'T00:00Z' }
+    $utc = ConvertTo-SHIRUtcDate $Value
+    if ($null -eq $utc) { throw 'Invalid UTC boundary.' }
+    $utc
+}
+
 function Get-SHIRMinimumSampleCount {
     param([int]$Hours)
     # Require 95% of distinct one-minute observations in the requested window.
@@ -24,8 +33,10 @@ function Get-SHIRMinimumSampleCount {
 }
 
 function Get-SHIRMinute {
-    param([datetimeoffset]$Time)
-    $Time.UtcDateTime.AddTicks( - ($Time.UtcTicks % [timespan]::TicksPerMinute))
+    param($Time)
+    $utc = ConvertTo-SHIRUtcDate $Time
+    if ($null -eq $utc) { throw 'Invalid UTC minute.' }
+    $utc.AddTicks(-($utc.Ticks % [timespan]::TicksPerMinute))
 }
 
 function Get-SHIRValidatedSeries {
@@ -41,13 +52,17 @@ function Get-SHIRValidatedSeries {
         if ($null -eq $point.TimeStamp -and $Snapshot) { $time = [datetime]::UnixEpoch }
         else {
             if (!$point.TimeStamp) { $invalid++; continue }
-            # Mirror Get-SHIRMinute here. Invoking a PowerShell function for every
-            # sample allocates a new command scope thousands of times per report.
-            try {
-                $stamp = [datetimeoffset]$point.TimeStamp
-                $time = $stamp.UtcDateTime.AddTicks(-($stamp.UtcTicks % [timespan]::TicksPerMinute))
+            # Keep the common typed cases allocation-light. A zone-less Azure
+            # reading already uses UTC clock ticks, even on a non-UTC runner.
+            $stamp = $point.TimeStamp
+            if ($stamp -is [datetime] -and $stamp.Kind -ne 'Local') { $ticks = $stamp.Ticks }
+            elseif ($stamp -is [datetimeoffset]) { $ticks = $stamp.UtcTicks }
+            else {
+                $utc = ConvertTo-SHIRUtcDate $stamp
+                if ($null -eq $utc) { $invalid++; continue }
+                $ticks = $utc.Ticks
             }
-            catch { $invalid++; continue }
+            $time = [datetime]::new($ticks - $ticks % [timespan]::TicksPerMinute, [DateTimeKind]::Utc)
         }
         if (($Start -and $time -lt $Start) -or ($End -and $time -ge $End)) { continue }
         if ($value -isnot [ValueType] -or $value -is [bool] -or $value -is [datetime]) { $invalid++; continue }

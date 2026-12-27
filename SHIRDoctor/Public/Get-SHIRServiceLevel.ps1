@@ -7,10 +7,24 @@ function Get-SHIRServiceLevel {
     #>
     param([AllowNull()]$Pipeline, [Parameter(Mandatory)][array]$Schedule)
     Assert-SHIRSchedule $Schedule
+    # Older callers can supply a midnight start only or evaluate non-deadline
+    # targets on observations without window metadata. Validate any supplied bounds.
+    $day = ConvertTo-SHIRUtcDate $Pipeline.WindowStart
+    $end = ConvertTo-SHIRUtcDate $Pipeline.WindowEnd
+    $invalid = $false
+    if ($null -ne $Pipeline.WindowStart -or $null -ne $Pipeline.WindowEnd) {
+        $invalid = !$day -or $day.TimeOfDay.Ticks -ne 0 -or $day -ge [datetime]::UtcNow.Date -or
+            ($null -ne $Pipeline.WindowEnd -and $end -ne $day.AddDays(1))
+    }
+    # Legacy standalone schedule objects also use scalar integer run IDs.
+    $idTypes = [string], [guid], [int], [long]
+    $ids = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     # Scan factory history once, even when many pipelines have daily targets.
     $byPipeline = @{}
     foreach ($target in $Schedule) { $byPipeline[$target.name] = [Collections.Generic.List[object]]::new() }
     foreach ($run in $Pipeline.ObservedRuns) {
+        if ($null -eq $run.RunId -or $run.RunId.GetType() -notin $idTypes -or
+            [string]$run.RunId -cnotmatch '\A[A-Za-z0-9_-]{1,128}\z' -or !$ids.Add([string]$run.RunId)) { $invalid = $true }
         $bucket = $byPipeline[[string]$run.Pipeline]
         if ($null -ne $bucket) { $bucket.Add($run) }
     }
@@ -18,7 +32,8 @@ function Get-SHIRServiceLevel {
     $deliveries = @{}
     if ($Schedule.minimumFilesWritten) {
         foreach ($copy in $Pipeline.Copies) {
-            if ($copy.RunId -and $copy.Status -eq 'Succeeded' -and $copy.Role -eq 'Delivery') {
+            if ($null -ne $copy.RunId -and $copy.RunId.GetType() -in $idTypes -and
+                'Succeeded'.Equals($copy.Status) -and 'Delivery'.Equals($copy.Role)) {
                 $id = [string]$copy.RunId
                 if (!$deliveries.ContainsKey($id)) { $deliveries[$id] = [Collections.Generic.List[object]]::new() }
                 $deliveries[$id].Add($copy)
@@ -27,19 +42,23 @@ function Get-SHIRServiceLevel {
     }
     foreach ($item in $Schedule) {
         $runs = $byPipeline[$item.name]
-        $unknown = !$Pipeline -or $Pipeline.Incomplete -or $null -eq $Pipeline.ObservedRuns
+        $unknown = $invalid -or !$Pipeline -or $Pipeline.Incomplete -or $null -eq $Pipeline.ObservedRuns -or ($item.deadlineUtc -and !$day)
         $late = $slow = $failed = $short = $false
         foreach ($run in $runs) {
-            if ($run.Status -in 'Failed', 'Cancelled') { $failed = $true; continue }
-            if ($run.Status -ne 'Succeeded' -or !$run.Start -or !$run.End) { $unknown = $true; continue }
-            $finish = ([datetimeoffset]$run.End).UtcDateTime
-            $elapsed = ($finish - ([datetimeoffset]$run.Start).UtcDateTime).TotalMinutes
-            if ($elapsed -lt 0) { $unknown = $true }
-            if ($item.deadlineUtc -and $finish -gt ([datetimeoffset]$Pipeline.WindowStart).UtcDateTime.Add([timespan]::ParseExact($item.deadlineUtc, 'hh\:mm', $null))) { $late = $true }
+            if ($run.Status -isnot [string] -or [array]::IndexOf($script:shirRunStates, $run.Status) -lt 0) { $unknown = $true; continue }
+            if ($run.Status -cin 'Failed', 'Cancelled') { $failed = $true; continue }
+            $begin = ConvertTo-SHIRUtcDate $run.Start
+            $finish = ConvertTo-SHIRUtcDate $run.End
+            if ($run.Status -cne 'Succeeded' -or !$begin -or !$finish -or $finish -lt $begin) {
+                $unknown = $true
+                continue
+            }
+            $elapsed = ($finish - $begin).TotalMinutes
+            if ($item.deadlineUtc -and !$unknown -and $finish -gt $day.Add([timespan]::ParseExact($item.deadlineUtc, 'hh\:mm', $null))) { $late = $true }
             if ($item.maximumDurationMinutes -and $elapsed -gt $item.maximumDurationMinutes) { $slow = $true }
             if ($item.minimumFilesWritten) {
                 $writes = $deliveries[[string]$run.RunId]
-                if (!$writes -or @($writes | Where-Object { $null -eq $_.FilesWritten }).Count) { $unknown = $true }
+                if (!$writes -or @($writes | Where-Object { !(Test-SHIRMeasurement $_.FilesWritten -Whole) }).Count) { $unknown = $true }
                 elseif (($writes | Measure-Object FilesWritten -Sum).Sum -lt $item.minimumFilesWritten) { $short = $true }
             }
         }

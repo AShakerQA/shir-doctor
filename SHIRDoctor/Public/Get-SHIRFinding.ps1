@@ -60,7 +60,18 @@ function Get-SHIRFinding {
         Format-Finding $code Warning "$($violation.Signal) below $($violation.ThresholdMB) MB" $violation 'Check the current guest counter and the duration of low headroom.'
     }
     $pipeline = $Report.Pipeline
-    if ($pipeline.FactoryFailures -gt 0 -and $null -ne $pipeline.SuccessPercent -and (100 - $pipeline.SuccessPercent) -ge $FailurePercent) {
+    $failureRate = $null
+    if ((Test-SHIRMeasurement $pipeline.FactoryFailures -Whole) -and $pipeline.FactoryFailures -gt 0 -and (Test-SHIRFactoryEvidence $pipeline)) {
+        if (Test-SHIRMeasurement $pipeline.FactorySucceeded -Whole) {
+            $failureRate = 100.0 * $pipeline.FactoryFailures / ($pipeline.FactoryFailures + $pipeline.FactorySucceeded)
+        }
+        elseif ($null -eq $pipeline.FactorySucceeded -and (Test-SHIRMeasurement $pipeline.SuccessPercent)) {
+            # A legacy two-decimal success rate has up to 0.005 percentage points of rounding error.
+            # Only warn if the lower bound still reaches the threshold.
+            $failureRate = [math]::Max(0.0, 100.0 - $pipeline.SuccessPercent - 0.005)
+        }
+    }
+    if ($null -ne $failureRate -and $failureRate -ge $FailurePercent) {
         Format-Finding ADF001 Warning 'Factory failure threshold reached' @{
             Failures  = $pipeline.FactoryFailures
             Succeeded = $pipeline.FactorySucceeded

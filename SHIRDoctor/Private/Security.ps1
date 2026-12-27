@@ -27,7 +27,9 @@ function ConvertTo-SHIRRedactedSummary {
     $summary = [ordered]@{
         Health       = $health
         Complete     = $Report.Complete
-        OnlineNodes  = @($Report.Nodes | Where-Object Status -EQ Online).Count
+        OnlineNodes  = $(if ($Report.Nodes -and $Report.Assessment.Missing -notcontains 'Node status') {
+                @($Report.Nodes | Where-Object Status -EQ Online).Count
+            })
         EvidenceGaps = @($Report.Gaps ?? @()).Count
     }
     if ($Report.Pipeline) {
@@ -110,8 +112,8 @@ function Assert-SHIRSnapshot {
 
     try {
         $valid = Test-Json -Json $Json -SchemaFile "$PSScriptRoot/../daily.schema.json" -ErrorAction Stop
-        $start = ([datetimeoffset]$Report.StartUtc).UtcDateTime
-        $end = ([datetimeoffset]$Report.EndUtc).UtcDateTime
+        $start = (ConvertTo-SHIRUtcDate $Report.StartUtc)
+        $end = (ConvertTo-SHIRUtcDate $Report.EndUtc)
     }
     catch { throw 'Invalid daily snapshot.' }
     if (!$valid) { throw 'Invalid daily snapshot.' }

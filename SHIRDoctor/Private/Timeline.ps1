@@ -1,9 +1,13 @@
 function Get-SHIRTimeline($Report, $Cache, $Limit, $Context, $IncludeLog) {
     $events = [Collections.Generic.List[object]]::new()
-    $errors = @()
+    $errors = [Collections.Generic.List[string]]::new()
     function Add-Observation($At, $Source, $Kind, $Name) {
-        if (!$At) { return }
-        $utc = ([datetimeoffset]$At).UtcDateTime
+        if ($null -eq $At) { return }
+        $utc = ConvertTo-SHIRUtcDate $At
+        if (!$utc) {
+            if (!$errors.Contains("$Source/InvalidTime")) { $errors.Add("$Source/InvalidTime") }
+            return
+        }
         if ($utc -ge $Report.StartUtc -and $utc -lt $Report.EndUtc) {
             $events.Add([pscustomobject]@{
                     Utc     = $utc
@@ -40,18 +44,18 @@ function Get-SHIRTimeline($Report, $Cache, $Limit, $Context, $IncludeLog) {
             }
             try {
                 $entries = @(Invoke-SHIRRead Get-AzActivityLog $query $Context)
-                if ($entries.Count -ge 200) { $errors += "$scope/Limit" }
+                if ($entries.Count -ge 200) { $errors.Add("$scope/Limit") }
                 foreach ($entry in $entries) {
                     $op = [string]($entry.OperationName.Value ?? $entry.OperationName)
                     if ($op -notmatch '\A[A-Za-z0-9./_-]{1,180}\z') { $op = 'OtherOperation' }
                     Add-Observation $entry.EventTimestamp ActivityLog $op $scope
                 }
             }
-            catch { $errors += "$scope/$(Get-SHIRFailureCode $_)" }
+            catch { $errors.Add("$scope/$(Get-SHIRFailureCode $_)") }
         }
     }
     [pscustomobject]@{
         Events = @($events | Sort-Object Utc, Source, Event, Subject)
-        Errors = $errors
+        Errors = $errors.ToArray()
     }
 }

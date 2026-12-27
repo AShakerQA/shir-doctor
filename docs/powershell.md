@@ -76,7 +76,7 @@ Supply 7 or 30 previous daily report objects for the same target. Compares daily
 
 ## Send-SHIRDigest
 
-Use Export-SHIRReport -Format Html for standalone output. Send-SHIRDigest takes an explicit HTTPS Teams Workflows webhook and trusted host name. Store the URL as a SecureString and use a private persistent state file per target and channel. Run with one writer. Repeated successful sends for one UTC report date and health are suppressed. No automatic delivery is enabled.
+Use Export-SHIRReport -Format Html for standalone output. Send-SHIRDigest takes an explicit HTTPS Teams Workflows webhook and trusted host name. Store the URL as a SecureString and use a private persistent state file per target and channel. Run with one writer. A successful send records the UTC cutoff date, target, runtime, health and unique gaps. Repeating a recorded combination on that day is suppressed even after a different state. A changed gap set can trigger a new message. The private 64 KiB receipt file retains one active day and rolls over when a different date is sent. A delivery followed by a local write failure can be retried, so this is best-effort deduplication. No automatic delivery is enabled.
 
 ## Invoke-SHIRFleetReport
 
@@ -92,7 +92,7 @@ Audit direct factory-scoped metric alert candidates, enabled diagnostic logs, on
 
 Use the original report or a complete JSON round trip. For schema 2, the gate checks the daily envelope, required observations, requested sources and exact health and policy labels. It recalculates policy results from the report’s measurements. Keep `ComparisonProfile` intact so the gate can recover the configured warning thresholds and selected disk volumes. The gate checks internal consistency and assumes you trust the source of the report and its thresholds.
 
-`-AllowPartial` permits declared collection gaps. It still rejects contradictory evidence, such as 61 distinct one-minute samples in a one-hour window or a two-node policy pass with only one node online. Legacy health assessments remain supported. An aggregate export omits the evidence needed for evaluation.
+`-AllowPartial` permits declared collection gaps. It still rejects contradictory evidence, such as 61 distinct one-minute samples in a one-hour window or a two-node policy pass with only one node online. Node policies require distinct named workers. Requested workloads must match their identities. Strict telemetry still requires valid runtime readings even when another collection gap is allowed. Legacy health assessments remain supported. An aggregate export omits the evidence needed for evaluation.
 
 See examples for opt-in scheduled GitHub Actions and Azure DevOps jobs. Provide an approved runner with Az modules, a federated identity scoped to the scheduled repository branch, and read access. Verify context propagation between steps. The composite action writes a Markdown job summary. FailOn Warning includes critical findings. Missing evidence fails by default. No production schedule is installed.
 
@@ -116,8 +116,8 @@ Run `./verify.ps1` from the repository root with Git, Pester 5.7.1 and PSScriptA
 
 ### Manual Gallery publication
 
-1. Verify the reviewed merge commit on `main` and create its matching tag, such as `v2.35.0`. Lightweight and annotated tags both work.
-2. Dispatch [Publish SHIRDoctor](../.github/workflows/publish.yml) on `main` with `expected_version` set to `2.35.0` for this version. The workflow requires the dispatch commit, checkout and tag commit to agree and checks the manifest version before building.
+1. Verify the reviewed merge commit on `main` and create its matching tag, such as `v2.35.1`. Lightweight and annotated tags both work.
+2. Dispatch [Publish SHIRDoctor](../.github/workflows/publish.yml) on `main` with `expected_version` set to `2.35.1` for this version. The workflow requires the dispatch commit, checkout and tag commit to agree and checks the manifest version before building.
 3. If `main` has moved beyond the tag, stop and prepare a new reviewed version. Keep published tags immutable. The workflow publishes to PowerShell Gallery only. GitHub releases and Marketplace listings remain separate.
 
 For optional browser checks, run `python tests/report_layout.py` and `python tests/email_layout.py` in a development environment with Python Playwright, its Chromium browser and PowerShell installed. These checks cover offline rendering, keyboard controls, print styles, email contrast fallbacks and page widths from 320 to 1280 pixels. The module and action do not depend on Python.

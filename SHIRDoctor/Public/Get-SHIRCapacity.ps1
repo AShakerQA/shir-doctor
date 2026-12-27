@@ -14,7 +14,8 @@ function Get-SHIRCapacity {
     )
     $end = Get-SHIRMinute $Report.EndUtc
     $start = $end.AddHours(-$Report.Hours)
-    $online = @($Report.Nodes | Where-Object Status -EQ Online)
+    $inventory = Test-SHIRNodeInventory $Report
+    $online = @(if ($inventory) { $Report.Nodes | Where-Object Status -EQ Online })
     $slots = 0
     $known = $online.Count -gt 0
     foreach ($node in $online) {
@@ -69,7 +70,7 @@ function Get-SHIRCapacity {
     else { 'NoSustainedPressure' }
     [pscustomobject]@{
         State            = $state
-        OnlineNodes      = $online.Count
+        OnlineNodes      = $(if ($inventory) { $online.Count })
         AvailableSlots   = $(if ($known) { $slots })
         SustainedMinutes = $SustainedMinutes
         Pressure         = $pressure

@@ -1,3 +1,46 @@
+# Ordinal lookups keep status validation cheap even for a full 50,000-run window.
+$script:shirRunStates = [string[]]@('Succeeded','Failed','Cancelled','Canceling','Cancelling','InProgress','Queued','Pending')
+$script:shirCopyStates = $script:shirRunStates + @('Skipped','Waiting','Retrying')
+
+function Test-SHIRFactoryEvidence($Pipeline, [switch]$CheckCopies) {
+    if (!$Pipeline -or $Pipeline.InspectionErrors.InvalidRunStatus) { return $false }
+    $runs = $Pipeline.ObservedRuns
+    $byId = @{}
+    if ($null -ne $runs) {
+        if ($runs -isnot [array] -or $runs.Count -gt 50000 -or $runs.Count -ne $Pipeline.FactoryRuns) { return $false }
+        $counts = @{}
+        foreach ($run in $runs) {
+            if (($run.RunId -isnot [string] -and $run.RunId -isnot [guid]) -or
+                [string]$run.RunId -cnotmatch '\A[A-Za-z0-9_-]{1,128}\z' -or $byId.ContainsKey([string]$run.RunId) -or
+                $run.Status -isnot [string] -or [array]::IndexOf($script:shirRunStates, $run.Status) -lt 0) { return $false }
+            $byId[[string]$run.RunId] = $run
+            $counts[$run.Status]++
+        }
+        if ($Pipeline.FactorySucceeded -ne [int]$counts.Succeeded -or $Pipeline.FactoryFailures -ne [int]$counts.Failed -or
+            $Pipeline.FactoryInProgress -ne [int]$counts.InProgress -or $Pipeline.FactoryCancelled -ne [int]$counts.Cancelled) { return $false }
+    }
+    if (!$CheckCopies) { return $true }
+    # Legacy summaries may omit runs or include only queue measurements.
+    $counts = @{}
+    $hasTotals = $null -ne $Pipeline.SuccessfulCopies -or $null -ne $Pipeline.FailedCopies
+    foreach ($copy in $Pipeline.Copies) {
+        if ($null -eq $runs -and !$hasTotals -and $null -eq $copy.Status) { continue }
+        if ($copy.Status -isnot [string] -or [array]::IndexOf($script:shirCopyStates, $copy.Status) -lt 0) { return $false }
+        $counts[$copy.Status]++
+        if ($null -eq $runs) { continue }
+        if ($copy.RunId -isnot [string] -and $copy.RunId -isnot [guid]) { return $false }
+        $parent = $byId[[string]$copy.RunId]
+        if (!$parent -or ($null -ne $copy.RunStatus -and ![object]::Equals($parent.Status, $copy.RunStatus)) -or
+            ($null -ne $copy.Pipeline -and ![object]::Equals($parent.Pipeline, $copy.Pipeline))) { return $false }
+    }
+    foreach ($key in 'SuccessfulCopies','FailedCopies') {
+        if ($null -eq $Pipeline.$key) { continue }
+        $status = if ($key -eq 'SuccessfulCopies') { 'Succeeded' } else { 'Failed' }
+        if (!(Test-SHIRMeasurement $Pipeline.$key -Whole) -or $Pipeline.$key -ne [int]$counts[$status]) { return $false }
+    }
+    return $true
+}
+
 function ConvertTo-SHIRCopyObservation {
     param($Activity, $Run, $IntegrationRuntimeName, $ActivityRoles)
 
@@ -17,7 +60,13 @@ function ConvertTo-SHIRCopyObservation {
     if (($details.effectiveIntegrationRuntime -split ' \(')[0] -ne $IntegrationRuntimeName) {
         return @{Incomplete = $false; Copy = $null}
     }
-    $invalid = $false
+    $status = $activity.Status
+    $invalid = $status -isnot [string] -or [array]::IndexOf($script:shirCopyStates, $status) -lt 0
+    if ($invalid) { $status = $null }
+    $startUtc = ConvertTo-SHIRUtcDate $activity.ActivityRunStart
+    $endUtc = ConvertTo-SHIRUtcDate $activity.ActivityRunEnd
+    if (($null -ne $activity.ActivityRunStart -and !$startUtc) -or ($null -ne $activity.ActivityRunEnd -and !$endUtc) -or
+        ($startUtc -and $endUtc -and $endUtc -lt $startUtc)) { $invalid = $true }
     $values = @{
         BytesRead    = $details.dataRead
         FilesRead    = $details.filesRead
@@ -42,14 +91,14 @@ function ConvertTo-SHIRCopyObservation {
     }
     $copy = [pscustomobject]($values + @{
             RetryAttempt = $(if ([string]$activity.RetryAttempt -match '\A[0-9]{1,9}\z') { [int]$activity.RetryAttempt })
-            StartUtc     = $activity.ActivityRunStart
-            EndUtc       = $activity.ActivityRunEnd
+            StartUtc     = $startUtc
+            EndUtc       = $endUtc
             RunStatus    = $run.Status
             Activity     = $activity.ActivityName
             RunId        = $run.RunId
             Role         = $ActivityRoles[$roleKey] ?? $ActivityRoles[[string]$activity.ActivityName] ?? 'Unclassified'
             Pipeline     = $run.PipelineName
-            Status       = $activity.Status
+            Status       = $status
             FailureType  = $failureType
         })
     @{Incomplete = $invalid; Copy = $copy}
@@ -59,20 +108,55 @@ function Get-SHIRPipelineSummary {
     param($Runs, $Scope, $Start, $End, $MaxRuns, $Context, $IntegrationRuntimeName, $ActivityRoles)
     $ErrorActionPreference = 'Stop'
     $breakdowns = [Collections.Generic.List[object]]::new()
-    $incomplete = $runs.Count -gt $MaxRuns
     $failures = 0
     $codes = @{}
     $issues = [Collections.Generic.List[object]]::new()
     $lastSuccess = @{}
-    foreach ($run in $runs) {
-        if (($run.RunId -isnot [string] -and $run.RunId -isnot [guid]) -or
-            [string]$run.RunId -cnotmatch '\A[A-Za-z0-9_-]{1,128}\z') { throw 'Invalid pipeline run ID.' }
-        $name = [string]$run.PipelineName
-        if ($run.Status -eq 'Succeeded' -and $run.RunEnd) {
-            $utc = ([datetimeoffset]$run.RunEnd).UtcDateTime
-            if ($utc -gt $lastSuccess[$name]) { $lastSuccess[$name] = $utc }
-        }
-    }
+    # Reconcile provider retries before applying the inspection budget. A conflicting
+    # run invalidates factory counts, so let the daily collector record a pipeline gap.
+    $byId = @{}
+    $runs = @(foreach ($item in $runs) {
+            if (($item.RunId -isnot [string] -and $item.RunId -isnot [guid]) -or
+                [string]$item.RunId -cnotmatch '\A[A-Za-z0-9_-]{1,128}\z') { throw [IO.InvalidDataException]::new('Invalid pipeline run ID.') }
+            $id = [string]$item.RunId
+            $status = $item.Status
+            if ($status -isnot [string] -or [array]::IndexOf($script:shirRunStates, $status) -lt 0) {
+                $status = $null
+                $codes['InvalidRunStatus']++
+            }
+            $begin = if ($null -ne $item.RunStart) { ConvertTo-SHIRUtcDate $item.RunStart }
+            $finish = if ($null -ne $item.RunEnd) { ConvertTo-SHIRUtcDate $item.RunEnd }
+            $updated = $item.LastUpdated
+            if ($updated -is [string] -or $updated -is [datetime] -or $updated -is [datetimeoffset]) {
+                $updated = ConvertTo-SHIRUtcDate $updated
+                if (!$updated) { $codes['InvalidRunTime']++ }
+            }
+            if (($null -ne $item.RunStart -and !$begin) -or ($null -ne $item.RunEnd -and !$finish) -or
+                ($begin -and $finish -and $finish -lt $begin)) { $codes['InvalidRunTime']++ }
+            $row = [pscustomobject]@{
+                PipelineName = $item.PipelineName
+                RunId        = $id
+                RunGroupId   = $item.RunGroupId
+                IsLatest     = $item.IsLatest
+                LastUpdated  = $updated
+                RunStart     = $begin
+                RunEnd       = $finish
+                Status       = $status
+            }
+            if ($byId.ContainsKey($id)) {
+                foreach ($field in 'PipelineName','Status','RunStart','RunEnd','RunGroupId','IsLatest','LastUpdated') {
+                    if (![object]::Equals($row.$field, $byId[$id].$field)) { throw [IO.InvalidDataException]::new('Conflicting pipeline observations.') }
+                }
+                continue
+            }
+            $byId[$id] = $row
+            $name = [string]$item.PipelineName
+            if ($status -eq 'Succeeded' -and $finish -and $finish -ge $begin -and $finish -gt $lastSuccess[$name]) {
+                $lastSuccess[$name] = $finish
+            }
+            $row
+        })
+    $incomplete = $runs.Count -gt $MaxRuns -or $codes.Count -gt 0
     $selected = 0
     $remaining = 20000
     $copies = @(foreach ($run in $runs | Sort-Object LastUpdated -Descending | Select-Object -First $MaxRuns) {
@@ -119,7 +203,7 @@ function Get-SHIRPipelineSummary {
     $finished = $success + $failed.Count
     $durations = @(foreach ($run in $runs) {
             if ($run.RunStart -and $run.RunEnd -and $run.Status -in 'Succeeded', 'Failed', 'Cancelled') {
-                $seconds = ([datetimeoffset]$run.RunEnd - [datetimeoffset]$run.RunStart).TotalSeconds
+                $seconds = ($run.RunEnd - $run.RunStart).TotalSeconds
                 if ($seconds -ge 0) { [pscustomobject]@{Pipeline = $run.PipelineName; Seconds = $seconds } }
             }
         })
@@ -178,7 +262,7 @@ function Get-SHIRPipelineSummary {
         FactorySucceeded       = $success
         FactoryCancelled       = @($runs | Where-Object Status -EQ Cancelled).Count
         FactoryInProgress      = @($runs | Where-Object Status -EQ InProgress).Count
-        SuccessPercent         = $(if ($finished) { [math]::Round(100 * $success / $finished, 2) })
+        SuccessPercent         = $(if ($finished -and !$codes.InvalidRunStatus) { [math]::Round(100 * $success / $finished, 2) })
         MeanRunSeconds         = ($durations | Measure-Object Seconds -Average).Average
         P95RunSeconds          = Get-SHIRPercentile95 $durations.Seconds
         LongestRuns            = @($durations | Sort-Object Seconds -Descending | Select-Object -First 5)

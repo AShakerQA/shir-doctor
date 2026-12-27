@@ -17,6 +17,7 @@ function Invoke-SHIRDailyReport {
     if ($env:SHIR_TEST_PARTIAL) { $pipeline.Incomplete = $true }
     if ($env:SHIR_TEST_COUNT) { $pipeline.FailedCopies = $env:SHIR_TEST_COUNT }
     $timing = @{Peak=2; Skipped=0; OverlapSeconds=0.125}
+    if ($env:SHIR_TEST_MISSING_TIME) { $timing.Skipped = 1 }
     if ($env:SHIR_TEST_TIME) { $timing.OverlapSeconds = [double]::NaN }
     @{Brief=$brief; Pipeline=$pipeline; Contention=$timing; Complete=$true; Assessment=@{Health=$health; Critical=@(); Warnings=@(); Cautions=@()}; PolicyResults=@(@{State=$policy})}
 }
@@ -73,6 +74,13 @@ if (Test-Path $env:GITHUB_OUTPUT) { throw 'Unexpected output' }
 $env:SHIR_OUTPUT_DIRECTORY = 'reports'
 $env:SHIR_INCLUDE_EMAIL_REPORT = 'false'
 & $entry
+$env:SHIR_OUTPUT_DIRECTORY = 'skipped'
+$env:GITHUB_OUTPUT = "$PSScriptRoot/skipped-outputs"
+$env:GITHUB_STEP_SUMMARY = "$PSScriptRoot/skipped-summary"
+$env:SHIR_TEST_MISSING_TIME = 'true'
+& $entry
+Remove-Item Env:SHIR_TEST_MISSING_TIME
+$env:GITHUB_STEP_SUMMARY = "$PSScriptRoot/partial-summary"
 $env:SHIR_OUTPUT_DIRECTORY = 'partial'
 $env:GITHUB_OUTPUT = "$PSScriptRoot/partial-outputs"
 $env:SHIR_TEST_PARTIAL = 'true'
@@ -82,6 +90,14 @@ $env:SHIR_TEST_PARTIAL = 'true'
         $LASTEXITCODE | Should -Be 0 -Because $log
         $log | Should -Not -Match 'private-canary'
         Get-Content "$TestDrive/partial-outputs" -Raw | Should -Not -Match 'factory-failures=|copies=|overlap-seconds='
+        Get-Content "$TestDrive/skipped-outputs" -Raw | Should -Not -Match 'peak-concurrent-copies=|overlap-seconds='
+        foreach ($case in 'partial','skipped') {
+            $summary = Get-Content "$TestDrive/$case-summary" -Raw
+            $summary | Should -Not -Match 'Peak overlapping copies|overlap seconds'
+            $summary | Should -Match 'Copy overlap unavailable'
+        }
+        Get-Content "$TestDrive/summary" -Raw | Should -Match 'Peak overlapping copies: 2, overlap seconds: 0.125'
+        Get-Content "$TestDrive/summary" -Raw | Should -Match 'Online node count unavailable'
         $lines = Get-Content "$TestDrive/outputs"
         $lines | Should -Contain 'overlap-seconds=0.125'
         $lines | Should -Contain 'peak-concurrent-copies=2'

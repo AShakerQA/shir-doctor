@@ -1,9 +1,21 @@
+function Get-SHIRDailyCPU($Day, $Report, [switch]$Peak) {
+    $vm = $Day.VM
+    if (!$vm -or $Day.VMName -ne $Report.VMName -or $Day.VMResourceGroup -ne $Report.VMResourceGroup -or
+        !(Test-SHIRMeasurement $vm.CPUSamples -Whole) -or $vm.CPUSamples -lt (Get-SHIRMinimumSampleCount 24) -or
+        $vm.CPUSamples -gt 1440 -or $vm.CollectionErrors.Metric -contains 'Percentage CPU') { return }
+    $field = if ($Peak) { 'PeakCPU' } else { 'AverageCPU' }
+    $value = $vm.$field
+    if ((Test-SHIRMeasurement $value) -and $value -le 100) { $value }
+}
+
 function Get-SHIRDashboard($Report, $History, $Days) {
-    $end = ([datetimeoffset]$Report.EndUtc).UtcDateTime
+    $end = ConvertTo-SHIRUtcDate $Report.EndUtc
+    if (!$end) { return }
     $index = @{}
     foreach ($old in @($Report) + @($History)) {
         if ($old.Target -ne $Report.Target -or $old.Runtime -ne $Report.Runtime -or $old.Hours -ne 24) { continue }
-        $index[([datetimeoffset]$old.EndUtc).UtcDateTime] = $old
+        $cutoff = ConvertTo-SHIRUtcDate $old.EndUtc
+        if ($cutoff) { $index[$cutoff] = $old }
     }
     $rows = @(foreach ($age in $Days..0) {
             $stamp = $end.AddDays(-$age)
@@ -14,7 +26,7 @@ function Get-SHIRDashboard($Report, $History, $Days) {
             [pscustomobject]@{
                 StartUtc     = $stamp.AddDays(-1)
                 Available    = [bool]$day
-                CPU          = $(if ($day.VM.CPUSamples -ge (Get-SHIRMinimumSampleCount 24)) { $day.VM.AverageCPU })
+                CPU          = Get-SHIRDailyCPU $day $Report
                 Availability = $day.Availability.ObservedPercent
                 Success      = $p.SuccessPercent
                 GiB          = $(if ($p -and !$p.Incomplete -and $p.CopiesWithBytes -eq $p.SuccessfulCopies -and $null -ne $p.SuccessfulCopyBytes) { $p.SuccessfulCopyBytes / 1GB })
@@ -49,7 +61,9 @@ function ConvertTo-SHIRHeatmap($Rows) {
     foreach ($i in 0..23) { "<th scope='col'>+$i</th>" }
     '</tr></thead><tbody>'
     foreach ($row in $Rows) {
-        "<tr><th scope='row'>$(([datetimeoffset]$row.StartUtc).UtcDateTime.ToString('MM-dd HH:mm', [cultureinfo]::InvariantCulture))</th>"
+        $stamp = ConvertTo-SHIRUtcDate $row.StartUtc
+        if (!$stamp) { continue }
+        "<tr><th scope='row'>$($stamp.ToString('MM-dd HH:mm', [cultureinfo]::InvariantCulture))</th>"
         foreach ($i in 0..23) {
             $v = $row.Queue[$i]
             if ($null -eq $v) { '<td>&mdash;</td>'; continue }

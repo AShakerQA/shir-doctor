@@ -21,11 +21,17 @@ function Get-SHIRPipelinePerformance {
         ResourceGroupName = $ResourceGroupName
         DataFactoryName   = $DataFactoryName
     }
+    $End = ConvertTo-SHIRUtcDate $End
     $start = $End.AddHours(-$LookbackHours)
     $runs = @(Invoke-SHIRRead Get-AzDataFactoryV2PipelineRun ($scope + @{LastUpdatedAfter = $start; LastUpdatedBefore = $End }) $Context -MaxResults 50000)
     # Keep validation and the initial Azure read outside the aggregation error boundary.
     try {
         Get-SHIRPipelineSummary $runs $scope $start $End $MaxRuns $Context $IntegrationRuntimeName $ActivityRoles
+    }
+    catch [IO.InvalidDataException] {
+        $failure = [InvalidOperationException]::new('Pipeline aggregation failed. Check the returned activity and run data.')
+        $failure.Data['SHIRCode'] = 'ConflictingRun'
+        throw $failure
     }
     catch { throw 'Pipeline aggregation failed. Check the returned activity and run data.' }
 }

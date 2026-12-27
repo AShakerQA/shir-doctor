@@ -53,7 +53,7 @@ function Add-SHIRComponentHealth {
     else { 'Online' }
 
     $factory = if (!$Report.Requested.Pipeline) { 'Skipped' }
-    elseif (!$Report.Pipeline) { 'Unknown' }
+    elseif (!$Report.Pipeline -or $Report.Pipeline.InspectionErrors.InvalidRunStatus) { 'Unknown' }
     elseif ($Report.Pipeline.FactoryFailures) { 'Failures' }
     else { 'NoFailuresRecorded' }
 

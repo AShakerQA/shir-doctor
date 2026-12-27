@@ -20,11 +20,13 @@ function Test-SHIRPolicy {
                 if ($Report.VM.CPUSamples -ge (Get-SHIRMinimumSampleCount $Report.Hours) -and $Report.VM.CollectionErrors.Metric -notcontains 'Percentage CPU') { $value = $Report.VM.PeakCPU }
             }
             minimumOnlineNodes {
-                if ($Report.Nodes) { $value = @($Report.Nodes | Where-Object Status -EQ Online).Count }
+                if (Test-SHIRNodeInventory $Report -RequireNames) {
+                    $value = @($Report.Nodes | Where-Object Status -EQ Online).Count
+                }
             }
             maximumFailurePercent {
                 $finished = $p.FactorySucceeded + $p.FactoryFailures
-                if ($finished -gt 0) { $value = 100.0 * $p.FactoryFailures / $finished }
+                if ($finished -gt 0 -and (Test-SHIRFactoryEvidence $p)) { $value = 100.0 * $p.FactoryFailures / $finished }
             }
             maximumQueueSeconds {
                 if ($p.Copies -and !$p.Incomplete -and !@($p.Copies | Where-Object { $null -eq $_.QueueSeconds }).Count) {

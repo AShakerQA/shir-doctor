@@ -8,8 +8,8 @@ function ConvertTo-SHIRMarkdown {
 
     $assessment = $Report.Assessment
     "## SHIR $(Format-SHIRMarkdownText $Report.Runtime) - $($assessment.Health)"
-    $end = if ($Report.EndUtc -is [datetimeoffset]) { $Report.EndUtc.UtcDateTime } else { [datetime]$Report.EndUtc }
-    "Last $($Report.Hours) hours ending $($end.ToString('o'))"
+    $end = ConvertTo-SHIRUtcDate $Report.EndUtc
+    if ($end) { "Last $($Report.Hours) hours ending $($end.ToString('o'))" }
     if ($Report.VM) { "VM power $(Format-SHIRMarkdownText $Report.VM.Power), peak minute-average CPU $($Report.VM.PeakCPU)% ($($Report.VM.CPUSamples) samples)" }
     foreach ($key in $Report.VM.IO.Keys | Sort-Object) {
         "- $key = $($Report.VM.IO[$key].Bytes) bytes ($($Report.VM.IO[$key].Samples) samples)"
