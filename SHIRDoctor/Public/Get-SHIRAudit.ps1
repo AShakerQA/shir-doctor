@@ -29,9 +29,9 @@ function Get-SHIRAudit {
     }
     $inventory = Get-SHIRNodeInventory $Report
     $redundant = if ($inventory.Minimum -ge 2) { $true } elseif ($inventory -and $inventory.Maximum -lt 2) { $false }
-    $versions = @($Report.Nodes.Version | Where-Object { $_ } | Sort-Object -Unique)
+    $version = Get-SHIRVersionSummary $Report.Nodes
     Format-AuditRow Redundancy $redundant $inventory.Exact
-    Format-AuditRow ConsistentVersions $(if ($Report.Nodes -and !@($Report.Nodes | Where-Object { !$_.Version }).Count) { $versions.Count -eq 1 }) $versions.Count
+    Format-AuditRow ConsistentVersions $version.Consistent $version.Versions.Count
     Format-AuditRow Guest $(if ($Report.Requested.Guest) { $Report.Components.Guest -eq 'Observed' }) $Report.Components.Guest
     try {
         $settings = @(Invoke-SHIRRead Get-AzDiagnosticSetting @{ResourceId = $id } $Context)

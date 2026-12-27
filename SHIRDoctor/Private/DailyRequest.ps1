@@ -22,10 +22,7 @@ function Assert-SHIRDailyRequest {
     if (($Options.GuestMemoryFloorMB -or $Options.GuestDiskFloorMB) -and !$Options.IncludeGuestMetrics) {
         throw "Thresholds require guest metrics."
     }
-    if ($Options.GuestDiskFloorMB) {
-        $invalidVolumes = @($Options.GuestVolumes | Where-Object { $_ -cnotmatch '\A[A-Za-z]:\z' })
-        if (!$Options.GuestVolumes -or $invalidVolumes.Count) { throw 'Specify Windows drive labels such as C:.' }
-    }
+    if ($Options.GuestDiskFloorMB -and !$Options.GuestVolumes) { throw 'Specify Windows drive labels such as C:.' }
 
     if ($Options.ActivityRoles.psbase.Count -and !$Options.IncludePipeline) {
         throw "Activity roles require pipeline collection"
@@ -43,7 +40,7 @@ function Assert-SHIRDailyRequest {
 
     $rates = $Options.CostScenario ?? @{}
     foreach ($key in $rates.psbase.Keys) {
-        if ($key -notin 'CurrentHourlyRate', 'AlternativeHourlyRate', 'Currency', 'MonthlyHours') { throw 'Unexpected scenario field' }
+        if (!(Test-SHIRExactName $key @('CurrentHourlyRate','AlternativeHourlyRate','Currency','MonthlyHours'))) { throw 'Unexpected scenario field' }
     }
     if ($Options.CostScenario) { $null = Get-SHIRCost @rates }
 
@@ -103,7 +100,7 @@ function Add-SHIRDailyCheck {
             ($Report.Pipeline.Incomplete -or @($Report.Pipeline.Copies | Where-Object { $null -eq $_.QueueSeconds }).Count)
         # A low reading on C: must not hide the missing measurement for D:.
         $missingDisk = $Options.Policy.thresholds.ContainsKey('minimumDiskFreeGB') -and
-            !(Get-SHIRGuestPolicyEvidence $Report.Guest.Counters Disk $Options.GuestVolumes).Complete
+            !(Get-SHIRGuestPolicyEvidence (Get-SHIRGuestEvidence $Report) Disk $Options.GuestVolumes).Complete
         if ($missingQueue -or $missingDisk -or $checks.State -contains 'Unknown') { $Report.Gaps += 'Policy evidence' }
     }
     if ($Options.IncludeDependencies) {

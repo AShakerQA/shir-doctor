@@ -15,7 +15,7 @@
     },
     "ResourceGroupName": {
       "type": "string",
-      "pattern": "^[A-Za-z0-9_.()-]{1,90}$"
+      "pattern": "^[\\p{L}\\p{Nd}_.()-]{1,90}$"
     },
     "DataFactoryName": {
       "type": "string",
@@ -27,7 +27,7 @@
     },
     "VMResourceGroup": {
       "type": "string",
-      "pattern": "^[A-Za-z0-9_.()-]{1,90}$"
+      "pattern": "^[\\p{L}\\p{Nd}_.()-]{1,90}$"
     },
     "VMName": {
       "type": "string",

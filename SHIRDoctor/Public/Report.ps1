@@ -41,6 +41,7 @@ function Test-SHIRHealth {
         [pscustomobject]@{
             Name       = $key
             Invalid    = $series.Invalid
+            Conflicts  = $series.Conflicts
             Definition = "minute-v1"
             Verified   = (!$series.Invalid -and $values.Count -ge $ExpectedSamples)
             Samples    = $values.Count
@@ -75,12 +76,17 @@ function Test-SHIRHealth {
             $maximum = [math]::Ceiling(($WindowEnd - $startMinute).TotalMinutes)
             if ($WindowStart -gt $startMinute) { $maximum-- }
         }
-        foreach ($errorItem in $VM.CollectionErrors) { if ($errorItem.Metric -ne 'Available Memory Bytes') { $missing += $errorItem.Metric } }
+        foreach ($errorItem in $VM.CollectionErrors) {
+            if ($errorItem.Metric -ne 'Available Memory Bytes' -or (Test-SHIREvidenceConflict $errorItem)) {
+                $missing += $errorItem.Metric
+            }
+        }
         foreach ($key in 'Disk Read Bytes', 'Disk Write Bytes', 'Network In Total', 'Network Out Total') {
             # Member access works for both live dictionaries and JSON objects.
             $io = $VM.IO.$key
             if (!(Test-SHIRVMMeasurement $io.Samples $io.Bytes $maximum) -or $io.Samples -lt $ExpectedSamples) { $missing += $key }
         }
+        if (!(Test-SHIRVMMemory $VM.AvailableMemory $maximum)) { $missing += 'VM memory validity' }
         $validPeak = (Test-SHIRMeasurement $VM.PeakCPU) -and $VM.PeakCPU -le 100
         if (!$VM.Power -or !$validPeak -or !(Test-SHIRVMCPUProfile $VM)) { $missing += 'VM' }
         if (!(Test-SHIRMeasurement $VM.CPUSamples -Whole) -or $VM.CPUSamples -lt $ExpectedSamples -or
@@ -134,7 +140,13 @@ function Invoke-SHIRHealthReport {
         Context                = $Context
     }
     $nodeErrors = @()
-    try { $nodes = @(Get-SHIRNode @target) } catch { $nodes = @(); $nodeErrors += @{Metric = "Nodes"; Code = (Get-SHIRFailureCode $_) } }
+    try { $nodes = @(Get-SHIRNode @target) }
+    catch {
+        $nodes = @()
+        # A job read contradicting an empty roster does not make the status read unavailable.
+        $source = if ($_.Exception.Data['SHIRJobSnapshot']) { 'Job snapshot' } else { 'Nodes' }
+        $nodeErrors += @{Metric = $source; Code = (Get-SHIRFailureCode $_)}
+    }
     $metrics = @(Get-SHIRMetric @target -LookbackHours $LookbackHours -End $end)
     $errors = @(foreach ($metric in $metrics) {
             if ($metric.ErrorCode) { [pscustomobject]@{Metric = $metric.Name; Code = $metric.ErrorCode } }

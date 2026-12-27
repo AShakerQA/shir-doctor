@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.35.6
+
+- Reconcile worker identities, VM power states and repeated metric blocks before assessing health. Keep job snapshot conflicts visible even when the worker list is empty.
+- Match activity names exactly in both PowerShell and the Action. Reject malformed option names, validate delivery roles and activity types against saved detail and preserve inspection errors in readiness checks.
+- Use the same guest evidence for warnings, policy, coverage and the gate. Keep known low readings visible while withholding approval for missing or inconsistent observations.
+- Check worker profiles, daily windows, pressure streaks and hourly statistics before using them in comparisons, forecasts and plans.
+- Validate optional VM memory and worker summaries. Keep observed I/O and guest query failures visible after JSON import, preserve CPU precision and count each deployment minute once.
+
+The 34 public commands, Action inputs and outputs, read-only Azure calls and manual publication process are unchanged.
+
 ## 2.35.5
 
 - Check copy times against their parent runs and reconcile inspection counts and delivery totals before crediting transfers. Preserve independently verified factory outcomes and observed queue breaches.

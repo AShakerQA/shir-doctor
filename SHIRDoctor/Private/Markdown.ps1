@@ -11,8 +11,8 @@ function ConvertTo-SHIRMarkdown {
     $end = ConvertTo-SHIRUtcDate $Report.EndUtc
     if ($end) { "Last $($Report.Hours) hours ending $($end.ToString('o'))" }
     if ($Report.VM) { "VM power $(Format-SHIRMarkdownText $Report.VM.Power), peak minute-average CPU $($Report.VM.PeakCPU)% ($($Report.VM.CPUSamples) samples)" }
-    foreach ($key in $Report.VM.IO.Keys | Sort-Object) {
-        "- $key = $($Report.VM.IO[$key].Bytes) bytes ($($Report.VM.IO[$key].Samples) samples)"
+    foreach ($key in Get-SHIRFieldName $Report.VM.IO | Sort-Object) {
+        "- $(Format-SHIRMarkdownText $key) = $(Format-SHIRMarkdownText $Report.VM.IO.$key.Bytes) bytes ($(Format-SHIRMarkdownText $Report.VM.IO.$key.Samples) samples)"
     }
     foreach ($node in $Report.Nodes) { "- Node status $(Format-SHIRMarkdownText $node.Status), current jobs $($node.Jobs) of $($node.Limit)" }
     foreach ($item in ($assessment.Critical + $assessment.Warnings)) { "- $(Format-SHIRMarkdownText $item)" }

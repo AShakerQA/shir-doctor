@@ -50,13 +50,14 @@ function Get-SHIRCoverage($Report, $IncludeActivityLog) {
     }
     Format-SHIRCoverageRow VMMemory 'Memory headroom' @memory
 
+    $evidence = Get-SHIRGuestEvidence $Report
     foreach ($signal in 'Disk', 'Memory') {
-        $rows = @($Report.Guest.Counters | Where-Object Signal -EQ $signal)
         $guest = @{
-            Requested = $request.Guest
-            Observed  = $rows.Count
-            Partial   = $rows.Sufficient -contains $false -or ($Report.Gaps -like "Guest threshold coverage for $signal*")
-            Check     = 'Check workspace access, collection rules and selected volumes.'
+            Requested  = $request.Guest
+            Observed   = $evidence.Counts[$signal]
+            Partial    = $evidence.Sparse[$signal] -or ($Report.Gaps -like "Guest threshold coverage for $signal*")
+            Unreliable = $Report.Guest -and !$evidence.Valid
+            Check      = 'Check workspace access, collection rules and selected volumes.'
         }
         Format-SHIRCoverageRow "Guest$signal" 'Guest capacity' @guest
     }

@@ -15,7 +15,7 @@ function Format-SHIRHostSection($Report, $Detailed) {
         }
         if ($vm) {
             "<div><dt>VM CPU avg / P95 (%)</dt><dd>$(Format-SHIRCell $vm.AverageCPU) / $(Format-SHIRCell $vm.P95CPU)</dd></div>"
-            $memory = $vm.AvailableMemory
+            $memory = if ($Report.Schema -ne 2 -or (Test-SHIRVMMemory $vm.AvailableMemory ($Report.Hours * 60))) { $vm.AvailableMemory }
             "<div><dt>Min available VM memory</dt><dd>$(Format-SHIRMemory $memory.MinBytes)</dd>"
             if ($null -ne $memory.Samples) {
                 "<dd class='note'>$(Format-SHIRCell $memory.Samples) min sampled$(Format-SHIRSignalNote $Report VMMemory)</dd>"
@@ -24,6 +24,7 @@ function Format-SHIRHostSection($Report, $Detailed) {
         }
         '</dl>'
     }
+    $hourly = [Collections.Generic.List[object]]::new()
     if ($Report.Hourly) {
         '<div class="charts">'
         $labels = [ordered]@{
@@ -32,8 +33,9 @@ function Format-SHIRHostSection($Report, $Detailed) {
             QueueLength     = 'Queue (tasks)'
         }
         foreach ($signal in $labels.Keys) {
-            $rows = @($Report.Hourly | Where-Object Name -EQ $signal)
+            $rows = (Resolve-SHIRHourlySeries $Report $signal).Rows
             if (!$rows) { continue }
+            $hourly.AddRange($rows)
             $scale = if ($signal -eq 'AvailableMemory') { 1GB } else { 1 }
             $quality = ($Report.Coverage | Where-Object Signal -EQ $signal).State
             ConvertTo-SHIRChart $rows $labels[$signal] $scale $quality
@@ -52,7 +54,20 @@ function Format-SHIRHostSection($Report, $Detailed) {
                 })
         }
         if ($Report.NodeWorkload) {
-            Format-SHIRTable 'Node workload' $Report.NodeWorkload ([ordered]@{
+            $total = Get-SHIRJobTotal $Report.Nodes
+            try { $registered = Get-SHIRNodeIndex $Report.Nodes }
+            catch { $registered = @{} }
+            $workloads = foreach ($row in $Report.NodeWorkload) {
+                if (!$row.Metrics) { $row; continue }
+                $node = if ($row.Node -is [string]) { $registered[$row.Node] }
+                $summary = Get-SHIRWorkloadSummary $row.Metrics $node.Jobs $total
+                $summary.Node = $row.Node
+                $summary.VMName = $row.VMName
+                $summary.Verified = $row.Verified -and $node -and [object]::Equals($row.Jobs, $node.Jobs) -and
+                    $row.Metrics.Verified -notcontains $false
+                $summary
+            }
+            Format-SHIRTable 'Node workload' $workloads ([ordered]@{
                     Node              = 'Node'
                     VMName            = 'Mapped VM'
                     JobSharePercent   = 'Job share now (%)'
@@ -103,8 +118,8 @@ function Format-SHIRHostSection($Report, $Detailed) {
                 Mean    = 'Mean'
                 Max     = 'Max'
             })
-        if ($Report.Hourly) {
-            Format-SHIRTable 'Hourly samples' $Report.Hourly ([ordered]@{
+        if ($hourly.Count) {
+            Format-SHIRTable 'Hourly samples' $hourly ([ordered]@{
                     Name     = 'Metric'
                     StartUtc = 'Start UTC'
                     Samples  = 'Minutes / 60'
@@ -113,13 +128,14 @@ function Format-SHIRHostSection($Report, $Detailed) {
         }
         '</details>'
     }
-    if ($vm.IO.Count) {
+    $counters = @(Get-SHIRFieldName $vm.IO | Sort-Object)
+    if ($counters.Count) {
         Format-SHIRDisclosure 'VM disk and network totals' $Detailed
-        $io = foreach ($key in $vm.IO.Keys | Sort-Object) {
+        $io = foreach ($key in $counters) {
             [pscustomobject]@{
                 Metric  = $key
-                Bytes   = $vm.IO[$key].Bytes
-                Samples = $vm.IO[$key].Samples
+                Bytes   = $vm.IO.$key.Bytes
+                Samples = $vm.IO.$key.Samples
             }
         }
         Format-SHIRTable 'VM I/O' $io ([ordered]@{
@@ -133,7 +149,7 @@ function Format-SHIRHostSection($Report, $Detailed) {
         $guest = $Report.Guest
         Format-SHIRDisclosure 'Guest counters' $Detailed
         "<p>Agent: $(Format-SHIRCell $guest.Agent) / Perf: $(Format-SHIRCell $guest.Sources.Perf) / InsightsMetrics: $(Format-SHIRCell $guest.Sources.InsightsMetrics)</p>"
-        foreach ($source in $guest.QueryErrors.Keys) { "<p>$(Format-SHIRCell $source): $(Format-SHIRCell $guest.QueryErrors[$source])</p>" }
+        foreach ($source in Get-SHIRFieldName $guest.QueryErrors) { "<p>$(Format-SHIRCell $source): $(Format-SHIRCell $guest.QueryErrors.$source)</p>" }
         Format-SHIRTable 'Observed counters' $Report.Guest.Counters ([ordered]@{
                 Signal    = 'Signal'
                 Source    = 'Source'

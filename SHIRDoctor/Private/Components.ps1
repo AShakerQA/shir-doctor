@@ -1,25 +1,25 @@
 function Get-SHIRGuestThresholdResult {
-    param($Counters, $MemoryMB, $DiskMB, $Volumes)
+    param($Report, $MemoryMB, $DiskMB, $Volumes)
     $gaps = @()
     $breaches = @()
     $violations = @()
     $limits = @{}
     if ($MemoryMB) { $limits['Memory'] = $MemoryMB }
-    if ($DiskMB) { foreach ($volume in $Volumes) { $limits["Disk/$volume"] = $DiskMB } }
+    # Policy-only disk checks also require coverage of every selected drive.
+    if ($DiskMB -or $Report.PolicyThresholds.minimumDiskFreeGB) {
+        if (!$Volumes) { $gaps += 'Guest threshold coverage for Disk' }
+        foreach ($volume in $Volumes) { $limits["Disk/$volume"] = $DiskMB }
+    }
+    if ($limits.Count) { $evidence = Get-SHIRGuestEvidence $Report }
     foreach ($name in $limits.Keys) {
-        $rows = @($Counters | Where-Object {
-                $key = if ($_.Signal -eq 'Disk') { "Disk/$($_.Volume)" } else { $_.Signal }
-                $key -eq $name -and $null -ne $_.MinimumMB
-            })
-        if (!($rows | Where-Object Sufficient)) {
-            $gaps += "Guest threshold coverage for $name"
-        }
-        if ($rows | Where-Object { [double]$_.MinimumMB -lt $limits[$name] }) {
+        $reading = $evidence.Values[$name]
+        if (!$reading.Covered -or !$evidence.Valid) { $gaps += "Guest threshold coverage for $name" }
+        if ($limits[$name] -and $reading -and $reading.MinimumMB -lt $limits[$name]) {
             $breaches += "$name below $($limits[$name]) MB"
             $violations += [pscustomobject]@{
                 Signal      = $name
                 ThresholdMB = $limits[$name]
-                MinimumMB   = ($rows | Measure-Object MinimumMB -Minimum).Minimum
+                MinimumMB   = $reading.MinimumMB
             }
         }
     }
@@ -34,7 +34,7 @@ function Add-SHIRComponentHealth {
     $violations = @()
     if ($Report.Requested.Guest) {
         $guest = if (!$Report.Guest -or ($Report.Gaps -like 'Guest*')) { 'Unknown' } else { 'Observed' }
-        $result = Get-SHIRGuestThresholdResult $Report.Guest.Counters $MemoryMB $DiskMB $Volumes
+        $result = Get-SHIRGuestThresholdResult $Report $MemoryMB $DiskMB $Volumes
         $violations = $result.Violations
         if ($result.Gaps) {
             $Report.Gaps += $result.Gaps

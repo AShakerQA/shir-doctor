@@ -49,6 +49,10 @@ function Invoke-SHIRDailyReport {
         LookbackHours = $LookbackHours
         Context = $Context
     }
+    if ($null -ne $GuestVolumes) {
+        $GuestVolumes = @(Resolve-SHIRGuestVolume $GuestVolumes)
+        $PSBoundParameters['GuestVolumes'] = $GuestVolumes
+    }
     Assert-SHIRDailyRequest $target $PSBoundParameters $end
 
     $clock = [diagnostics.stopwatch]::StartNew()

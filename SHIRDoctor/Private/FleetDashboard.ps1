@@ -5,10 +5,10 @@ function Assert-SHIRFleetTarget($Targets, $Primary) {
     foreach ($item in $Targets) {
         if ($item -isnot [hashtable]) { throw 'Use fleet target objects.' }
         foreach ($key in $item.psbase.Keys) {
-            if ($key -cnotin 'group', 'factory', 'runtime', 'vm', 'vmGroup' -or $item[$key] -isnot [string] -or
-                $item[$key] -cnotmatch '\A[a-zA-Z0-9_.()-]{1,90}\z' -or $item[$key] -in '.', '..') { throw 'Invalid fleet target field.' }
+            if (!(Test-SHIRExactName $key @('group','factory','runtime','vm','vmGroup')) -or
+                $item[$key] -isnot [string] -or !$item[$key]) { throw 'Invalid fleet target field.' }
         }
-        if (!$item.group -or !$item.factory -or $item.runtime -notmatch '\A[a-zA-Z0-9-]+\z' -or ($item.vmGroup -and !$item.vm)) { throw 'Check fleet target names.' }
+        if (!$item.group -or !$item.factory -or !$item.runtime -or ($item.vmGroup -and !$item.vm)) { throw 'Check fleet target names.' }
         Assert-SHIRTarget $item.group $item.factory $item.runtime
         if ($item.vm) { Assert-SHIRResourceName VM $item.vm }
         if ($item.vmGroup) { Assert-SHIRResourceName Group $item.vmGroup }

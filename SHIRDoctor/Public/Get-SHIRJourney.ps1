@@ -6,20 +6,20 @@ function Get-SHIRJourney {
     Get-SHIRJourney $report.Pipeline
     #>
     param([Parameter(Mandatory)]$Pipeline)
-    $stages = @($Pipeline.Copies | Where-Object { $_.Role -in 'Delivery', 'Archive' -and $_.RunId })
+    $stages = @($Pipeline.Copies | Where-Object { ('Delivery'.Equals($_.Role) -or 'Archive'.Equals($_.Role)) -and $_.RunId })
     foreach ($group in $stages | Group-Object RunId, Pipeline) {
         $items = $group.Group
-        $send = @($items | Where-Object Role -EQ Delivery)
-        $save = @($items | Where-Object Role -EQ Archive)
+        $send = @($items | Where-Object { 'Delivery'.Equals($_.Role) })
+        $save = @($items | Where-Object { 'Archive'.Equals($_.Role) })
         $state = if ($send.Count -gt 1 -or $save.Count -gt 1) { 'Ambiguous' }
-        elseif ($send.Status -contains 'Failed') { 'DeliveryFailed' }
-        elseif ($send.Status -notcontains 'Succeeded') { 'Unknown' }
-        elseif ($save.Status -contains 'Failed') { 'ArchiveFailed' }
-        elseif ($save.Status -contains 'Succeeded') { 'BothSucceeded' }
-        elseif (!$save.Count -and !$Pipeline.Incomplete -and $items[0].RunStatus -in 'Succeeded', 'Failed', 'Cancelled') { 'ArchiveNotObserved' }
+        elseif ('Failed'.Equals($send[0].Status)) { 'DeliveryFailed' }
+        elseif (!'Succeeded'.Equals($send[0].Status)) { 'Unknown' }
+        elseif ('Failed'.Equals($save[0].Status)) { 'ArchiveFailed' }
+        elseif ('Succeeded'.Equals($save[0].Status)) { 'BothSucceeded' }
+        elseif (!$save.Count -and !$Pipeline.Incomplete -and (Test-SHIRExactName $items[0].RunStatus @('Succeeded','Failed','Cancelled'))) { 'ArchiveNotObserved' }
         else { 'Unknown' }
-        $delivery = if ($send.Count -eq 1 -and $send[0].Status -eq 'Succeeded') { $send[0].Bytes }
-        $archive = if ($save.Count -eq 1 -and $save[0].Status -eq 'Succeeded') { $save[0].Bytes }
+        $delivery = if ($send.Count -eq 1 -and 'Succeeded'.Equals($send[0].Status)) { $send[0].Bytes }
+        $archive = if ($save.Count -eq 1 -and 'Succeeded'.Equals($save[0].Status)) { $save[0].Bytes }
         [pscustomobject]@{
             Pipeline      = $items[0].Pipeline
             RunId         = $items[0].RunId

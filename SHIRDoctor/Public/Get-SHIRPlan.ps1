@@ -28,19 +28,7 @@ function Get-SHIRPlan {
     }
     $resilience = if ($null -eq $inventory.Exact) { 'Unknown' } elseif (!$inventory.Exact) { 'NoOnlineNodes' } elseif ($inventory.Exact -eq 1) { 'SingleNode' }
     elseif ($null -eq $remaining) { 'Unknown' } elseif ($remaining -lt 0) { 'SlotDeficit' } else { 'SlotsCoverCurrentJobs' }
-    $end = ConvertTo-SHIRUtcDate $Report.EndUtc
-    $byDay = @{}
-    foreach ($day in @($Report) + @($History)) {
-        if (!$day -or $day.Hours -ne 24 -or $day.Target -ne $Report.Target -or $day.Runtime -ne $Report.Runtime) { continue }
-        # Keep legacy windows without profiles comparable only to other unprofiled windows.
-        if (!(Test-SHIRComparisonProfile $day.ComparisonProfile $Report.ComparisonProfile)) { continue }
-        $cutoff = ConvertTo-SHIRUtcDate $day.EndUtc
-        if (!$end -or !$cutoff) { continue }
-        $age = ($end - $cutoff).TotalDays
-        if ($age -lt 0 -or $age -gt $Days -or $age -ne [math]::Floor($age)) { continue }
-        if ($byDay.ContainsKey($age)) { throw 'Duplicate planning window.' }
-        $byDay[$age] = $day
-    }
+    $byDay = Get-SHIRComparisonIndex $Report $History $Days -IncludeToday
     $valid = @(foreach ($day in $byDay.Values) {
             if ($day.Complete -isnot [bool] -or !$day.Complete -or $day.Assessment.Cautions -or $day.Assessment.Critical -or
                 $day.Capacity.State -notin 'SustainedPressure', 'NoSustainedPressure') { continue }

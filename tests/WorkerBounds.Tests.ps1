@@ -70,6 +70,53 @@ Describe 'Online worker evidence across reports' {
             $r.PolicyResults.State | Should -Be Unknown
         }
 
+        It 'preserves a confirmed empty roster across configuration and audit when jobs contradict it' {
+            Mock Invoke-SHIRRead { @{Nodes=@()} } -ParameterFilter {
+                $Command -eq 'Get-AzDataFactoryV2IntegrationRuntime'
+            }
+            $r = Invoke-SHIRDailyReport rg f ir @options
+            $r.CollectionErrors.Code | Should -Contain InvalidNodeIdentity
+            $r.PolicyResults.State | Should -Be Breach
+            $r.Components.OnlineNodes | Should -Be 0
+            ($r.Audit | Where-Object Check -EQ Redundancy).State | Should -Be Review
+            (Test-SHIRConfiguration rg f ir -Context $ctx).Redundancy | Should -Be BelowTarget
+            Test-SHIRGate $r -AllowPartial | Should -BeFalse
+        }
+
+        It 'requires both reads to match all supplied target identities' {
+            $status = @{Name='IR';ResourceGroupName='RG';DataFactoryName='F';Nodes=$workers}
+            $jobs = $status.Clone()
+            Mock Invoke-SHIRRead { $status } -ParameterFilter { $Command -eq 'Get-AzDataFactoryV2IntegrationRuntime' }
+            Mock Invoke-SHIRRead { $jobs } -ParameterFilter { $Command -eq 'Get-AzDataFactoryV2IntegrationRuntimeMetric' }
+            Test-SHIRGate (Invoke-SHIRDailyReport rg f ir @options) -StrictTelemetry | Should -BeTrue
+            $jobs.ResourceGroupName = 'other'
+            $r = Invoke-SHIRDailyReport rg f ir @options
+            $r.CollectionErrors.Code | Should -Contain InvalidNodeIdentity
+            $r.Components.OnlineNodes | Should -Be 2
+            $r.Nodes[0].Jobs | Should -BeNullOrEmpty
+            Test-SHIRGate $r -AllowPartial | Should -BeFalse
+            $status.DataFactoryName = 'other'
+            $r = Invoke-SHIRDailyReport rg f ir @options
+            $r.Components.OnlineNodes | Should -BeNullOrEmpty
+            (Test-SHIRConfiguration rg f ir -Context $ctx).Redundancy | Should -Be Unknown
+            Test-SHIRGate $r -AllowPartial | Should -BeFalse
+        }
+
+        It 'derives both sides of a saved workload share from the same indexed roster' {
+            $r = Invoke-SHIRDailyReport rg f ir @options -IncludeNodeWorkload
+            Test-SHIRGate $r -StrictTelemetry | Should -BeTrue
+            $json = $r | ConvertTo-Json -Depth 16
+            foreach ($asTable in $true,$false) {
+                $copy = $json | ConvertFrom-Json -AsHashtable:$asTable
+                $copy.NodeWorkload[0].Jobs = 40
+                [array]::Reverse($copy.Nodes)
+                $html = (ConvertTo-SHIRHtml $copy Detailed Plain) -replace '>\s+<','><'
+                $html | Should -Not -Match '<td>500</td>'
+                $html | Should -Match '<td>a</td><td>&mdash;</td><td>50</td><td>2</td><td>[^<]*</td><td>False</td>'
+                Test-SHIRGate $copy -AllowPartial | Should -BeFalse
+            }
+        }
+
         It 'recognises confirmed redundancy and an actual single online worker' {
             $r = Invoke-SHIRDailyReport rg f ir @options
             (Test-SHIRConfiguration rg f ir -Context $ctx).Redundancy | Should -Be MeetsTarget

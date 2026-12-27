@@ -39,11 +39,13 @@ function Get-SHIRNode {
         Name              = $IntegrationRuntimeName
     }
     $status = Invoke-SHIRRead Get-AzDataFactoryV2IntegrationRuntime ($scope + @{Status = $true }) $Context
+    Assert-SHIRNodeResponse $status $scope
     if ($null -eq $status.Nodes) { throw 'Node inventory unavailable.' }
     $registered = Get-SHIRNodeIndex $status.Nodes NodeName
     $jobError = $null
     try {
         $snapshot = Invoke-SHIRRead Get-AzDataFactoryV2IntegrationRuntimeMetric $scope $Context
+        Assert-SHIRNodeResponse $snapshot $scope
         $jobs = Get-SHIRNodeIndex $snapshot.Nodes NodeName
         # The roster can change between reads. Joining only the known names
         # would drop work while making the job snapshot look complete.
@@ -56,6 +58,8 @@ function Get-SHIRNode {
         }
     }
     catch { $jobError = Get-SHIRFailureCode $_; $jobs = @{} }
+    # With no output row, an identity error would otherwise disappear.
+    if (!$registered.psbase.Count -and $jobError -eq 'InvalidNodeIdentity') { throw (Get-SHIRNodeIdentityError -JobSnapshot) }
     foreach ($node in $status.Nodes) {
         $match = $jobs[$node.NodeName]
         [pscustomobject]@{
@@ -92,7 +96,7 @@ function Get-SHIRMetric {
         $code = $null
         $query.MetricName = "IntegrationRuntime$key"
         try {
-            $data = (Invoke-SHIRRead Get-AzMetric $query $Context).Data
+            $data = (Read-SHIRMetricSeries $query $Context)[$query.MetricName]
             $points = @($data | Where-Object { $null -ne $_.Average } | Select-Object TimeStamp, Average)
         }
         catch { $code = Get-SHIRFailureCode $_; $points = @() }
@@ -127,7 +131,29 @@ function Get-SHIRVMHealth {
             Name              = $VMName
             Status            = $true
         } $Context
-        $power = $vm.Statuses.Code | Where-Object { $_ -like 'PowerState/*' } | Select-Object -First 1
+        # Unnamed status responses are supported. Never attribute another VM's state to this request.
+        foreach ($item in $vm) {
+            if (($null -ne $item.Name -and ($item.Name -isnot [string] -or
+                    !$VMName.Equals($item.Name, [StringComparison]::OrdinalIgnoreCase))) -or
+                ($null -ne $item.ResourceGroupName -and ($item.ResourceGroupName -isnot [string] -or
+                    !$ResourceGroupName.Equals($item.ResourceGroupName, [StringComparison]::OrdinalIgnoreCase)))) {
+                $errors += @{Metric = 'Power'; Code = 'InvalidVMIdentity'}
+                $vm = $null
+                break
+            }
+        }
+        $states = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($code in $vm.Statuses.Code) {
+            if ($code -is [string] -and $code.StartsWith('PowerState/', [StringComparison]::OrdinalIgnoreCase)) {
+                $null = $states.Add($code)
+            }
+        }
+        if ($states.Count -eq 1) { $power = @($states)[0] }
+        elseif ($states.Count -gt 1) {
+            # At least one state is non-running. Do not pick one by response order.
+            $power = 'PowerState/conflicting'
+            $errors += @{Metric = 'Power'; Code = 'ConflictingPower'}
+        }
     }
     catch { $errors += @{Metric = 'Power'; Code = (Get-SHIRFailureCode $_) } }
     $query = Get-SHIRWindow $End $LookbackHours
@@ -138,10 +164,7 @@ function Get-SHIRVMHealth {
     try {
         $query.MetricName = $counters
         $query.AggregationType = 'Total'
-        foreach ($result in Invoke-SHIRRead Get-AzMetric $query $Context) {
-            $name = $result.Name.Value ?? $result.Name
-            if ($name -in $counters -and $result.Data) { $batch[$name] = $result.Data }
-        }
+        $batch = Read-SHIRMetricSeries $query $Context
     }
     catch { $batch = @{} }
     foreach ($counter in (@('Percentage CPU', 'Available Memory Bytes') + $counters)) {
@@ -150,11 +173,13 @@ function Get-SHIRVMHealth {
         $values = @()
         try {
             $data = $batch[$counter]
-            if (!$data) { $data = (Invoke-SHIRRead Get-AzMetric $query $Context).Data }
+            if (!$data) { $data = (Read-SHIRMetricSeries $query $Context)[$counter] }
             $series = Get-SHIRValidatedSeries $counter $data $query.StartTime $End $query.AggregationType
             if ($null -ne $MinuteCache -and $counter -notin $counters) { $MinuteCache[$counter] = $series.Minutes }
             $values = @($series.Minutes.Values)
-            if ($series.Invalid) { $errors += @{Metric = $counter; Code = 'InvalidSamples' } }
+            if ($series.Invalid) {
+                $errors += @{Metric = $counter; Code = 'InvalidSamples'; Conflicts = $series.Conflicts }
+            }
         }
         catch { $errors += @{Metric = $counter; Code = (Get-SHIRFailureCode $_) } }
         if ($counter -eq 'Percentage CPU') { $cpu = $values }

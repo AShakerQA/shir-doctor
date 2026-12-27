@@ -70,7 +70,7 @@ function Format-SHIRTable($Title, $Rows, $Columns) {
                     }
                     else {
                         # Rounding a near miss to its target would contradict the verdict.
-                        $exact = $field -in 'Percent', 'Target', 'Limit', 'Observed'
+                        $exact = $field -in 'Percent', 'Target', 'Limit', 'Observed', 'PeakCPU', 'VMCPU'
                         Format-SHIRCell $value -Exact:$exact
                     }
                 }

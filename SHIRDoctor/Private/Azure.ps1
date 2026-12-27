@@ -77,6 +77,30 @@ function Invoke-SHIRRead {
     throw $failure
 }
 
+function Read-SHIRMetricSeries($Query, $Context) {
+    # Resolve the provider's identities before unwrapping Data. Gather every
+    # block for a metric so minute validation sees retries and conflicts.
+    $series = @{}
+    $names = @($Query.MetricName)
+    foreach ($block in Invoke-SHIRRead Get-AzMetric $Query $Context) {
+        $name = $block.Name.Value ?? $block.Name
+        if ($names.Count -eq 1) {
+            if ($null -ne $name -and ($name -isnot [string] -or
+                !$names[0].Equals($name, [StringComparison]::OrdinalIgnoreCase))) {
+                $failure = [InvalidOperationException]::new('Unexpected Azure metric identity.')
+                $failure.Data['SHIRCode'] = 'InvalidMetricIdentity'
+                throw $failure
+            }
+            $name = $names[0]
+        }
+        # An unnamed batch cannot be attributed. Missing counters use the existing single read fallback.
+        if ($name -isnot [string] -or $name -notin $names -or !$block.Data) { continue }
+        if (!$series.ContainsKey($name)) { $series[$name] = [Collections.Generic.List[object]]::new() }
+        $series[$name].AddRange([object[]]$block.Data)
+    }
+    return $series
+}
+
 function Get-SHIRWindow {
     param($End, $Hours)
     $End = ConvertTo-SHIRUtcDate $End
@@ -91,7 +115,7 @@ function Get-SHIRWindow {
 function Get-SHIRFailureCode {
     param($Failure)
     $code = $Failure.Exception.Data['SHIRCode']
-    if ($code -in 'Unauthenticated', 'AccessDenied', 'NotFound', 'Throttled', 'ServiceError', 'Timeout', 'MissingCommand', 'EvidenceLimit', 'InvalidNodeIdentity', 'ConflictingRun') { return $code }
+    if ($code -in 'Unauthenticated', 'AccessDenied', 'NotFound', 'Throttled', 'ServiceError', 'Timeout', 'MissingCommand', 'EvidenceLimit', 'InvalidNodeIdentity', 'InvalidMetricIdentity', 'ConflictingRun') { return $code }
     'CollectionFailed'
 }
 

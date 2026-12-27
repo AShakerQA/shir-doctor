@@ -2,7 +2,7 @@ function Assert-SHIRObjective($Objectives) {
     if ($Objectives -isnot [hashtable] -or !$Objectives.psbase.Count) { throw 'Use an objectives object.' }
     foreach ($key in $Objectives.psbase.Keys) {
         $v = $Objectives[$key]
-        if ($key -cnotin 'NodeAvailability', 'FactorySuccess', 'DeliverySuccess', 'ServiceLevels' -or
+        if (!(Test-SHIRExactName $key @('NodeAvailability', 'FactorySuccess', 'DeliverySuccess', 'ServiceLevels')) -or
             ($v -isnot [double] -and $v -isnot [int] -and $v -isnot [long] -and $v -isnot [decimal]) -or
             ![double]::IsFinite($v) -or $v -le 0 -or $v -gt 100) { throw 'Use known objectives with percentage targets above zero through 100.' }
     }
@@ -11,14 +11,17 @@ function Assert-SHIRObjective($Objectives) {
 function Get-SHIRScorecard($Report, $Objectives) {
     $pipeline = $Report.Pipeline
     $availability = $Report.Availability
-    $delivery = @($pipeline.Copies | Where-Object Role -EQ Delivery)
+    $nodeSeries = @($Report.Assessment.Summary | Where-Object Name -EQ AvailableNodeNumber)
+    $invalidAvailability = $nodeSeries.Count -gt 1 -or ($nodeSeries.Count -eq 1 -and
+        (!$nodeSeries[0].Verified -or $nodeSeries[0].Invalid))
+    $delivery = @($pipeline.Copies | Where-Object { 'Delivery'.Equals($_.Role) })
     $missed = 'Failed', 'Missing', 'Late', 'TooSlow', 'TooFewFiles'
     $serviceFailures = @($Report.ServiceLevels | Where-Object { $_.State -in $missed })
     $counts = [ordered]@{
         NodeAvailability = @(
             $availability.OnlineMinutes,
             $availability.ZeroMinutes,
-            (!$availability -or $availability.MixedMinutes -or $availability.UnobservedMinutes)
+            (!$availability -or $invalidAvailability -or $availability.MixedMinutes -or $availability.UnobservedMinutes)
         )
         FactorySuccess = @($pipeline.FactorySucceeded, $pipeline.FactoryFailures, (!(Test-SHIRFactoryEvidence $pipeline -ReportEnd $Report.EndUtc)))
         DeliverySuccess = @(
