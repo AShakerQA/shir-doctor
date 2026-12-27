@@ -429,7 +429,7 @@ function Test-SHIRPolicyEvidence($Report, $Limits) {
 function Test-SHIRDailyEvidence($Report) {
     if ($Report.Complete -isnot [bool] -or $Report.Gaps -isnot [array]) { return $false }
     if ($Report.Assessment.Summary -isnot [array] -or $Report.Nodes -isnot [array]) { return $false }
-    if (Test-SHIRReportConflict $Report) { return $false }
+    if (!(Test-SHIRReportSchema $Report) -or (Test-SHIRReportConflict $Report)) { return $false }
     if (!(Test-SHIRGateContract $Report)) { return $false }
     foreach ($field in 'Critical', 'Warnings', 'Missing', 'Cautions') {
         $items = $Report.Assessment.$field
@@ -460,7 +460,7 @@ function Test-SHIRDailyEvidence($Report) {
         if (!(Test-SHIRRuntimeEvidence $Report $minimum $limits)) { return $false }
         if (!(Test-SHIRSlotEvidence $Report)) { return $false }
         if (!(Test-SHIRHourlyEvidence $Report)) { return $false }
-        if ($Report.Requested.Capacity -and $Report.ComparisonProfile -and $Report.Capacity.State -ne 'Unknown' -and
+        if ($Report.Requested.Capacity -and $Report.Capacity.State -ne 'Unknown' -and
             !(Test-SHIRPressureEvidence $Report $limits.CpuPercentage)) { return $false }
         if (!(Test-SHIRHostEvidence $Report $minimum $limits)) { return $false }
         return Test-SHIRPolicyEvidence $Report $limits

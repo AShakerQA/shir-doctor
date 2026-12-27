@@ -284,8 +284,10 @@ function Test-SHIRReportSchema($Report) {
     # Legacy standalone summaries can omit a schema. An explicit version
     # must be supported, even for direct callers bypassing history import.
     $fields = @(Get-SHIRFieldName $Report)
-    if ($fields -notcontains 'Schema') { return $true }
-    return ($Report.Schema -is [int] -or $Report.Schema -is [long]) -and $Report.Schema -in 1,2
+    if ($fields -notcontains 'Schema') { return !($fields -contains 'ModuleVersion' -and $fields -contains 'StartUtc') }
+    if ($Report.Schema -isnot [int] -and $Report.Schema -isnot [long]) { return $false }
+    return $Report.Schema -eq 2 -or ($Report.Schema -eq 1 -and $fields -notcontains 'Requested' -and
+        !($fields -contains 'ModuleVersion' -and $fields -contains 'StartUtc'))
 }
 
 function Get-SHIRHistoryAge($Day, $Report) {
@@ -355,19 +357,20 @@ function Get-SHIRHistoryPipeline($Day) {
     }
 }
 
-function Test-SHIRHistoryMinute($Day, $Row) {
+function Test-SHIRVerifiedMinute($Day, $Row, $Hours = 24, [switch]$CheckPressure) {
     # Check each signal separately. An unusable queue peak need not discard CPU history.
     if ((Test-SHIREvidenceConflict $Row) -or $Row.Verified -isnot [bool] -or !$Row.Verified -or $Row.Invalid -or
-        !(Test-SHIRMeasurement $Row.Samples -Whole) -or $Row.Samples -lt (Get-SHIRMinimumSampleCount 24) -or
-        $Row.Samples -gt 1440 -or $Day.Assessment.Missing -contains $Row.Name -or
+        !(Test-SHIRMeasurement $Row.Samples -Whole) -or $Row.Samples -lt (Get-SHIRMinimumSampleCount $Hours) -or
+        $Row.Samples -gt ($Hours * 60) -or $Day.Assessment.Missing -contains $Row.Name -or
         $Day.Assessment.Missing -contains "$($Row.Name) validity") { return $false }
     # Standalone callers may supply only the statistic they need. Daily snapshots
     # carry the whole range, including a count of rejected observations.
     if ($Day.Schema -eq 2 -and ($Row.Definition -cne 'minute-v1' -or !(Test-SHIRMeasurement $Row.Invalid -Whole))) { return $false }
     if ($Day.Schema -eq 2 -or ($null -ne $Row.Min -and $null -ne $Row.Mean -and $null -ne $Row.Max)) {
-        if (!(Test-SHIRMetricRange $Row 1440)) { return $false }
-        if ($Row.Name -eq 'CpuPercentage' -and $Row.Min -eq $Row.Max) { return $false }
-        if ($Day.Hourly -and $Row.Name -in 'CpuPercentage','AvailableMemory','QueueLength') {
+        if (!(Test-SHIRMetricRange $Row ($Hours * 60))) { return $false }
+        if ($Row.Name -eq 'CpuPercentage' -and $Row.Samples -ge 60 -and $Row.Min -eq $Row.Max) { return $false }
+        # Pressure evaluation resolves the same hourly series while bounding the run.
+        if (!$CheckPressure -and $Day.Hourly -and $Row.Name -in 'CpuPercentage','AvailableMemory','QueueLength') {
             $hourly = Resolve-SHIRHourlySeries $Day $Row.Name
             if ($hourly -and !$hourly.Consistent) { return $false }
         }
@@ -382,7 +385,7 @@ function Compare-SHIRDayIndex($Report, $DaysByDate, $Days, $ChangePercent) {
             return $row.Definition -eq 'daily-v1' -and $row.Verified -is [bool] -and $row.Verified -and
                 $day.Assessment.Missing -notcontains "$($row.Name) validity"
         }
-        $row.Definition -eq 'minute-v1' -and (Test-SHIRHistoryMinute $day $row) -and
+        $row.Definition -eq 'minute-v1' -and (Test-SHIRVerifiedMinute $day $row) -and
         ($row.Name -ne 'AvailableMemory' -or ($row.Min -gt 0 -and $row.Mean -gt 0))
     }
     foreach ($metric in $Report.Assessment.Summary) {

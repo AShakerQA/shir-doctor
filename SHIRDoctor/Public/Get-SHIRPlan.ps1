@@ -27,14 +27,7 @@ function Get-SHIRPlan {
             # Full daily snapshots must support the stored state with matching measurements.
             if ($day.Schema -eq 2) {
                 if (!$day.Requested.Capacity -or $day.Capacity.SustainedMinutes -ne $Report.Capacity.SustainedMinutes) { continue }
-                $verified = $true
-                foreach ($name in 'QueueLength','CpuPercentage','AvailableMemory') {
-                    $rows = @($day.Assessment.Summary | Where-Object Name -EQ $name)
-                    if ($rows.Count -ne 1 -or !(Test-SHIRHistoryMinute $day $rows[0])) { $verified = $false; break }
-                }
-                if (!$verified) { continue }
-                try { $limits = Get-SHIRGateLimit $day } catch { continue }
-                if (!(Test-SHIRPressureEvidence $day $limits.CpuPercentage)) { continue }
+                if (!(Test-SHIRPressureEvidence $day)) { continue }
             }
             $day
         })

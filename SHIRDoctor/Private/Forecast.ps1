@@ -11,7 +11,7 @@ function Get-SHIROutlook($Report, $History, $CpuLimit, $QueueLimit) {
                     'VM peak CPU %' { Get-SHIRDailyCPU $day $Report -Peak }
                     'Peak queue' {
                         $q = @($day.Assessment.Summary | Where-Object Name -EQ QueueLength)
-                        if ($q.Count -eq 1 -and (Test-SHIRHistoryMinute $day $q[0]) -and
+                        if ($q.Count -eq 1 -and (Test-SHIRVerifiedMinute $day $q[0]) -and
                             (Test-SHIRMeasurement $q[0].Max)) { $q[0].Max }
                     }
                     'Writes GiB' { Get-SHIRDailyWritesGiB (Get-SHIRHistoryPipeline $day) }

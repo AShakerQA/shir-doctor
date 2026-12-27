@@ -11,8 +11,9 @@ function Get-SHIRReviewItem($Report, $Gaps) {
     }
 
     $assessment = $Report.Assessment
+    $findings = @(Get-SHIRSupportedFinding $Report)
     $rules = @{}
-    foreach ($finding in $Report.Findings) { $rules[[string]$finding.RuleId] = $finding }
+    foreach ($finding in $findings) { $rules[[string]$finding.RuleId] = $finding }
     $critical = @($assessment.Critical | Select-Object -Unique)
     if ($critical) {
         Add-ReviewItem Critical ($critical -join ' / ') 'Confirm node and VM availability and follow the incident procedure.'
@@ -53,7 +54,7 @@ function Get-SHIRReviewItem($Report, $Gaps) {
     $cpu = $Report.Capacity.Pressure | Where-Object Metric -EQ CpuPercentage
     $queuedCPU = $rules['SHIR005'] -and $Report.Capacity.SustainedMinutes -gt 0 -and
         $cpu.LongestQueuedPressureMinutes -ge $Report.Capacity.SustainedMinutes
-    foreach ($finding in $Report.Findings) {
+    foreach ($finding in $findings) {
         $grouped = $finding.RuleId -in $telemetry.Keys -or $finding.RuleId -eq 'DATA001'
         if ($grouped -and $finding.Severity -ne 'Critical') { continue }
         if ($finding.RuleId -eq 'OPS001' -and $critical) { continue }
@@ -117,10 +118,11 @@ function Format-SHIRAttention($Report, $Detailed) {
         "<div><h3>$(Format-SHIRCell $item.Title)</h3><p>$(Format-SHIRCell $item.Action)</p></div></div>"
     }
     if ($items.Count -gt 3) { '</details>' }
-    if ($Report.Findings -or $gaps.Count -gt 1) {
+    $findings = @(Get-SHIRSupportedFinding $Report)
+    if ($findings -or $gaps.Count -gt 1) {
         Format-SHIRDisclosure 'Diagnostic evidence' $Detailed
         '<ul>'
-        foreach ($finding in $Report.Findings) {
+        foreach ($finding in $findings) {
             $evidence = $finding.Evidence
             $detail = switch ($finding.RuleId) {
                 'SHIR001' { "Runtime CPU stayed at $(Format-SHIRCell $evidence.Percent -Exact)% for $(Format-SHIRCell $evidence.Minutes) minutes" }

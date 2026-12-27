@@ -83,6 +83,21 @@ function Test-SHIRPressureHourProfile($Queue, $Signal, $Matched, $Duration) {
 }
 
 function Test-SHIRPressureEvidence($Day, $CPUWarning) {
+    # Standalone legacy summaries can carry a state alone. Daily snapshots
+    # must support it with verified readings for all three relevant signals.
+    if (!(Test-SHIRReportSchema $Day)) { return $false }
+    if ($Day.Schema -ne 2) { return $true }
+    if (!$Day.Requested.Capacity -or !$Day.ComparisonProfile -or !(Test-SHIRMeasurement $Day.Hours -Whole) -or
+        $Day.Hours -lt 1 -or $Day.Hours -gt 168) { return $false }
+    if ($null -eq $CPUWarning) {
+        try { $CPUWarning = (Get-SHIRGateLimit $Day).CpuPercentage } catch { return $false }
+    }
+    $metrics = @{}
+    foreach ($metric in 'QueueLength','CpuPercentage','AvailableMemory') {
+        $readings = @($Day.Assessment.Summary | Where-Object Name -EQ $metric)
+        if ($readings.Count -ne 1 -or !(Test-SHIRVerifiedMinute $Day $readings[0] $Day.Hours -CheckPressure)) { return $false }
+        $metrics[$metric] = $readings[0]
+    }
     $capacity = $Day.Capacity
     $threshold = $capacity.SustainedMinutes
     $minutes = $Day.Hours * 60
@@ -91,7 +106,7 @@ function Test-SHIRPressureEvidence($Day, $CPUWarning) {
 
     # Check both intersections against the verified minute counts. Missing rows
     # or impossible durations cannot establish that a pressure episode ended.
-    $queue = $Day.Assessment.Summary | Where-Object Name -EQ QueueLength
+    $queue = $metrics.QueueLength
     $minimum = Get-SHIRMinimumSampleCount $Day.Hours
     $queued = Get-SHIRPressureRange $queue 0
     if ($Day.Hourly) { $queueHours = @(Get-SHIRPressureHourProfile $Day $queue 0 $queued) }
@@ -99,7 +114,7 @@ function Test-SHIRPressureEvidence($Day, $CPUWarning) {
     foreach ($name in 'CpuPercentage', 'AvailableMemory') {
         $rows = @($capacity.Pressure | Where-Object { $_.Metric -is [string] -and $name.Equals($_.Metric) })
         if ($rows.Count -ne 1) { return $false }
-        $signal = $Day.Assessment.Summary | Where-Object Name -EQ $name
+        $signal = $metrics[$name]
         $matched = $rows[0].MatchedMinutes
         $duration = $rows[0].LongestQueuedPressureMinutes
         if (!(Test-SHIRMeasurement $matched -Whole) -or $matched -lt $minimum -or
@@ -121,6 +136,15 @@ function Test-SHIRPressureEvidence($Day, $CPUWarning) {
         if ($duration -ge $threshold) { $state = 'SustainedPressure' }
     }
     return $state.Equals($capacity.State)
+}
+
+function Get-SHIRSupportedFinding($Day) {
+    # A stored pressure warning must still agree with the supplied detail.
+    foreach ($finding in $Day.Findings) {
+        if ($finding.RuleId -eq 'SHIR005' -and ($Day.Capacity.State -ne 'SustainedPressure' -or
+            !(Test-SHIRPressureEvidence $Day))) { continue }
+        $finding
+    }
 }
 
 function Get-SHIRBriefEvidence($Day) {

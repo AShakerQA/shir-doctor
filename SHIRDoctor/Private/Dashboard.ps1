@@ -119,7 +119,7 @@ function Get-SHIRDashboard($Report, $History, $Days) {
             $day = $index[$age]
             $p = Get-SHIRHistoryPipeline $day
             $rate = Get-SHIRDailyRate $p
-            $codes = @($day.Findings.RuleId | Where-Object {
+            $codes = @((Get-SHIRSupportedFinding $day).RuleId | Where-Object {
                     $_ -and ($_ -ne 'ADF001' -or $p) -and ($_ -ne 'ADF002' -or ($p -and !$p.Incomplete))
                 } | Sort-Object -Unique)
             [pscustomobject]@{

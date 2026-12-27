@@ -305,10 +305,18 @@ Describe 'Cross-function history and pressure decisions' {
             (Get-SHIRPlan $today $prior).VerifiedWindows | Should -Be 7
             (Get-SHIRBrief $today $prior).Comparison | Should -Be Unavailable
             $old.Capacity.State = 'SustainedPressure'
-            $pressure.LongestQueuedPressureMinutes = 119
-            Test-SHIRGate $old -AllowPartial | Should -BeFalse
             $pressure.LongestQueuedPressureMinutes = 120
             $old.Findings = @(Get-SHIRFinding $old)
+            $old.Findings.RuleId | Should -Contain SHIR005
+            ((ConvertTo-SHIRMarkdown $old) -join '') | Should -Match 'SHIR005'
+            $pressure.LongestQueuedPressureMinutes = 119
+            Test-SHIRGate $old -AllowPartial | Should -BeFalse
+            @(Get-SHIRFinding $old).RuleId | Should -Not -Contain SHIR005
+            (Get-SHIRDashboard $today $prior 7).Rows[-2].Rules | Should -Not -Contain SHIR005
+            ((Format-SHIRPlanningSection $old $true) -join '') | Should -Match 'Queued pressure</dt><dd>Unknown'
+            ((Format-SHIRAttention $old $true) -join '') | Should -Not -Match 'SHIR005|119 consecutive'
+            ((ConvertTo-SHIRMarkdown $old) -join '') | Should -Not -Match 'SHIR005'
+            $pressure.LongestQueuedPressureMinutes = 120
             Test-SHIRGate $old -StrictTelemetry | Should -BeTrue
             (Get-SHIRBrief $today $prior).Resolved | Should -Contain SHIR005
             (Get-SHIRPlan $today $prior).State | Should -Be IsolatedPressure
@@ -362,7 +370,7 @@ Describe 'Cross-function history and pressure decisions' {
             $old.StartUtc = $null
             $old.Capacity.State = 'SustainedPressure'
             $old.Capacity.Pressure = @()
-            foreach ($schema in 3, '2', $null) {
+            foreach ($schema in 3, 1, '2', $null) {
                 $old.Schema = $schema
                 Test-SHIRGate $old | Should -BeFalse
                 (Get-SHIRDashboard $today $prior 7).Rows[-2].Available | Should -BeFalse

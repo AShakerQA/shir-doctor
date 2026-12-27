@@ -32,7 +32,7 @@ function ConvertTo-SHIRMarkdown {
         }
         foreach ($check in $Report.PolicyResults) { "- Policy $($check.Rule) $($check.State)" }
         if ($Report.Availability) { "- Observed zero-node minutes $($Report.Availability.ZeroMinutes), unobserved $($Report.Availability.UnobservedMinutes)" }
-        foreach ($finding in $Report.Findings) { "- $($finding.RuleId) [$($finding.Severity)] $($finding.Title). $($finding.Recommendation)" }
+        foreach ($finding in Get-SHIRSupportedFinding $Report) { "- $($finding.RuleId) [$($finding.Severity)] $($finding.Title). $($finding.Recommendation)" }
         if ($Report.VM) {
             "- Mean CPU (%): $($Report.VM.AverageCPU), P95 (%): $($Report.VM.P95CPU)"
             "- Minimum VM memory (bytes): $($Report.VM.AvailableMemory.MinBytes)"

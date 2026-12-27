@@ -44,7 +44,7 @@ function Get-SHIRFinding {
             Registered = $Report.Nodes.Count
         } 'Review failover requirements and recovery time.'
     }
-    if ($Report.Capacity.State -eq 'SustainedPressure') {
+    if ($Report.Capacity.State -eq 'SustainedPressure' -and (Test-SHIRPressureEvidence $Report)) {
         Format-Finding SHIR005 Warning 'Sustained queued pressure' @{
             Minutes = $Report.Capacity.SustainedMinutes
         } 'Inspect concurrent work and schedule overlap before resizing.'
