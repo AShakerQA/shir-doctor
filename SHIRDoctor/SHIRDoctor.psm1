@@ -20,6 +20,7 @@ $inventory = @(
     'Private/Dependencies.ps1'
     'Private/Drift.ps1'
     'Private/EmailHtml.ps1'
+    'Private/EvidenceContract.ps1'
     'Private/EvidenceHtml.ps1'
     'Private/Failure.ps1'
     'Private/FindingsHtml.ps1'

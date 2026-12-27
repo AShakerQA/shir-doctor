@@ -31,6 +31,7 @@ function Get-SHIRTrend {
             }
         }
         [pscustomobject]@{
+            CollectionErrors = $day.CollectionErrors
             Schema     = $day.Schema
             EndUtc     = $day.EndUtc
             Hourly     = $day.Hourly

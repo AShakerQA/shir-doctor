@@ -29,6 +29,58 @@ Describe 'Daily history measurement integrity' {
             $prior = $days[1..7]
         }
 
+        It 'rejects ambiguous optional evidence in both JSON representations' {
+            $today.Assessment.VMConflict=$true
+            $today | Add-Member -NotePropertyName CollectionErrors -NotePropertyValue @(@{Code='InvalidMetricIdentity';Metric='QueueLength'})
+            $today.Assessment.Summary[3] | Add-Member -NotePropertyName Conflicts -NotePropertyValue 1
+            $today.Availability.ObservedPercent=0
+            foreach ($field in 'VMConflict','CollectionErrors','Conflicts','ObservedPercent') {
+                $copy=$today | ConvertTo-Json -Depth 16 | ConvertFrom-Json
+                if ($field -ne 'VMConflict') { $copy.Assessment.VMConflict=$false }
+                if ($field -ne 'CollectionErrors') { $copy.CollectionErrors=@() }
+                if ($field -ne 'Conflicts') { $copy.Assessment.Summary[3].Conflicts=0 }
+                if ($field -ne 'ObservedPercent') { $copy.Availability.ObservedPercent=100 }
+                $text=($copy | ConvertTo-Json -Depth 16).Replace('"'+$field+'":','"'+$field.ToLowerInvariant()+'":')
+                foreach ($table in $true,$false) {
+                    $saved=$text | ConvertFrom-Json -AsHashtable:$table
+                    Test-SHIRGate $saved -StrictTelemetry | Should -BeFalse -Because $field
+                    Test-SHIRGate $saved -AllowPartial | Should -BeFalse -Because $field
+                }
+            }
+        }
+
+        It 'withholds contradictory availability in the gate, summary, fleet, dashboard and objective' {
+            $today | Add-Member -NotePropertyName Reliability -NotePropertyValue @(Get-SHIRScorecard $today @{NodeAvailability=99})
+            Test-SHIRGate $today -StrictTelemetry | Should -BeTrue
+            $today.Reliability[0].Good=0
+            Test-SHIRGate $today -StrictTelemetry | Should -BeFalse
+            Get-SHIRDailyAvailability $today | Should -BeNullOrEmpty
+            (Get-SHIRHeaderData $today).Percent | Should -Be '&mdash;'
+            (Get-SHIRFleetRow $today 'primary').Availability | Should -BeNullOrEmpty
+            (Get-SHIRScorecard $today @{NodeAvailability=99})[0].State | Should -Be Unknown
+        }
+
+        It 'applies uniqueness and collection errors to current and prior trends independently per signal' {
+            foreach ($day in $today,$prior[0]) {
+                $other=$day.Assessment.Summary[4].PSObject.Copy()
+                $other.Min=$other.Max=$other.Mean=100
+                $day.Assessment.Summary += @($other)
+                foreach ($case in 'duplicate','identity') {
+                    if ($case -eq 'identity') {
+                        $day.Assessment.Summary=$day.Assessment.Summary[0..4]
+                        $day | Add-Member -NotePropertyName CollectionErrors -NotePropertyValue @(@{Metric=$other.Name;Code='InvalidMetricIdentity'})
+                    }
+                    foreach ($command in 'Compare-SHIRBaseline','Get-SHIRTrend') {
+                        $rows = & $command $today $prior
+                        @($rows | Where-Object Name -EQ $other.Name).Count | Should -Be 1
+                        ($rows | Where-Object Name -EQ $other.Name).State | Should -Be Unknown
+                        ($rows | Where-Object Name -EQ QueueLength).State | Should -Be Stable
+                    }
+                }
+                $day.CollectionErrors=@()
+            }
+        }
+
         It 'keeps the report and other signals when one saved queue peak is malformed' {
             $path = Save-SHIRHistory $prior[0] $TestDrive
             $day = Get-Content $path -Raw | ConvertFrom-Json

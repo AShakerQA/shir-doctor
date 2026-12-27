@@ -37,7 +37,7 @@ Describe 'Transfer report presentation' {
                 Pipeline = @{
                     FailedCopies = 1
                     ObservedRuns = @(@{
-                        Pipeline='one'; RunId='r'; Status='Succeeded'; Start=[datetimeoffset]'2026-01-02T04:04:02+01:00'
+                        Pipeline='one'; RunId='r'; Status='Succeeded'; Start=[datetimeoffset]'2026-01-02T04:04:02+01:00'; End=$start.AddSeconds(11)
                     })
                     Copies = @(
                         $common + @{Status='Failed'; RetryAttempt=0; FailureType='UserError'; Bytes=0}
@@ -46,7 +46,7 @@ Describe 'Transfer report presentation' {
                     Journeys = @(@{Pipeline='one';RunId='r';State='Ambiguous'})
                     RunBreakdowns = @(@{
                         Pipeline='one'; RunId='r'; CoveredSeconds=11; UnobservedSeconds=3; Untimed=1
-                        Intervals=@(@{Name='lookup'; Status='Succeeded'; StartUtc=$start; Seconds=3})
+                        Intervals=@(@{Name='lookup'; Status='Succeeded'; StartUtc=$start; EndUtc=$start.AddSeconds(11); Seconds=11})
                     })
                 }
                 CopyWindows = @(

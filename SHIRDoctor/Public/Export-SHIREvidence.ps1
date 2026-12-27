@@ -20,7 +20,7 @@ function Export-SHIREvidence {
     if ($DeploymentUtc) {
         foreach ($name in 'CpuPercentage', 'QueueLength', 'AverageTaskPickupDelay') {
             $blocks = @($Metrics | Where-Object Name -EQ $name)
-            if ($blocks.Count) { $seriesByName[$name] = Get-SHIRValidatedSeries $name $blocks.Points }
+            if ($blocks.Count) { $seriesByName[$name] = Get-SHIRRuntimeSeries $blocks $name }
         }
     }
     $windows = foreach ($date in $DeploymentUtc) {

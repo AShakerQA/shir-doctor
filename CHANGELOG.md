@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.35.8
+
+- Reject ambiguous evidence fields across JSON objects and dictionaries. Reconcile saved activity timing and node availability with source observations.
+- Withhold ambiguous trends and untrusted metric signals across capacity, history, exports and health checks.
+- Require queue breaches to agree with supplied parent runs and activity evidence while retaining independently observed breaches during partial collection.
+
 ## 2.35.7
 
 - Resolve standalone fleet field names consistently across PowerShell and JSON. Reject ambiguous or unknown keys before reading a target.

@@ -18,8 +18,7 @@ function Get-SHIRCapacity {
     $signals = @{}
     $trusted = $true
     foreach ($key in 'CpuPercentage', 'AvailableMemory', 'QueueLength') {
-        $points = @($Metrics | Where-Object Name -EQ $key | ForEach-Object { $_.Points })
-        $series = Get-SHIRValidatedSeries $key $points $start $end
+        $series = Get-SHIRRuntimeSeries $Metrics $key $start $end
         if ($series.Invalid -or $series.Minutes.Count -lt (Get-SHIRMinimumSampleCount $Report.Hours)) { $trusted = $false }
         $signals[$key] = $series.Minutes
     }

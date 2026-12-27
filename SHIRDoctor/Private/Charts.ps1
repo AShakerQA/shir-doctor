@@ -2,8 +2,7 @@ function Get-SHIRHourlySeries {
     param($Metrics, $End, $Hours)
     $start = $End.AddHours(-$Hours)
     foreach ($name in 'CpuPercentage', 'AvailableMemory', 'QueueLength') {
-        $points = @($Metrics | Where-Object Name -EQ $name | ForEach-Object { $_.Points })
-        $series = Get-SHIRValidatedSeries $name $points $start $End
+        $series = Get-SHIRRuntimeSeries $Metrics $name $start $End
         $groups = $series.Minutes.Keys | Group-Object { [int][math]::Floor(($_ - $start).TotalHours) } -AsHashTable -AsString
         for ($i = 0; $i -lt $Hours; $i++) {
             $values = @(if ($groups) { foreach ($minute in $groups[[string]$i]) { $series.Minutes[$minute] } })
@@ -27,7 +26,7 @@ function Resolve-SHIRHourlySeries($Day, $Name) {
     $start = $end.AddHours(-$hours)
     $summary = @($Day.Assessment.Summary | Where-Object Name -EQ $Name)
     $range = $summary.Count -eq 1 -and ($Day.Schema -eq 2 -or $null -ne $summary[0].Min)
-    $validSummary = $summary.Count -le 1 -and !(Test-SHIREvidenceConflict $summary) -and
+    $validSummary = (Test-SHIRSignalIdentity $Day $Name) -and
         (!$range -or (Test-SHIRMetricRange $summary[0] ($hours * 60)))
     $consistent = $validSummary
     $rows = [object[]]::new($hours)

@@ -12,8 +12,7 @@ function Get-SHIRAvailability {
     )
     $end = Get-SHIRMinute $EndUtc
     $start = $end.AddHours(-$LookbackHours)
-    $points = @($Metrics | Where-Object Name -EQ AvailableNodeNumber | ForEach-Object { $_.Points })
-    $series = Get-SHIRValidatedSeries AvailableNodeNumber $points $start $end
+    $series = Get-SHIRRuntimeSeries $Metrics AvailableNodeNumber $start $end
     $periods = [Collections.Generic.List[object]]::new()
     $online = $mixed = $zero = $longest = 0
     $current = $null

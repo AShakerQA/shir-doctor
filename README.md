@@ -47,11 +47,11 @@ $report = Invoke-SHIRDailyReport rg-demo adf-demo ir-demo -VMName vm-demo -Inclu
 Export-SHIRReport $report ./daily.html Html
 ~~~
 
-For the [PowerShell Gallery package](https://www.powershellgallery.com/packages/SHIRDoctor), once 2.35.7 is published, use the following in place of the local import.
+For the [PowerShell Gallery package](https://www.powershellgallery.com/packages/SHIRDoctor), once 2.35.8 is published, use the following in place of the local import.
 
 ~~~powershell
-Install-PSResource SHIRDoctor -Version 2.35.7 -Repository PSGallery -Scope CurrentUser
-Import-Module SHIRDoctor -RequiredVersion 2.35.7
+Install-PSResource SHIRDoctor -Version 2.35.8 -Repository PSGallery -Scope CurrentUser
+Import-Module SHIRDoctor -RequiredVersion 2.35.8
 ~~~
 
 ## Guides

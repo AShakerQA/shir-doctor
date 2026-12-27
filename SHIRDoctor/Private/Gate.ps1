@@ -258,6 +258,7 @@ function Test-SHIRAvailabilityEvidence($Report, $Samples) {
     $fields = Get-SHIRGateField $Report @('Availability')
     if (!$fields.ContainsKey('Availability')) { return $true }
     $availability = $fields.Availability
+    if (!(Test-SHIRAvailabilityBreakdown $Report)) { return $false }
     foreach ($key in 'OnlineMinutes', 'ZeroMinutes', 'MixedMinutes', 'UnobservedMinutes') {
         if (!(Test-SHIRMeasurement $availability.$key -Whole)) { return $false }
     }
@@ -427,6 +428,7 @@ function Test-SHIRPolicyEvidence($Report, $Limits) {
 }
 
 function Test-SHIRDailyEvidence($Report) {
+    if (!(Test-SHIRReportSpelling $Report)) { return $false }
     if ($Report.Complete -isnot [bool] -or $Report.Gaps -isnot [array]) { return $false }
     if ($Report.Assessment.Summary -isnot [array] -or $Report.Nodes -isnot [array]) { return $false }
     if (!(Test-SHIRReportSchema $Report) -or (Test-SHIRReportConflict $Report)) { return $false }

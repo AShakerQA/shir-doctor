@@ -95,7 +95,9 @@ function Format-SHIRHostSection($Report, $Detailed) {
             }
         }
         if ($Report.Reliability) {
-            Format-SHIRTable 'Reliability in this window' $Report.Reliability ([ordered]@{
+            $validAvailability = Test-SHIRAvailabilityBreakdown $Report
+            $scores = @($Report.Reliability | Where-Object { $validAvailability -or $_.Signal -ne 'NodeAvailability' })
+            Format-SHIRTable 'Reliability in this window' $scores ([ordered]@{
                     Signal     = 'Objective'
                     Good       = 'Good'
                     Total      = 'Count'

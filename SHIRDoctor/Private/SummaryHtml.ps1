@@ -38,7 +38,7 @@ function Get-SHIRHeaderData($Report) {
     elseif ($Report.Complete -eq $true) { 'Complete' } else { 'Not assessed' }
     $unit = if ($Report.Hours -eq 1) { 'hour' } else { 'hours' }
     $end = Format-SHIRUtcStamp $Report.EndUtc 'dd MMM yyyy, HH:mm'
-    $availability = $Report.Availability
+    $availability = if (Test-SHIRAvailabilityBreakdown $Report) { $Report.Availability }
     $p = $Report.Pipeline
     $vm = $Report.VM
     [pscustomobject]@{
@@ -47,7 +47,8 @@ function Get-SHIRHeaderData($Report) {
         Coverage = $coverage
         Window = if ($end) { "$(Format-SHIRCell $Report.Hours) $unit ending $end UTC" } else { 'Window end unavailable' }
         Percent = if ($null -ne $availability.ObservedPercent) { "$(Format-SHIRCell $availability.ObservedPercent)%" } else { '&mdash;' }
-        AvailabilityNote = if ($availability.MixedMinutes -or $availability.UnobservedMinutes) { 'Partial coverage' }
+        AvailabilityNote = if (!$availability) { 'Unverified availability' }
+        elseif ($availability.MixedMinutes -or $availability.UnobservedMinutes) { 'Partial coverage' }
         else { "$(Format-SHIRCell $availability.OnlineMinutes) min online" }
         FactoryResult = "$(Format-SHIRCell $p.FactorySucceeded) / $(Format-SHIRCell $p.FactoryRuns)"
         FactoryNote = if ($p.FactoryRuns -eq 0) { 'No updates' } else { "$(Format-SHIRCell $p.FactoryFailures) failed &middot; by update time" }

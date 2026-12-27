@@ -65,9 +65,9 @@ function Get-SHIRFleetRow($Day, $Label) {
         Health       = ($Day.Assessment.Health ?? 'Unknown')
         Complete     = [bool]$Day.Complete
         Online       = (Get-SHIRNodeInventory $Day).Exact
-        Availability = $Day.Availability.ObservedPercent
+        Availability = if (Test-SHIRAvailabilityBreakdown $Day) { $Day.Availability.ObservedPercent }
         VMCPU        = $Day.VM.PeakCPU
-        PeakQueue    = ($Day.Assessment.Summary | Where-Object Name -EQ QueueLength).Max
+        PeakQueue    = if (Test-SHIRSignalIdentity $Day QueueLength) { ($Day.Assessment.Summary | Where-Object Name -EQ QueueLength).Max }
         Runs         = $Day.Pipeline.FactoryRuns
         Failed       = $Day.Pipeline.FactoryFailures
         Copies       = $(if ($validWrites) { $Day.Pipeline.SuccessfulCopies })

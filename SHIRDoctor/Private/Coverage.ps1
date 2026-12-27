@@ -25,7 +25,7 @@ function Get-SHIRCoverage($Report, $IncludeActivityLog) {
             Requested  = $true
             Observed   = $row.Samples
             Partial    = !$row.Verified
-            Unreliable = $flat -or $row.Invalid
+            Unreliable = $flat -or $row.Invalid -or !(Test-SHIRSignalIdentity $Report $row.Name)
             Purpose    = 'Runtime load and availability'
             Check      = 'Compare ADF metrics and local SHIR counter evidence.'
         }

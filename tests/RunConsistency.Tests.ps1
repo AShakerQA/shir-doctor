@@ -27,6 +27,8 @@ Describe 'Factory evidence after a JSON round trip' {
         $p.Remove('WindowStart')
         $p.Remove('WindowEnd')
         $p.ObservedRuns[0].End = $day.AddDays(1).AddTicks(-1)
+        Test-SHIRGate $report | Should -BeFalse
+        $p.RunBreakdowns[0].UnobservedSeconds = ($p.ObservedRuns[0].End - $day).TotalSeconds - 3600
         Test-SHIRGate $report | Should -BeTrue
         (Test-SHIRPolicy $report $policy).State | Should -Be Pass
         $p.ObservedRuns[0].End = '2026-01-15T16:00:00-08:00'
@@ -40,6 +42,8 @@ Describe 'Factory evidence after a JSON round trip' {
         $p.RunBreakdowns[0].Intervals[0].StartUtc = $p.Copies[0].StartUtc
         $p.RunBreakdowns[0].Intervals[0].Seconds = 0
         $p.ObservedRuns[0].Start = '2026-01-15T02:00:00+01:00'
+        Test-SHIRGate $report | Should -BeFalse
+        $p.RunBreakdowns[0].CoveredSeconds = 0
         Test-SHIRGate $report | Should -BeTrue
         $p.ObservedRuns[0].Start = '2026-01-15T02:00:00.0000001+01:00'
         Test-SHIRGate $report -AllowPartial | Should -BeFalse

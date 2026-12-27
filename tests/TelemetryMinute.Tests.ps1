@@ -86,3 +86,43 @@ Describe 'Minute bucketing in the telemetry loop' {
         }
     }
 }
+
+Describe 'Signal identity survives combining provider blocks' {
+    InModuleScope SHIRDoctor {
+        It 'withholds the rejected signal in either order from every runtime series consumer' {
+            $end = [datetime]::new(2026,1,1,0,0,0,[DateTimeKind]::Utc)
+            $report = @{EndUtc=$end; Hours=1; Nodes=@(@{Name='n'; Jobs=1; Limit=8; Status='Online'})}
+            $base = @(foreach ($name in 'CpuPercentage','AvailableMemory','QueueLength','AvailableNodeNumber','AverageTaskPickupDelay') {
+                $points = @(foreach ($i in 1..60) {
+                    $v = switch ($name) { CpuPercentage {90+$i%2} AvailableMemory {4GB} default {1} }
+                    @{TimeStamp=$end.AddMinutes(-$i); Average=$v}
+                })
+                @{Name=$name; Points=$points}
+            })
+            (Get-SHIRCapacity $report $base).State | Should -Be SustainedPressure
+            (Get-SHIRAvailability $base $end 1).ObservedPercent | Should -Be 100
+            foreach ($name in 'CpuPercentage','AvailableMemory','QueueLength','AvailableNodeNumber') {
+                $metrics = $base + @(@{Name=$name; Points=@(); ErrorCode='InvalidMetricIdentity'})
+                foreach ($reverse in $false,$true) {
+                    if ($reverse) { [array]::Reverse($metrics) }
+                    $report.Assessment = Test-SHIRHealth $metrics $report.Nodes -WindowStart $end.AddHours(-1) -WindowEnd $end
+                    Test-SHIRGate $report -AllowPartial | Should -BeFalse
+                    ($report.Assessment.Summary | Where-Object Name -EQ $name).Samples | Should -Be 0
+                    if ($name -eq 'AvailableNodeNumber') {
+                        (Get-SHIRAvailability $metrics $end 1).ObservedPercent | Should -BeNullOrEmpty
+                        (Get-SHIRCapacity $report $metrics).State | Should -Be SustainedPressure
+                        continue
+                    }
+                    (Get-SHIRCapacity $report $metrics).State | Should -Be Unknown
+                    (Get-SHIRHourlySeries $metrics $end 1 | Where-Object Name -EQ $name).Samples | Should -Be 0
+                    $signal = if ($name -eq 'QueueLength') { 'CpuPercentage' } else { $name }
+                    (Get-SHIRBottleneck $metrics $report.Nodes | Where-Object Signal -EQ $signal).State | Should -Be Unknown
+                    if ($name -eq 'AvailableMemory') { continue }
+                    Export-SHIREvidence $report $metrics "$TestDrive/id.json" -DeploymentUtc $end.AddMinutes(-30)
+                    $row = (Get-Content "$TestDrive/id.json" -Raw | ConvertFrom-Json).Windows | Where-Object Metric -EQ $name
+                    $row.BeforeCount + $row.AfterCount | Should -Be 0
+                }
+            }
+        }
+    }
+}
