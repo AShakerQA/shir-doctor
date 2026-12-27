@@ -11,9 +11,11 @@ function Test-SHIRGate {
         [switch]$AllowPartial,
         [switch]$StrictTelemetry
     )
-    if ($Report -is [array] -or $Report.CollectionErrors.Code -contains 'InvalidNodeIdentity') { return $false }
+    if ($Report -is [array] -or (Test-SHIREvidenceConflict $Report.CollectionErrors) -or
+        (Test-SHIREvidenceConflict $Report.VM.CollectionErrors)) { return $false }
     $assessment = $Report.Assessment
-    if ($assessment -is [array] -or $assessment.Health -isnot [string]) { return $false }
+    if ($assessment -is [array] -or $assessment.Health -isnot [string] -or
+        (Test-SHIREvidenceConflict $assessment.Summary)) { return $false }
     if ($assessment.Health -cnotmatch '\A(?:Healthy|Warning)\z') { return $false }
     if ($assessment.Missing -contains 'Node identity') { return $false }
     if ($assessment.Critical -or ($assessment.Health -eq 'Healthy' -and $assessment.Warnings)) { return $false }

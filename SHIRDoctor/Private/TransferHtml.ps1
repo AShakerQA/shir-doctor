@@ -1,6 +1,9 @@
 function Format-SHIRTransferSummary($Pipeline) {
     if (!$Pipeline.SuccessfulCopies -and !$Pipeline.RoleTotals -and $null -eq $Pipeline.SuccessfulCopyBytes) { return }
 
+    if (!(Test-SHIRRoleSummary $Pipeline -AllowLegacy)) {
+        return '<p class="note">Inconsistent stage totals. See individual copy observations.</p>'
+    }
     $rows = @($Pipeline.RoleTotals ?? @())
     if ($rows.Count -ne 1) {
         $rows += [pscustomobject]@{
@@ -18,8 +21,8 @@ function Format-SHIRTransferSummary($Pipeline) {
         })
     $metrics = @(
         if ($null -ne $Pipeline.WeightedBytesPerSecond) { "Weighted write rate $(Format-SHIRSize $Pipeline.WeightedBytesPerSecond)/s" }
-        if ($null -ne $Pipeline.P95CopySeconds) { "P95 copy $(Format-SHIRCell $Pipeline.P95CopySeconds) s" }
-        if ($null -ne $Pipeline.P95QueueSeconds) { "P95 queue $(Format-SHIRCell $Pipeline.P95QueueSeconds) s" }
+        if (Test-SHIRCopyPercentile $Pipeline Seconds $Pipeline.P95CopySeconds) { "P95 copy $(Format-SHIRCell $Pipeline.P95CopySeconds) s" }
+        if ($null -ne $Pipeline.P95QueueSeconds -and (Test-SHIRQueuePercentile $Pipeline)) { "P95 queue $(Format-SHIRCell $Pipeline.P95QueueSeconds) s" }
     )
     if ($metrics) { "<p class='note'>$($metrics -join ' &middot; ')</p>" }
     if ($rows.Role -contains 'Unclassified') {

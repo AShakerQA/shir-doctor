@@ -65,11 +65,14 @@ function Get-SHIRValidatedSeries {
             $time = [datetime]::new($ticks - $ticks % [timespan]::TicksPerMinute, [DateTimeKind]::Utc)
         }
         if (($Start -and $time -lt $Start) -or ($End -and $time -ge $End)) { continue }
-        if ($value -isnot [ValueType] -or $value -is [bool] -or $value -is [datetime]) { $invalid++; continue }
-        try { $number = [double]$value } catch { $invalid++; continue }
-        if (![double]::IsFinite($number)) { $invalid++; continue }
-        if ($Name -eq 'AvailableMemory' -and $number -le 0) { $badMemory = $true; $invalid++; continue }
-        if ($number -lt 0 -or ($Name -in 'CpuPercentage', 'Percentage CPU' -and $number -gt 100)) { $invalid++; continue }
+        if ($Name -eq 'AvailableMemory' -and [SHIRMeasurement]::IsNumeric($value) -and $value -le 0) {
+            $badMemory = $true
+            $invalid++
+            continue
+        }
+        if (![SHIRMeasurement]::IsValid($value, $false) -or
+            ($Name -in 'CpuPercentage', 'Percentage CPU' -and $value -gt 100)) { $invalid++; continue }
+        $number = [double]$value
         if ($conflicts.ContainsKey($time)) { continue }
         if ($minutes.ContainsKey($time) -and $minutes[$time] -ne $number) {
             $conflicts[$time] = $true
@@ -78,7 +81,7 @@ function Get-SHIRValidatedSeries {
         }
         else { $minutes[$time] = $number }
     }
-    [pscustomobject]@{Minutes = $minutes; Invalid = $invalid; NonPositiveMemory = $badMemory }
+    [pscustomobject]@{Minutes = $minutes; Invalid = $invalid; Conflicts = $conflicts.Count; NonPositiveMemory = $badMemory }
 }
 
 function Get-SHIRPercentile95 {

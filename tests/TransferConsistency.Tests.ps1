@@ -1,5 +1,41 @@
 Describe 'Evidence shared by daily transfer consumers' {
+    It 'reconciles saved write totals and copy duration without changing the independent queue policy' {
+        $fixture = Get-Content "$PSScriptRoot/fixtures/daily-2.32.1.json" -Raw
+        foreach ($asTable in $false,$true) {
+            $report = $fixture | ConvertFrom-Json -AsHashtable:$asTable
+            $pipeline = $report.Pipeline
+            $pipeline | Add-Member -NotePropertyName P95CopySeconds -NotePropertyValue 140
+            Test-SHIRGate $report -StrictTelemetry | Should -BeTrue
+            foreach ($field in 'SuccessfulCopyBytes','CopiesWithBytes','P95CopySeconds') {
+                $original = $pipeline.$field
+                $pipeline.$field = 50000
+                Test-SHIRGate $report -AllowPartial | Should -BeFalse
+                (Test-SHIRPolicy $report @{thresholds=@{maximumQueueSeconds=2}}).State | Should -Be Pass
+                Export-SHIRReport $report "$TestDrive/writes.html" Html -View Detailed
+                $html = Get-Content "$TestDrive/writes.html" -Raw
+                if ($field -eq 'P95CopySeconds') { $html | Should -Not -Match 'P95 copy' }
+                else {
+                    $html | Should -Match 'Inconsistent stage totals'
+                    Export-SHIRReport $report "$TestDrive/writes.md" Markdown
+                    Get-Content "$TestDrive/writes.md" -Raw | Should -Match 'Inconsistent write totals'
+                }
+                $pipeline.$field = $original
+            }
+            Test-SHIRGate $report -StrictTelemetry | Should -BeTrue
+        }
+    }
+
     InModuleScope SHIRDoctor {
+        It 'withholds conflicting totals in the fleet table without losing the independent run count' {
+            $day = @{Pipeline=@{FactoryRuns=1;Copies=@(@{Status='Succeeded';Bytes=10});SuccessfulCopyBytes=10;SuccessfulCopies=1}}
+            (Get-SHIRFleetRow $day 'primary').Bytes | Should -Be 10
+            $day.Pipeline.SuccessfulCopies = 2
+            $row = Get-SHIRFleetRow $day 'primary'
+            $row.Copies | Should -BeNullOrEmpty
+            $row.Bytes | Should -BeNullOrEmpty
+            $row.Runs | Should -Be 1
+        }
+
         It 'keeps inspection error counts and escapes names across JSON representations' {
             $json = '{"Pipeline":{"Incomplete":true,"InspectionErrors":{"InvalidRunStatus":1,"<other>":2}}}'
             foreach ($asTable in $true, $false) {

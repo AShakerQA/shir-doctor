@@ -1,9 +1,15 @@
 # Hot loops over copy observations reuse the same numeric contract without
 # binding the command parameters for every individual byte and duration.
 class SHIRMeasurement {
+    static [bool] IsNumeric([object]$Value) {
+        if ($Value -is [double]) { return [double]::IsFinite($Value) }
+        if ($Value -is [int] -or $Value -is [long]) { return $true }
+        return $null -ne $Value -and $Value.GetType() -in @([float], [decimal], [short], [byte], [uint32], [uint64]) -and
+            [double]::IsFinite($Value)
+    }
+
     static [bool] IsValid([object]$Value, [bool]$Whole) {
-        if ($null -eq $Value -or $Value.GetType() -notin @([int], [long], [double], [float], [decimal], [short], [byte], [uint32], [uint64])) { return $false }
-        if (![double]::IsFinite($Value) -or $Value -lt 0 -or [double]$Value -ge 9223372036854775808.0) { return $false }
+        if (![SHIRMeasurement]::IsNumeric($Value) -or $Value -lt 0 -or [double]$Value -ge 9223372036854775808.0) { return $false }
         return (!$Whole -or $Value % 1 -eq 0)
     }
 }
@@ -11,6 +17,16 @@ class SHIRMeasurement {
 function Test-SHIRMeasurement {
     param($Value, [switch]$Whole)
     return [SHIRMeasurement]::IsValid($Value, $Whole)
+}
+
+function Test-SHIRExactName($Value, [string[]]$Names) {
+    # PowerShell's case-sensitive operators still use linguistic equality.
+    return $Value -is [string] -and [array]::IndexOf($Names, $Value) -ge 0
+}
+
+function Get-SHIRFieldName($Value) {
+    if ($Value -is [Collections.IDictionary]) { return $Value.psbase.Keys }
+    if ($Value -is [pscustomobject]) { foreach ($property in $Value.PSObject.Properties) { $property.Name } }
 }
 
 function Test-SHIRAttributionLabel($Label) {

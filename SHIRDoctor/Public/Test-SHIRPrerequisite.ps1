@@ -48,7 +48,12 @@ function Test-SHIRPrerequisite {
         })
     if ($IncludePipeline) {
         $state = if (!$report.Pipeline) { 'QueryFailed' } elseif (!$report.Pipeline.FactoryRuns) { 'NoRecentRun' }
-        elseif ($report.Pipeline.RunsFailedToInspect) { 'InspectionFailed' } else { 'Inspected' }
+        elseif ($report.Pipeline.RunsFailedToInspect) { 'InspectionFailed' }
+        # Sampling just one run deliberately leaves other runs uninspected.
+        # Never let that cap mask a failure on the selected run.
+        elseif ((Get-SHIRFieldName $report.Pipeline.InspectionErrors) -or
+            ($report.Pipeline.Incomplete -and !$report.Pipeline.RunsNotSelected)) { 'Incomplete' }
+        else { 'Inspected' }
         $checks += [pscustomobject]@{Check = 'Activity'; Result = $state }
     }
     foreach ($key in $report.Guest.Sources.Keys) {
@@ -59,7 +64,7 @@ function Test-SHIRPrerequisite {
     }
     $gaps = @($report.Gaps | Where-Object { $_ -ne 'Pipeline detail incomplete' })
     $ready = !($dependencies.Available -contains $false -or $gaps -or $report.Assessment.Cautions -or
-        ($IncludePipeline -and ($state -ne 'Inspected' -or ($report.Pipeline.Incomplete -and !$report.Pipeline.RunsNotSelected))))
+        ($IncludePipeline -and $state -ne 'Inspected'))
     [pscustomobject]@{
         Readiness      = $(if ($ready) { 'Ready' } else { 'Partial' })
         Dependencies   = $dependencies

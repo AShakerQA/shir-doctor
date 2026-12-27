@@ -6,8 +6,8 @@ function Get-SHIRGuestHealth {
     Get-SHIRGuestHealth rg-demo vm-demo -WorkspaceId $workspaceId
     #>
     param(
-        [Parameter(Mandatory)][ValidatePattern('^[a-zA-Z0-9_.()-]+$')][string]$ResourceGroupName,
-        [Parameter(Mandatory)][ValidatePattern('^[a-zA-Z0-9_.-]+$')][string]$VMName,
+        [Parameter(Mandatory)][string]$ResourceGroupName,
+        [Parameter(Mandatory)][string]$VMName,
         [guid]$WorkspaceId,
         [ValidateRange(1, 168)][int]$LookbackHours = 24,
         [datetime]$End = [datetime]::UtcNow,
@@ -60,54 +60,26 @@ $($sources[$source])
 "@
             try {
                 $answer = Invoke-SHIRRead Invoke-AzOperationalInsightsQuery @{WorkspaceId = $WorkspaceId.ToString(); Query = $query } $Context
-                if ($answer.Error -or $null -eq $answer.Results) { throw 'Incomplete guest query result.' }
-                # Commit a source only after every row has passed validation.
-                $validated = [Collections.Generic.List[object]]::new()
-                foreach ($row in $answer.Results) {
-                    if ($validated.Count -ge 1024) { throw 'Guest result limit exceeded.' }
-                    $minimum = $row.MinimumMB
-                    $samples = $row.Samples
-                    # Az can represent query result numbers as invariant strings.
-                    if ($minimum -is [string] -and $minimum -cmatch '\A[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\z') {
-                        $minimum = [double]::Parse($minimum, [cultureinfo]::InvariantCulture)
-                    }
-                    if ($samples -is [string] -and $samples -cmatch '\A[0-9]{1,5}\z') { $samples = [int]$samples }
-                    if ($row.Signal -isnot [string] -or $row.Signal -notin 'Disk', 'Memory' -or
-                        ($null -ne $row.Volume -and ($row.Volume -isnot [string] -or $row.Volume -match '\p{Cc}')) -or
-                        ($row.Signal -eq 'Disk' -and [string]::IsNullOrWhiteSpace($row.Volume)) -or
-                        !(Test-SHIRMeasurement $minimum) -or !(Test-SHIRMeasurement $samples -Whole) -or
-                        $samples -lt 1 -or $samples -gt 60 * $LookbackHours) { throw 'Invalid counter row.' }
-                    $latest = $null
-                    if ($null -ne $row.Latest) {
-                        if ($row.Latest -is [string]) {
-                            $latest = [datetimeoffset]::Parse(
-                                $row.Latest, [cultureinfo]::InvariantCulture, [Globalization.DateTimeStyles]::AssumeUniversal
-                            ).UtcDateTime
-                        }
-                        elseif ($row.Latest -is [datetime] -and $row.Latest.Kind -eq 'Unspecified') {
-                            $latest = [datetime]::SpecifyKind($row.Latest, [DateTimeKind]::Utc)
-                        }
-                        elseif ($row.Latest -is [datetime] -or $row.Latest -is [datetimeoffset]) {
-                            $latest = ([datetimeoffset]$row.Latest).UtcDateTime
-                        }
-                        else { throw 'Invalid guest counter timestamp.' }
-                        if ($latest -lt $startTime -or $latest -ge $endTime) { throw 'Guest counter outside query window.' }
-                    }
-                    $enoughMinutes = $samples -ge (Get-SHIRMinimumSampleCount $LookbackHours)
-                    $validated.Add([pscustomobject]@{
-                        Source     = $source
-                        Signal     = $row.Signal
-                        Volume     = $row.Volume
-                        MinimumMB  = $minimum
-                        Samples    = [int]$samples
-                        Latest     = $latest
-                        Sufficient = ($enoughMinutes -and $latest -ge $startTime.AddMinutes($samples - 1))
-                    })
-                }
-                $status[$source] = if ($validated.Count) { 'Available' } else { 'NoData' }
-                $validated.ToArray()
             }
-            catch { $status[$source] = 'QueryFailed'; $codes[$source] = Get-SHIRFailureCode $_ }
+            catch { $status[$source] = 'QueryFailed'; $codes[$source] = Get-SHIRFailureCode $_; continue }
+            try {
+                # PowerShell member enumeration could otherwise merge distinct responses.
+                if ($answer -is [array]) { throw 'Ambiguous guest query result.' }
+                if ($answer.Error -or $null -eq $answer.Results) {
+                    $status[$source] = 'QueryFailed'
+                    $codes[$source] = 'CollectionFailed'
+                    continue
+                }
+                # Commit a source only after every row has passed validation.
+                $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+                $validated = @(foreach ($row in $answer.Results) {
+                        if ($seen.Count -ge 1024) { throw 'Guest result limit exceeded.' }
+                        Read-SHIRGuestCounter $row $source $startTime $endTime $seen -Collect
+                    })
+                $status[$source] = if ($validated.Count) { 'Available' } else { 'NoData' }
+                $validated
+            }
+            catch { $status[$source] = 'QueryFailed'; $codes[$source] = 'InvalidGuestEvidence' }
         })
     [pscustomobject]@{
         Agent       = $agent

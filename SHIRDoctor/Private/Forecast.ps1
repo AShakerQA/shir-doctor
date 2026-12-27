@@ -1,15 +1,11 @@
 function Get-SHIROutlook($Report, $History, $CpuLimit, $QueueLimit) {
     $end = ConvertTo-SHIRUtcDate $Report.EndUtc
     if (!$end) { return }
-    $byDate = @{}
-    foreach ($day in @($Report) + @($History)) {
-        $cutoff = ConvertTo-SHIRUtcDate $day.EndUtc
-        if ($cutoff) { $byDate[$cutoff] = $day }
-    }
+    $byDate = Get-SHIRComparisonIndex $Report $History 7 -IncludeToday
     foreach ($signal in 'VM peak CPU %', 'Peak queue', 'Writes GiB') {
         $limit = switch ($signal) { 'VM peak CPU %' { $CpuLimit } 'Peak queue' { $QueueLimit } }
         $y = @(foreach ($i in 7..0) {
-                $day = $byDate[$end.AddDays(-$i)]
+                $day = $byDate[$i]
                 if (!$day) { continue }
                 switch ($signal) {
                     'VM peak CPU %' { Get-SHIRDailyCPU $day $Report -Peak }

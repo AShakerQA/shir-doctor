@@ -11,6 +11,10 @@ function Test-SHIRPolicy {
         [string[]]$GuestVolumes
     )
     Assert-SHIRPolicy $Policy
+    if ($null -ne $GuestVolumes) { $GuestVolumes = @(Resolve-SHIRGuestVolume $GuestVolumes) }
+    if ($Policy.thresholds.ContainsKey('minimumMemoryMB') -or $Policy.thresholds.ContainsKey('minimumDiskFreeGB')) {
+        $guest = Get-SHIRGuestEvidence $Report
+    }
     $p = $Report.Pipeline
     foreach ($key in $Policy.thresholds.psbase.Keys | Sort-Object) {
         $limit = $Policy.thresholds[$key]
@@ -56,15 +60,16 @@ function Test-SHIRPolicy {
                         if (!(Test-SHIRMeasurement $seconds)) { $partial = $true; continue }
                         if ($null -eq $peak -or $seconds -gt $peak) { $peak = $seconds }
                     }
-                    if ($peak -gt $limit -or (!$partial -and (Test-SHIRFactoryEvidence $p -CheckCopies -ReportEnd $Report.EndUtc))) { $value = $peak }
+                    if ($peak -gt $limit -or (!$partial -and (Test-SHIRFactoryEvidence $p -CheckCopies -ReportEnd $Report.EndUtc) -and
+                        (Test-SHIRQueuePercentile $p))) { $value = $peak }
                 }
             }
             minimumMemoryMB {
-                $memory = Get-SHIRGuestPolicyEvidence $Report.Guest.Counters Memory
+                $memory = Get-SHIRGuestPolicyEvidence $guest Memory
                 if ($memory.Complete -or $memory.MinimumMB -lt $limit) { $value = $memory.MinimumMB }
             }
             minimumDiskFreeGB {
-                $disk = Get-SHIRGuestPolicyEvidence $Report.Guest.Counters Disk $GuestVolumes
+                $disk = Get-SHIRGuestPolicyEvidence $guest Disk $GuestVolumes
                 if ($null -ne $disk.MinimumMB -and ($disk.Complete -or $disk.MinimumMB -lt 1024 * $limit)) {
                     $value = $disk.MinimumMB / 1024
                 }

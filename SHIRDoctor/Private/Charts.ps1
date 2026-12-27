@@ -17,6 +17,94 @@ function Get-SHIRHourlySeries {
     }
 }
 
+function Resolve-SHIRHourlySeries($Day, $Name) {
+    # Place hours on the UTC clock before comparing their weighted mean
+    # with the daily range. Never change the caller's stored rows.
+    $hours = $Day.Hours
+    $end = ConvertTo-SHIRUtcDate $Day.EndUtc
+    if (!$end -or !(Test-SHIRMeasurement $hours -Whole) -or $hours -lt 1 -or $hours -gt 168) { return }
+    $hours = [int]$hours
+    $start = $end.AddHours(-$hours)
+    $summary = @($Day.Assessment.Summary | Where-Object Name -EQ $Name)
+    $range = $summary.Count -eq 1 -and ($Day.Schema -eq 2 -or $null -ne $summary[0].Min)
+    $validSummary = $summary.Count -le 1 -and (!$range -or (Test-SHIRMetricRange $summary[0] ($hours * 60)))
+    $consistent = $validSummary
+    $rows = [object[]]::new($hours)
+    $position = -1
+    foreach ($hour in $Day.Hourly) {
+        if (!$Name.Equals($hour.Name)) { continue }
+        $position++
+        # Standalone summaries without timestamps historically used array order.
+        $slot = $position
+        if ($Day.Schema -eq 2 -or $null -ne $hour.StartUtc) {
+            $time = ConvertTo-SHIRUtcDate $hour.StartUtc
+            if (!$time) { $consistent = $false; continue }
+            $elapsed = $time - $start
+            if ($elapsed.Ticks % [timespan]::TicksPerHour) { $consistent = $false; continue }
+            $slot = [int]$elapsed.TotalHours
+        }
+        if ($slot -lt 0 -or $slot -ge $hours) { $consistent = $false; continue }
+        if ($rows[$slot]) {
+            $rows[$slot].Mean = $rows[$slot].Samples = $null
+            $consistent = $false
+            continue
+        }
+        $row = [pscustomobject]@{Name=$Name; StartUtc=$start.AddHours($slot); Samples=$null; Mean=$null}
+        $rows[$slot] = $row
+        $valid = $validSummary -and (Test-SHIRMeasurement $hour.Samples -Whole) -and $hour.Samples -le 60
+        if ($valid -and $hour.Samples) {
+            $valid = (Test-SHIRMeasurement $hour.Mean) -and
+                ($Name -ne 'CpuPercentage' -or $hour.Mean -le 100) -and
+                ($Name -ne 'AvailableMemory' -or $hour.Mean -gt 0) -and
+                (!$range -or (Test-SHIRMeanRange $hour.Mean $summary[0].Min $summary[0].Max))
+        }
+        elseif ($null -ne $hour.Mean) { $valid = $false }
+        if (!$valid) { $consistent = $false; continue }
+        $row.Mean = $hour.Mean
+        $row.Samples = $hour.Samples
+    }
+    if ($position -lt 0) { return }
+    $count = $weighted = 0.0
+    $missing = 0
+    for ($i = 0; $i -lt $hours; $i++) {
+        if (!$rows[$i]) {
+            $rows[$i] = [pscustomobject]@{Name=$Name; StartUtc=$start.AddHours($i); Samples=$null; Mean=$null}
+            $missing++
+        }
+        elseif ($rows[$i].Samples) {
+            $count += $rows[$i].Samples
+            $weighted += [double]$rows[$i].Mean * $rows[$i].Samples
+        }
+    }
+    if ($consistent -and $range) {
+        $daily = $summary[0]
+        $remaining = $daily.Samples - $count
+        $low = $weighted + $remaining * [double]$daily.Min
+        $high = $weighted + $remaining * [double]$daily.Max
+        if ($remaining -lt 0 -or $remaining -gt 60 * $missing -or
+            ($daily.Samples -and !(Test-SHIRMeanRange ([double]$daily.Mean * $daily.Samples) $low $high))) {
+            # No individual row can be identified as the source of the disagreement.
+            $consistent = $false
+            foreach ($row in $rows) { $row.Mean = $row.Samples = $null }
+        }
+    }
+    @{Rows = $rows; Consistent = $consistent}
+}
+
+function Test-SHIRHourlyEvidence($Report) {
+    if ($null -eq $Report.Hourly) { return $true }
+    if ($Report.Hourly -isnot [array] -or $Report.Hourly.Count -gt 3 * $Report.Hours) { return $false }
+    $names = [string[]]@('CpuPercentage','AvailableMemory','QueueLength')
+    foreach ($hour in $Report.Hourly) {
+        if ($hour.Name -isnot [string] -or [array]::IndexOf($names, $hour.Name) -lt 0) { return $false }
+    }
+    foreach ($name in $names) {
+        $result = Resolve-SHIRHourlySeries $Report $name
+        if ($result -and !$result.Consistent) { return $false }
+    }
+    return $true
+}
+
 function ConvertTo-SHIRChart {
     param($Rows, [string]$Title, $Scale = 1, $Quality)
     $max = ($Rows.Mean | Measure-Object -Maximum).Maximum

@@ -3,6 +3,34 @@ function Test-SHIROnlineStatus($Status) {
     return $Status -is [string] -and 'Online'.Equals($Status, [StringComparison]::OrdinalIgnoreCase)
 }
 
+function Test-SHIRWorkerVersion($Version) {
+    return $Version -is [string] -and ![string]::IsNullOrWhiteSpace($Version)
+}
+
+function Get-SHIRVersionSummary($Nodes) {
+    $versions = @($Nodes.Version | Where-Object { Test-SHIRWorkerVersion $_ } | Sort-Object -Unique)
+    $known = $Nodes -and !@($Nodes | Where-Object { !(Test-SHIRWorkerVersion $_.Version) }).Count
+    @{Versions = $versions; Consistent = $(if ($known) { $versions.Count -eq 1 })}
+}
+
+function Get-SHIRNodeIdentityError([switch]$JobSnapshot) {
+    # An unreadable source may be allowed in partial mode. Incompatible identities never are.
+    $failure = [InvalidOperationException]::new('Expected valid, distinct node identities for the requested runtime.')
+    $failure.Data['SHIRCode'] = 'InvalidNodeIdentity'
+    $failure.Data['SHIRJobSnapshot'] = $JobSnapshot.IsPresent
+    return $failure
+}
+
+function Assert-SHIRNodeResponse($Response, $Scope) {
+    if ($Response -is [array]) { throw (Get-SHIRNodeIdentityError) }
+    foreach ($field in 'ResourceGroupName','DataFactoryName','Name','IntegrationRuntimeName') {
+        $name = $Response.$field
+        $expected = if ($field -eq 'IntegrationRuntimeName') { $Scope.Name } else { $Scope.$field }
+        if ($null -ne $name -and ($name -isnot [string] -or
+            !$expected.Equals($name, [StringComparison]::OrdinalIgnoreCase))) { throw (Get-SHIRNodeIdentityError) }
+    }
+}
+
 function Get-SHIRNodeIndex($Nodes, $Field = 'Name') {
     # Fail before emitting any rows. Node names are case-insensitive throughout the report.
     $index = @{}
@@ -14,12 +42,7 @@ function Get-SHIRNodeIndex($Nodes, $Field = 'Name') {
             $index[$name] = $node
         }
     }
-    catch {
-        # Distinguish contradictory provider records from an unavailable read in partial mode.
-        $failure = [InvalidOperationException]::new('Expected valid, distinct node identities.')
-        $failure.Data['SHIRCode'] = 'InvalidNodeIdentity'
-        throw $failure
-    }
+    catch { throw (Get-SHIRNodeIdentityError) }
     return $index
 }
 
@@ -55,6 +78,25 @@ function Test-SHIRJobSnapshot($Node) {
     (Test-SHIRMeasurement $Node.Jobs -Whole) -and (Test-SHIRMeasurement $Node.Limit -Whole) -and $Node.Limit -gt 0
 }
 
+function Get-SHIRJobTotal($Nodes) {
+    if ($Nodes -and !@($Nodes | Where-Object { !(Test-SHIRMeasurement $_.Jobs -Whole) }).Count) {
+        ($Nodes | Measure-Object Jobs -Sum).Sum
+    }
+}
+
+function Get-SHIRWorkloadSummary($Metrics, $Jobs, $Total) {
+    $summary = @{
+        JobSharePercent = $(if ($Total -gt 0 -and (Test-SHIRMeasurement $Jobs -Whole)) { [math]::Round(100.0 * $Jobs / $Total, 2) })
+        PeakCPU = $null
+        MinAvailableBytes = $null
+    }
+    foreach ($metric in $Metrics) {
+        if ('CpuPercentage'.Equals($metric.Name)) { $summary.PeakCPU = $metric.Max }
+        if ('AvailableMemory'.Equals($metric.Name)) { $summary.MinAvailableBytes = $metric.Min }
+    }
+    return $summary
+}
+
 function Resolve-SHIRNodeMapping($Nodes, $NodeVMMap) {
     $registered = Get-SHIRNodeIndex $Nodes
     $mapping = @{}
@@ -85,8 +127,9 @@ function Copy-SHIRVMSnapshot($VM) {
 function Test-SHIRMappedVM {
     param($VM, $Minimum, $Maximum, [switch]$AllowIncomplete)
     # Declared gaps permit sparse reads. They cannot explain impossible counts or missing values for observed samples.
-    if ($null -eq $VM -or $VM -is [array]) { return $false }
-    if ($null -ne $VM.Power -and ($VM.Power -isnot [string] -or !$VM.Power.Trim())) { return $false }
+    if ($null -eq $VM -or $VM -is [array] -or (Test-SHIREvidenceConflict $VM.CollectionErrors)) { return $false }
+    if (!(Test-SHIRVMMemory $VM.AvailableMemory $Maximum) -or !(Test-SHIRVMCPUProfile $VM)) { return $false }
+    if ($null -ne $VM.Power -and !(Test-SHIRRunningPower $VM.Power)) { return $false }
     if (!$AllowIncomplete -and (!$VM.Power -or $VM.CPUSamples -lt $Minimum -or
             @($VM.CollectionErrors | Where-Object { $_.Metric -ne 'Available Memory Bytes' }).Count)) { return $false }
     if ($AllowIncomplete -and $VM.CollectionErrors.Metric -contains 'VM' -and $null -eq $VM.CPUSamples) {
@@ -140,19 +183,12 @@ function Add-SHIRNodeEvidence {
 function Add-SHIRHistoryEvidence {
     param($Report, $History, $BaselineDays, $VMCPUWarning, $QueueWarning)
 
-    $end = $Report.EndUtc
-    $comparisonKey = $Report.ComparisonProfile
-    $priorDays = @(foreach ($old in $History) {
-            if ($old.Target -ne $Report.Target -or $old.Runtime -ne $Report.Runtime -or $old.Hours -ne 24) { continue }
-            $cutoff = ConvertTo-SHIRUtcDate $old.EndUtc
-            if ($null -eq $cutoff) { continue }
-            $age = ($end - $cutoff).TotalDays
-            if ($age -ge 1 -and $age -le $BaselineDays -and $age -eq [math]::Floor($age)) { $old }
-        })
-    $History = @($priorDays | Where-Object { Test-SHIRComparisonProfile $_.ComparisonProfile $comparisonKey })
+    # Topology drift needs yesterday even if its worker profile changed.
+    $previous = @($History | Where-Object { (Get-SHIRHistoryAge $_ $Report) -eq 1 })
+    if ($previous.Count -ne 1) { $previous = $null } else { $previous = $previous[0] }
+    $History = @((Get-SHIRComparisonIndex $Report $History $BaselineDays).Values)
     $trend = @(Get-SHIRTrend $Report $History -Days $BaselineDays)
     $Report | Add-Member -NotePropertyName Trends -NotePropertyValue $trend
-    $previous = $priorDays | Where-Object { (ConvertTo-SHIRUtcDate $_.EndUtc) -eq $end.AddDays(-1) } | Select-Object -First 1
     $Report | Add-Member -NotePropertyName Drift -NotePropertyValue ([pscustomobject]@{
             HasPrevious = [bool]$previous
             Changes     = @(Get-SHIRDrift $Report $previous)
@@ -167,11 +203,82 @@ function Add-SHIRHistoryEvidence {
     $History
 }
 
-function Test-SHIRComparisonProfile($Left, $Right) {
-    # The v2 positional profile contains numbers and case-insensitive identifiers
-    # (group, VM, drive labels and node names). Ignore only ordinal case differences.
-    if ($null -eq $Left) { return $null -eq $Right }
-    $Left -is [string] -and $Right -is [string] -and $Left.Equals($Right, [StringComparison]::OrdinalIgnoreCase)
+function Test-SHIRProfileRoster($Report, $Settings) {
+    if ($Settings.Count -ne 9 -or $Settings[8] -isnot [array]) { return $false }
+    # A standalone transfer summary may contain the thresholds without a roster.
+    if ($null -eq $Report.Nodes) { return $true }
+    if ($Report.Schema -eq 2) {
+        if ($Report.Requested.VM -isnot [bool]) { return $false }
+        # A missing mapping is itself part of the profile. Older snapshots
+        # may omit the unused VM fields or represent them as empty strings.
+        if (!$Report.Requested.VM) {
+            if ($null -ne $Report.VM) { return $false }
+            foreach ($name in $Report.VMName, $Settings[6]) {
+                if ($null -ne $name -and ($name -isnot [string] -or $name.Length)) { return $false }
+            }
+            if ($null -ne $Report.VMResourceGroup -and ($Report.VMResourceGroup -isnot [string] -or
+                $Settings[5] -isnot [string] -or !$Report.VMResourceGroup.Equals($Settings[5], [StringComparison]::OrdinalIgnoreCase))) { return $false }
+        }
+    }
+    if ($Report.Nodes -isnot [array] -or $Report.Nodes.Count -ne $Settings[8].Count -or
+        !(Test-SHIRNodeIdentity $Report.Nodes -RequireNames)) { return $false }
+    $expected = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($node in $Report.Nodes) {
+        if ($null -ne $node.Limit -and !(Test-SHIRMeasurement $node.Limit -Whole)) { return $false }
+        $null = $expected.Add("$($node.Name):$($node.Limit)")
+    }
+    foreach ($key in $Settings[8]) {
+        if ($key -isnot [string] -or !$expected.Remove($key)) { return $false }
+    }
+    return !$expected.Count
+}
+
+function Get-SHIRHistoryAge($Day, $Report) {
+    if (!$Day -or ($Day.Schema -eq 2 -and $Day.Nodes -isnot [array])) { return }
+    foreach ($key in 'Target', 'Runtime') {
+        if ($null -eq $Day.$key -and $null -eq $Report.$key -and $Day.Schema -ne 2) { continue }
+        if ($Day.$key -isnot [string] -or $Report.$key -isnot [string] -or [string]::IsNullOrWhiteSpace($Day.$key) -or
+            !$Day.$key.Equals($Report.$key, [StringComparison]::OrdinalIgnoreCase)) { return }
+    }
+    if ($Day.Schema -eq 2 -or $null -ne $Day.Hours -or $null -ne $Report.Hours) {
+        if (!(Test-SHIRMeasurement $Day.Hours -Whole) -or $Day.Hours -ne 24) { return }
+    }
+    $end = ConvertTo-SHIRUtcDate $Report.EndUtc
+    $cutoff = ConvertTo-SHIRUtcDate $Day.EndUtc
+    if (!$end -or !$cutoff -or $end.TimeOfDay -ne $cutoff.TimeOfDay) { return }
+    if ($Day.Schema -eq 2 -or $null -ne $Day.StartUtc) {
+        $start = ConvertTo-SHIRUtcDate $Day.StartUtc
+        if (!$start -or ($cutoff - $start).Ticks -ne [timespan]::TicksPerDay) { return }
+    }
+    ($end - $cutoff).Days
+}
+
+function Get-SHIRComparisonIndex($Report, $History, $Days, [switch]$IncludeToday) {
+    # Match a window only after checking its own identity. Never discard an
+    # independent valid signal merely because another signal was unavailable.
+    $index = @{}
+    if ((Get-SHIRHistoryAge $Report $Report) -ne 0) { return $index }
+    $comparisonKey = $Report.ComparisonProfile
+    if ($null -ne $comparisonKey) {
+        try { $null = Get-SHIRGateLimit $Report } catch { return $index }
+    }
+    if ($IncludeToday) { $index[0] = $Report }
+    foreach ($old in $History) {
+        $age = Get-SHIRHistoryAge $old $Report
+        if ($null -eq $age -or $age -lt 0 -or $age -gt $Days -or (!$age -and !$IncludeToday)) { continue }
+        # Older unprofiled windows remain comparable with each other.
+        if ($null -eq $comparisonKey) {
+            if ($null -ne $old.ComparisonProfile) { continue }
+        }
+        else {
+            if ($old.ComparisonProfile -isnot [string] -or
+                !$comparisonKey.Equals($old.ComparisonProfile, [StringComparison]::OrdinalIgnoreCase)) { continue }
+            try { $null = Get-SHIRGateLimit $old } catch { continue }
+        }
+        if ($index.ContainsKey($age)) { throw 'Duplicate daily report.' }
+        $index[$age] = $old
+    }
+    $index
 }
 
 function Get-SHIRHistoryPipeline($Day) {
@@ -205,6 +312,59 @@ function Test-SHIRHistoryMinute($Day, $Row) {
     if ($Day.Schema -eq 2 -or ($null -ne $Row.Min -and $null -ne $Row.Mean -and $null -ne $Row.Max)) {
         if (!(Test-SHIRMetricRange $Row 1440)) { return $false }
         if ($Row.Name -eq 'CpuPercentage' -and $Row.Min -eq $Row.Max) { return $false }
+        if ($Day.Hourly -and $Row.Name -in 'CpuPercentage','AvailableMemory','QueueLength') {
+            $hourly = Resolve-SHIRHourlySeries $Day $Row.Name
+            if ($hourly -and !$hourly.Consistent) { return $false }
+        }
     }
     return $true
+}
+
+function Compare-SHIRDayIndex($Report, $DaysByDate, $Days, $ChangePercent) {
+    function Test-Summary($row, $day) {
+        if (!(Test-SHIRMeasurement $row.Mean)) { return $false }
+        if ($row.Name -in 'VMMeanCPU', 'P95CopySeconds', 'FactoryFailures', 'WeightedBytesPerSecond') {
+            return $row.Definition -eq 'daily-v1' -and $row.Verified -is [bool] -and $row.Verified -and
+                $day.Assessment.Missing -notcontains "$($row.Name) validity"
+        }
+        $row.Definition -eq 'minute-v1' -and (Test-SHIRHistoryMinute $day $row) -and
+        ($row.Name -ne 'AvailableMemory' -or ($row.Min -gt 0 -and $row.Mean -gt 0))
+    }
+    foreach ($metric in $Report.Assessment.Summary) {
+        $means = @(foreach ($old in $DaysByDate.Values) {
+                $rows = @($old.Assessment.Summary | Where-Object Name -EQ $metric.Name)
+                if ($rows.Count -eq 1 -and (Test-Summary $rows[0] $old)) { $rows[0].Mean }
+            })
+        $baseline = $null
+        $change = $null
+        $median = $mad = $outlier = $null
+        $state = 'Unknown'
+        if ($means.Count -eq $Days -and (Test-Summary $metric $Report)) {
+            $median = Get-SHIRMedian $means
+            $mad = Get-SHIRMedian @($means | ForEach-Object { [math]::Abs($_ - $median) })
+            $delta = [math]::Abs($metric.Mean - $median)
+            # Allow only floating-point noise from up to 30 summed daily measurements.
+            $outlier = ($delta -gt 3 * 1.4826 * $mad -and $delta -ge $median * ($ChangePercent / 100.0 - 1e-14))
+            $baseline = ($means | Measure-Object -Average).Average
+            if ($baseline -gt 0) {
+                # Compare the original measurement with the threshold. Round only the displayed change.
+                $difference = ([double]$metric.Mean - $baseline) / $baseline
+                $direction = if ($metric.Name -in 'AvailableMemory', 'AvailableNodeNumber', 'WeightedBytesPerSecond') { -1.0 } else { 1.0 }
+                $state = if ($direction * $difference -ge $ChangePercent / 100.0 - 1e-14) { 'Regression' } else { 'Stable' }
+                $change = [math]::Round(100.0 * $difference, 2)
+            }
+            else { $state = 'ZeroBaseline' }
+        }
+        [pscustomobject]@{
+            Median        = $median
+            MAD           = $mad
+            Outlier       = $outlier
+            Name          = $metric.Name
+            Current       = $metric.Mean
+            Days          = $means.Count
+            Baseline      = $baseline
+            ChangePercent = $change
+            State         = $state
+        }
+    }
 }

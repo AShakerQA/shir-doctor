@@ -14,15 +14,7 @@ function Get-SHIRDailyWritesGiB($Pipeline) {
     if (!$Pipeline -or $Pipeline.Incomplete -or !(Test-SHIRMeasurement $Pipeline.CopiesWithBytes -Whole) -or
         !(Test-SHIRMeasurement $Pipeline.SuccessfulCopies -Whole) -or $Pipeline.CopiesWithBytes -ne $Pipeline.SuccessfulCopies -or
         !(Test-SHIRMeasurement $Pipeline.SuccessfulCopyBytes -Whole)) { return }
-    if ($null -ne $Pipeline.Copies) {
-        $bytes = 0.0
-        foreach ($copy in $Pipeline.Copies) {
-            if ($copy.Status -ne 'Succeeded') { continue }
-            if (![SHIRMeasurement]::IsValid($copy.Bytes, $true)) { return }
-            $bytes += $copy.Bytes
-        }
-        if ($bytes -ne $Pipeline.SuccessfulCopyBytes) { return }
-    }
+    if (!(Test-SHIRWriteTotal $Pipeline)) { return }
     $Pipeline.SuccessfulCopyBytes / 1GB
 }
 
@@ -139,44 +131,23 @@ function Get-SHIRDailyAvailability($Day) {
     $a.ObservedPercent
 }
 
-function Get-SHIRHourlyQueue($Day, $Start) {
+function Get-SHIRHourlyQueue($Day) {
+    $hourly = Resolve-SHIRHourlySeries $Day QueueLength
+    if (!$hourly) { return ,@() }
     $values = [object[]]::new(24)
-    $seen = @{}
-    $position = -1
-    foreach ($hour in $Day.Hourly) {
-        if ($hour.Name -ne 'QueueLength') { continue }
-        $position++
-        # Standalone summaries without timestamps historically used array order.
-        $slot = $position
-        if ($Day.Schema -eq 2 -or $null -ne $hour.StartUtc) {
-            $time = ConvertTo-SHIRUtcDate $hour.StartUtc
-            if (!$time) { continue }
-            $elapsed = $time - $Start
-            if ($elapsed.Ticks % [timespan]::TicksPerHour) { continue }
-            $slot = [int]$elapsed.TotalHours
-        }
-        if ($slot -lt 0 -or $slot -ge 24) { continue }
-        if ($seen.ContainsKey($slot)) { $values[$slot] = $null; continue }
-        $seen[$slot] = $true
-        if ((Test-SHIRMeasurement $hour.Samples -Whole) -and $hour.Samples -eq 60 -and
-            (Test-SHIRMeasurement $hour.Mean)) { $values[$slot] = $hour.Mean }
+    for ($i = 0; $i -lt 24; $i++) {
+        if ($hourly.Rows[$i].Samples -eq 60) { $values[$i] = $hourly.Rows[$i].Mean }
     }
-    if ($position -lt 0) { return ,@() }
     return ,$values
 }
 
 function Get-SHIRDashboard($Report, $History, $Days) {
     $end = ConvertTo-SHIRUtcDate $Report.EndUtc
     if (!$end) { return }
-    $index = @{}
-    foreach ($old in @($Report) + @($History)) {
-        if ($old.Target -ne $Report.Target -or $old.Runtime -ne $Report.Runtime -or $old.Hours -ne 24) { continue }
-        $cutoff = ConvertTo-SHIRUtcDate $old.EndUtc
-        if ($cutoff) { $index[$cutoff] = $old }
-    }
+    $index = Get-SHIRComparisonIndex $Report $History $Days -IncludeToday
     $rows = @(foreach ($age in $Days..0) {
             $stamp = $end.AddDays(-$age)
-            $day = $index[$stamp]
+            $day = $index[$age]
             $p = Get-SHIRHistoryPipeline $day
             $rate = Get-SHIRDailyRate $p
             $codes = @($day.Findings.RuleId | Where-Object {
@@ -190,7 +161,7 @@ function Get-SHIRDashboard($Report, $History, $Days) {
                 Success      = Get-SHIRDailySuccess $p
                 GiB          = Get-SHIRDailyWritesGiB $p
                 Rate         = $(if ($null -ne $rate) { $rate / 1MB })
-                Queue        = Get-SHIRHourlyQueue $day $stamp.AddDays(-1)
+                Queue        = Get-SHIRHourlyQueue $day
                 Rules        = $codes
             }
         })

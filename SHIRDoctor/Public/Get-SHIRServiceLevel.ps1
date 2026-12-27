@@ -29,7 +29,7 @@ function Get-SHIRServiceLevel {
             [string]$run.RunId -cnotmatch '\A[A-Za-z0-9_-]{1,128}\z' -or $byId.ContainsKey([string]$run.RunId)) { $invalid = $true }
         else { $byId[[string]$run.RunId] = $run }
         if ($run.Status -is [string]) { $counts[$run.Status]++ }
-        if ($run.Pipeline -isnot [string] -or !$run.Pipeline.Trim()) { $invalid = $true; continue }
+        if (!(Test-SHIRAttributionLabel $run.Pipeline)) { $invalid = $true; continue }
         $bucket = $byPipeline[$run.Pipeline]
         if ($null -ne $bucket) { $bucket.Add($run) }
     }

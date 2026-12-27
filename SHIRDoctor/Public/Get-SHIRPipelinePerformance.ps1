@@ -16,7 +16,7 @@ function Get-SHIRPipelinePerformance {
         [hashtable]$ActivityRoles = @{}
     )
     Assert-SHIRTarget $ResourceGroupName $DataFactoryName $IntegrationRuntimeName
-    Assert-SHIRRoleMap $ActivityRoles
+    $roleMap = Assert-SHIRRoleMap $ActivityRoles -PassThru
     $scope = @{
         ResourceGroupName = $ResourceGroupName
         DataFactoryName   = $DataFactoryName
@@ -26,7 +26,7 @@ function Get-SHIRPipelinePerformance {
     $runs = @(Invoke-SHIRRead Get-AzDataFactoryV2PipelineRun ($scope + @{LastUpdatedAfter = $start; LastUpdatedBefore = $End }) $Context -MaxResults 50000)
     # Keep validation and the initial Azure read outside the aggregation error boundary.
     try {
-        Get-SHIRPipelineSummary $runs $scope $start $End $MaxRuns $Context $IntegrationRuntimeName $ActivityRoles
+        Get-SHIRPipelineSummary $runs $scope $start $End $MaxRuns $Context $IntegrationRuntimeName $roleMap
     }
     catch [IO.InvalidDataException] {
         $failure = [InvalidOperationException]::new('Pipeline aggregation failed. Check the returned activity and run data.')

@@ -1,5 +1,8 @@
 function Get-SHIRWriteSummary($Pipeline) {
-    $delivery = $Pipeline.RoleTotals | Where-Object Role -EQ Delivery
+    if (!(Test-SHIRRoleSummary $Pipeline -AllowLegacy)) {
+        return [pscustomobject]@{ Title = 'Observed writes'; Size = '&mdash;'; Note = 'Inconsistent stage totals' }
+    }
+    $delivery = $Pipeline.RoleTotals | Where-Object { 'Delivery'.Equals($_.Role) }
     $partial = $Pipeline.Incomplete
     if ($delivery) {
         $title = 'Delivery writes'
@@ -48,7 +51,7 @@ function Get-SHIRHeaderData($Report) {
         else { "$(Format-SHIRCell $availability.OnlineMinutes) min online" }
         FactoryResult = "$(Format-SHIRCell $p.FactorySucceeded) / $(Format-SHIRCell $p.FactoryRuns)"
         FactoryNote = if ($p.FactoryRuns -eq 0) { 'No updates' } else { "$(Format-SHIRCell $p.FactoryFailures) failed &middot; by update time" }
-        PeakCPU = if ($null -ne $vm.PeakCPU) { "$(Format-SHIRCell $vm.PeakCPU)%" } else { '&mdash;' }
+        PeakCPU = if ($null -ne $vm.PeakCPU) { "$(Format-SHIRCell $vm.PeakCPU -Exact)%" } else { '&mdash;' }
         CPUNote = "$(Format-SHIRCell $vm.CPUSamples) min sampled$(Format-SHIRSignalNote $Report VMCPU)"
     }
 }

@@ -5,7 +5,7 @@ function Get-SHIRDrift($Report, $Previous) {
         foreach ($node in $Day.Nodes) {
             if (!$node.Name) { continue }
             $data["Node/$($node.Name)/Registered"] = 'Yes'
-            if ($node.Version) { $data["Node/$($node.Name)/Version"] = $node.Version }
+            if (Test-SHIRWorkerVersion $node.Version) { $data["Node/$($node.Name)/Version"] = $node.Version }
             if ($null -ne $node.Limit) { $data["Node/$($node.Name)/Slots"] = $node.Limit }
         }
         if ($Day.VMName) { $data['MappedVM'] = "$($Day.VMResourceGroup)/$($Day.VMName)" }

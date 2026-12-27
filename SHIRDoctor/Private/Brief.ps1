@@ -1,3 +1,34 @@
+function Get-SHIRPressureRange($Row, [double]$Limit) {
+    # Express pressure as a positive deviation from the threshold. CPU alone
+    # includes equality. Low memory reverses the direction of the comparison.
+    $n = [int]$Row.Samples
+    $low = [double]$Row.Min - $Limit
+    $high = [double]$Row.Max - $Limit
+    $mean = [double]$Row.Mean - $Limit
+    if ($Row.Name -eq 'AvailableMemory') {
+        $low, $high = -$high, -$low
+        $mean = -$mean
+    }
+    $inclusive = $Row.Name -eq 'CpuPercentage'
+    if ($low -gt 0 -or ($inclusive -and !$low)) { return @{Min=$n; Max=$n} }
+    if ($high -lt 0 -or (!$inclusive -and !$high)) { return @{Min=0; Max=0} }
+
+    # One observation at each extreme is known. The residual sum needs at
+    # least this many further positive or negative deviations, even if each
+    # reached its extreme. Allow the same mean tolerance as the range check.
+    $residual = $n * $mean - $low - $high
+    $tolerance = $n * [double]$Row.Mean * 1e-10
+    $minimum = 1
+    $maximum = $n - 1
+    if ($high -gt 0 -and $residual -gt $tolerance) {
+        $minimum += [math]::Ceiling(($residual - $tolerance) / $high)
+    }
+    if ($low -lt 0 -and $residual -lt -$tolerance) {
+        $maximum -= [math]::Ceiling(($residual + $tolerance) / $low)
+    }
+    @{Min=$minimum; Max=$maximum}
+}
+
 function Test-SHIRBriefCapacity($Day, $CPUWarning) {
     $capacity = $Day.Capacity
     $threshold = $capacity.SustainedMinutes
@@ -9,6 +40,7 @@ function Test-SHIRBriefCapacity($Day, $CPUWarning) {
     # or impossible durations cannot establish that a pressure episode ended.
     $queue = $Day.Assessment.Summary | Where-Object Name -EQ QueueLength
     $minimum = Get-SHIRMinimumSampleCount $Day.Hours
+    $queued = Get-SHIRPressureRange $queue 0
     $state = 'NoSustainedPressure'
     foreach ($name in 'CpuPercentage', 'AvailableMemory') {
         $rows = @($capacity.Pressure | Where-Object { $_.Metric -is [string] -and $name.Equals($_.Metric) })
@@ -20,8 +52,14 @@ function Test-SHIRBriefCapacity($Day, $CPUWarning) {
             $matched -gt $queue.Samples -or $matched -gt $signal.Samples -or
             $matched -lt $queue.Samples + $signal.Samples - $minutes -or
             !(Test-SHIRMeasurement $duration -Whole) -or $duration -gt $matched) { return $false }
-        $pressurePossible = if ($name -eq 'CpuPercentage') { $signal.Max -ge $CPUWarning } else { $signal.Min -lt 1GB }
-        if ($duration -and (!$queue.Max -or !$pressurePossible)) { return $false }
+        $limit = if ($name -eq 'CpuPercentage') { $CPUWarning } else { 1GB }
+        $pressure = Get-SHIRPressureRange $signal $limit
+        if ($duration -gt $queued.Max -or $duration -gt $pressure.Max) { return $false }
+        # For the smallest possible intersection, put all unqueued and
+        # unpressured minutes in different matched slots. Each non-pressure
+        # minute or gap can split the remaining pairs into one more streak.
+        $pairs = $matched - ($queue.Samples - $queued.Min) - ($signal.Samples - $pressure.Min)
+        if ($pairs -gt 0 -and $duration -lt [math]::Ceiling($pairs / ($minutes - $pairs + 1))) { return $false }
         if ($duration -ge $threshold) { $state = 'SustainedPressure' }
     }
     return $state.Equals($capacity.State)
@@ -34,15 +72,7 @@ function Get-SHIRBriefEvidence($Day) {
         $Day.Assessment.Health -cnotmatch '\A(?:Healthy|Warning)\z' -or $Day.Findings -isnot [array] -or
         $Day.Assessment.Summary.Count -ne 5 -or !(Test-SHIRDailyEvidence $Day)) { return }
 
-    $settings = ConvertFrom-Json -InputObject $Day.ComparisonProfile -NoEnumerate -Depth 4 -ErrorAction Stop
-    $nodes = @($Day.Nodes | Sort-Object Name | ForEach-Object { "$($_.Name):$($_.Limit)" })
-    if ($settings.Count -ne 9 -or $settings[8] -isnot [array] -or $settings[8].Count -ne $nodes.Count) { return }
-    for ($i = 0; $i -lt $nodes.Count; $i++) {
-        if (!$nodes[$i].Equals($settings[8][$i])) { return }
-    }
-    if ($Day.Requested.VM -and (!$Day.VMName -or !$Day.VMName.Equals($settings[6]) -or
-        !$Day.VMResourceGroup.Equals($settings[5]))) { return }
-
+    $limits = Get-SHIRGateLimit $Day
     $rules = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($finding in $Day.Findings) {
         if ($finding.RuleId -isnot [string] -or $finding.RuleId -cnotmatch '\A(?:SHIR00[1-6]|VM00[12]|ADF00[12]|DATA001|OPS001)\z') { return }
@@ -51,10 +81,9 @@ function Get-SHIRBriefEvidence($Day) {
     # Do not copy historical messages into the brief or take a stored classification on trust.
     $observed = @(Get-SHIRFinding $Day | ForEach-Object RuleId)
     if (!$rules.SetEquals([string[]]$observed)) { return }
-    if ($Day.Requested.Capacity -and !(Test-SHIRBriefCapacity $Day $settings[0])) { return }
+    if ($Day.Requested.Capacity -and !(Test-SHIRBriefCapacity $Day $limits.CpuPercentage)) { return }
     if ($Day.Requested.Guest) {
-        $limits = Get-SHIRGateLimit $Day
-        $guest = Get-SHIRGuestThresholdResult $Day.Guest.Counters $limits.MemoryMB $limits.DiskMB $limits.GuestVolumes
+        $guest = Get-SHIRGuestThresholdResult $Day $limits.MemoryMB $limits.DiskMB $limits.GuestVolumes
         $memory = @($guest.Violations | Where-Object Signal -EQ Memory).Count
         if ($rules.Contains('VM001') -ne ($memory -gt 0) -or $rules.Contains('VM002') -ne ($guest.Violations.Count -gt $memory)) { return }
     }
@@ -139,7 +168,7 @@ function Get-SHIRBrief($Report, $History) {
         # telemetry and critical incidents need a separate review.
         $rules = @()
         if ($today.Online -and $yesterday.Online) { $rules += 'SHIR004' }
-        if (!(@($Report.Nodes) + @($old.Nodes) | Where-Object { [string]::IsNullOrWhiteSpace($_.Version) })) {
+        if (!(@($Report.Nodes) + @($old.Nodes) | Where-Object { !(Test-SHIRWorkerVersion $_.Version) })) {
             $rules += 'SHIR006'
         }
         if ($Report.Requested.Capacity) {

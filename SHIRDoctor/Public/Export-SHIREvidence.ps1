@@ -14,14 +14,22 @@ function Export-SHIREvidence {
         [long]$MemoryFloor = 1GB
     )
     $signals = @(Get-SHIRBottleneck -Metrics $Metrics -Nodes $Report.Nodes -CPUWarning $CPUWarning -MemoryFloor $MemoryFloor)
+    # A deployment window must use the same de-duplicated UTC minutes as health
+    # even when the input contains several provider blocks for the same metric.
+    $seriesByName = [ordered]@{}
+    if ($DeploymentUtc) {
+        foreach ($name in 'CpuPercentage', 'QueueLength', 'AverageTaskPickupDelay') {
+            $blocks = @($Metrics | Where-Object Name -EQ $name)
+            if ($blocks.Count) { $seriesByName[$name] = Get-SHIRValidatedSeries $name $blocks.Points }
+        }
+    }
     $windows = foreach ($date in $DeploymentUtc) {
         $instant = ConvertTo-SHIRUtcBoundary $date
         $minute = Get-SHIRMinute $instant
-        foreach ($series in $Metrics) {
-            if ($series.Name -notin 'CpuPercentage', 'QueueLength', 'AverageTaskPickupDelay') { continue }
+        foreach ($name in $seriesByName.Keys) {
             $before = @()
             $after = @()
-            $valid = Get-SHIRValidatedSeries $series.Name $series.Points
+            $valid = $seriesByName[$name]
             foreach ($bucket in $valid.Minutes.Keys) {
                 $delta = ($bucket - $minute).TotalMinutes
                 if ($delta -ge -30 -and $delta -lt 0) { $before += $valid.Minutes[$bucket] }
@@ -29,7 +37,7 @@ function Export-SHIREvidence {
             }
             [pscustomobject]@{
                 Deployment  = $instant
-                Metric      = $series.Name
+                Metric      = $name
                 BeforeMean  = ($before | Measure-Object -Average).Average
                 BeforeCount = $before.Count
                 AfterMean   = ($after | Measure-Object -Average).Average
