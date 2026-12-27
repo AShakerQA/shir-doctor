@@ -329,6 +329,43 @@ Describe 'Cross-function history and pressure decisions' {
             (Get-SHIRPlan $today $prior).State | Should -Be IsolatedPressure
         }
 
+        It 'counts every CPU minute at the warning maximum and no queue minutes at a zero mean' {
+            $cpu = $old.Assessment.Summary[0]
+            $cpu.Max = 85
+            $cpu.Mean = (60 * 85 + 1380 * 2) / 1440
+            $old.Assessment.Health = 'Warning'
+            $old | Add-Member -NotePropertyName Hourly -NotePropertyValue @(foreach ($i in 0..23) {
+                @{Name='CpuPercentage'; StartUtc=$old.StartUtc.AddHours($i); Samples=60; Mean=$(if (!$i) {85} else {2})}
+            })
+            $pressure = $old.Capacity.Pressure[0]
+            $pressure.LongestQueuedPressureMinutes = 1
+            Test-SHIRGate $old -StrictTelemetry | Should -BeFalse
+            (Get-SHIRPlan $today $prior).VerifiedWindows | Should -Be 7
+            (Get-SHIRBrief $today $prior).Comparison | Should -Be Unavailable
+
+            $pressure.LongestQueuedPressureMinutes = 60
+            $old.Capacity.State = 'SustainedPressure'
+            $old.Capacity.Recommendations = @('Review overlapping workloads and capacity during sustained queued pressure.')
+            Test-SHIRGate $old -StrictTelemetry | Should -BeTrue
+            ((ConvertTo-SHIRMarkdown $old) -join '') | Should -Match 'Capacity: SustainedPressure.*Review overlapping'
+            $queue = $old.Assessment.Summary[3]
+            $queue.Min = 0
+            $queue.Mean = (1380 * 2) / 1440
+            $old.Hourly += @(foreach ($i in 0..23) {
+                @{Name='QueueLength'; StartUtc=$old.StartUtc.AddHours($i); Samples=60; Mean=$(if (!$i) {0} else {2})}
+            })
+            Test-SHIRGate $old -StrictTelemetry | Should -BeFalse
+            (Get-SHIRPlan $today $prior).VerifiedWindows | Should -Be 7
+            $markdown = (ConvertTo-SHIRMarkdown $old) -join ''
+            $markdown | Should -Match 'Capacity: Unknown'
+            $markdown | Should -Not -Match 'Review overlapping'
+            ((Format-SHIRPlanningSection $old $true) -join '') | Should -Not -Match 'Review overlapping'
+            $pressure.LongestQueuedPressureMinutes = 0
+            $old.Capacity.State = 'NoSustainedPressure'
+            Test-SHIRGate $old -StrictTelemetry | Should -BeTrue
+            ((ConvertTo-SHIRMarkdown $old) -join '') | Should -Not -Match 'Review overlapping'
+        }
+
         It 'reconciles both extrema with hourly totals, including the residual for a missing hour' {
             $q = $old.Assessment.Summary[3]
             $q.Min = 1.98

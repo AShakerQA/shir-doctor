@@ -66,6 +66,16 @@ Describe 'Consistent guest evidence from collection through policy and JSON repl
                     $r = $json | ConvertFrom-Json -AsHashtable:$table
                     $breach = $minimum -lt 1024
                     Test-SHIRGate $r -StrictTelemetry -FailOn Warning | Should -Be (!$breach)
+                    $r.Findings = @(@{RuleId='VM001';Severity='Warning';Title='Stale guest warning'})
+                    $views = @(
+                        (Format-SHIRAttention $r $true) -join ''
+                        (ConvertTo-SHIRMarkdown $r) -join ''
+                    )
+                    foreach ($view in $views) {
+                        $view | Should -Not -Match 'Stale guest warning'
+                        ($view -match 'VM001') | Should -Be $breach
+                        ($view -match 'VM002') | Should -Be $breach
+                    }
                     if ($breach) { $r.GuestViolations = @() }
                     else { $r.GuestViolations = @(@{Signal='Memory';ThresholdMB=1024;MinimumMB=20}) }
                     $ids = @(Get-SHIRFinding $r | ForEach-Object RuleId)
@@ -76,6 +86,11 @@ Describe 'Consistent guest evidence from collection through policy and JSON repl
                     Test-SHIRGate $r -AllowPartial | Should -BeFalse
                 }
             }
+        }
+
+        It 'keeps custom guest findings for standalone presentations without a daily profile' {
+            $standalone = @{Findings=@(@{RuleId='VM001';Severity='Warning';Title='Custom guest warning'})}
+            (Get-SHIRSupportedFinding $standalone).Title | Should -Be 'Custom guest warning'
         }
 
         It 'requires each drive for policy-only and warning coverage and preserves a measured breach' {

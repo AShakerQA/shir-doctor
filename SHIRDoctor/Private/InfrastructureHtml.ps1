@@ -189,10 +189,7 @@ function Format-SHIRPlanningSection($Report, $Detailed) {
                     LongestQueuedPressureMinutes = 'Longest streak (minutes)'
                 })
         }
-        foreach ($tip in $capacity.Recommendations) {
-            if ($tip -like 'Review single-node*' -and ($slots.OnlineNodes -ne 1 -or $Report.Findings.RuleId -contains 'SHIR004')) { continue }
-            if ($tip -like 'All online job slots*' -and $slots.AvailableSlots -ne 0) { continue }
-            if ($tip -like 'Review overlapping*' -and (!$verified -or $Report.Findings.RuleId -contains 'SHIR005')) { continue }
+        foreach ($tip in Get-SHIRCapacityRecommendation $Report $slots $verified) {
             "<p>$(Format-SHIRCell $tip)</p>"
         }
         if ($plan -and $verified) {

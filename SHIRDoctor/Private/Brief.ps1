@@ -14,6 +14,12 @@ function Get-SHIRPressureRange($Row, [double]$Limit, $Hour) {
     $inclusive = $Row.Name -eq 'CpuPercentage'
     if ($low -gt 0 -or ($inclusive -and !$low)) { return @{Min=$n; Max=$n} }
     if ($high -lt 0 -or (!$inclusive -and !$high)) { return @{Min=0; Max=0} }
+    # A bucket averaging exactly the threshold at a daily endpoint has
+    # every reading there. Equality counts for CPU only.
+    if ($Hour -and !$mean) {
+        if ($inclusive -and !$high) { return @{Min=$n; Max=$n} }
+        if (!$inclusive -and !$low) { return @{Min=0; Max=0} }
+    }
 
     # Reserve each observed extremum once in the daily sum. Each hourly
     # mean has the same bounds but need not include either endpoint.
@@ -139,11 +145,19 @@ function Test-SHIRPressureEvidence($Day, $CPUWarning) {
 }
 
 function Get-SHIRSupportedFinding($Day) {
-    # A stored pressure warning must still agree with the supplied detail.
+    # Rebuild guest warnings for daily reports from the selected floors and
+    # counters. Standalone findings may have no supporting guest fields.
+    $daily = $Day.Schema -eq 2 -and $Day.ComparisonProfile -and $Day.Requested
     foreach ($finding in $Day.Findings) {
+        if ($daily -and $finding.RuleId -in 'VM001','VM002') { continue }
+        if ($daily -and $finding.RuleId -eq 'SHIR006' -and
+            (Get-SHIRVersionSummary $Day.Nodes).Consistent -ne $false) { continue }
         if ($finding.RuleId -eq 'SHIR005' -and ($Day.Capacity.State -ne 'SustainedPressure' -or
             !(Test-SHIRPressureEvidence $Day))) { continue }
         $finding
+    }
+    if ($daily -and $Day.Requested.Guest) {
+        Get-SHIRFinding $Day | Where-Object { $_.RuleId -in 'VM001','VM002' }
     }
 }
 

@@ -49,8 +49,11 @@ function ConvertTo-SHIRMarkdown {
         }
         foreach ($row in $Report.Guest.Counters) { "- Guest $(Format-SHIRMarkdownText $row.Signal) minimum MB: $($row.MinimumMB), minutes: $($row.Samples)" }
         if ($Report.Capacity) {
-            "### Capacity: $($Report.Capacity.State)"
-            foreach ($tip in $Report.Capacity.Recommendations) { "- $tip" }
+            $verified = Test-SHIRPressureEvidence $Report
+            $state = if ($verified) { $Report.Capacity.State } else { 'Unknown' }
+            "### Capacity: $state"
+            $slots = Get-SHIRSlotSummary $Report
+            foreach ($tip in Get-SHIRCapacityRecommendation $Report $slots $verified) { "- $(Format-SHIRMarkdownText $tip)" }
         }
         foreach ($trend in $Report.Trends) { "- $(Format-SHIRMarkdownText $trend.Name): $($trend.State) ($($trend.Days) historical days)" }
     }

@@ -14,6 +14,7 @@ function Get-SHIRScorecard($Report, $Objectives) {
     $nodeSeries = @($Report.Assessment.Summary | Where-Object Name -EQ AvailableNodeNumber)
     $invalidAvailability = $nodeSeries.Count -gt 1 -or ($nodeSeries.Count -eq 1 -and
         (!$nodeSeries[0].Verified -or $nodeSeries[0].Invalid))
+    $validWindow = $pipeline -and (Test-SHIRPipelineWindow $Report)
     $delivery = @($pipeline.Copies | Where-Object { 'Delivery'.Equals($_.Role) })
     $missed = 'Failed', 'Missing', 'Late', 'TooSlow', 'TooFewFiles'
     $serviceFailures = @($Report.ServiceLevels | Where-Object { $_.State -in $missed })
@@ -23,11 +24,11 @@ function Get-SHIRScorecard($Report, $Objectives) {
             $availability.ZeroMinutes,
             (!$availability -or $invalidAvailability -or $availability.MixedMinutes -or $availability.UnobservedMinutes)
         )
-        FactorySuccess = @($pipeline.FactorySucceeded, $pipeline.FactoryFailures, (!(Test-SHIRFactoryEvidence $pipeline -ReportEnd $Report.EndUtc)))
+        FactorySuccess = @($pipeline.FactorySucceeded, $pipeline.FactoryFailures, (!$validWindow -or !(Test-SHIRFactoryEvidence $pipeline -ReportEnd $Report.EndUtc)))
         DeliverySuccess = @(
             @($delivery | Where-Object Status -EQ Succeeded).Count
             @($delivery | Where-Object Status -EQ Failed).Count
-            (!$pipeline -or $pipeline.Incomplete -or !(Test-SHIRFactoryEvidence $pipeline -CheckCopies -ReportEnd $Report.EndUtc))
+            (!$validWindow -or $pipeline.Incomplete -or !(Test-SHIRFactoryEvidence $pipeline -CheckCopies -ReportEnd $Report.EndUtc))
         )
         ServiceLevels = @(
             @($Report.ServiceLevels | Where-Object State -EQ Met).Count

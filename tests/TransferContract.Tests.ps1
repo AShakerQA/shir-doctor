@@ -199,4 +199,61 @@ Describe 'One transfer evidence contract across callers' {
             $output.SuccessfulCopies | Should -Be 1
         }
     }
+
+    It 'withholds a malformed or missing basis and never counts a future queue breach' {
+        $p = Get-SHIRPipelinePerformance @options
+        $row = $p | ConvertTo-Json -Depth 14 | ConvertFrom-Json -AsHashtable
+        $row.Remove('WindowBasis')
+        foreach ($table in $true, $false) {
+            $report.Pipeline = $row | ConvertTo-Json -Depth 14 | ConvertFrom-Json -AsHashtable:$table
+            (Test-SHIRPolicy $report $queue).State | Should -Be Unknown
+            (Test-SHIRPolicy $report $factory).State | Should -Be Unknown
+            (Get-SHIRServiceLevel $report.Pipeline $rule).State | Should -Be Unknown
+            Test-SHIRGate $report -StrictTelemetry | Should -BeFalse
+            $report.Pipeline = $p | ConvertTo-Json -Depth 14 | ConvertFrom-Json -AsHashtable:$table
+            $candidate = $report.Pipeline.Copies[0]
+            $candidate.QueueSeconds = 31
+            (Test-SHIRPolicy $report $queue).State | Should -Be Breach
+            $candidate.StartUtc = $end
+            $candidate.EndUtc = $end.AddMinutes(5)
+            (Test-SHIRPolicy $report $queue).State | Should -Be Unknown
+        }
+    }
+
+    It 'treats optional transfer field names identically in objects and JSON dictionaries' {
+        $p = Get-SHIRPipelinePerformance @options
+        foreach ($name in 'KBps','SuccessPercent','QueueSeconds','StartUtc') {
+            $json = ($p | ConvertTo-Json -Depth 14).Replace('"' + $name + '"', '"' + $name.ToLowerInvariant() + '"')
+            foreach ($table in $true,$false) {
+                $report.Pipeline = $json | ConvertFrom-Json -AsHashtable:$table
+                Test-SHIRGate $report -AllowPartial | Should -BeFalse -Because $name
+                (Test-SHIRPolicy $report $queue).State | Should -Be Unknown -Because $name
+            }
+        }
+    }
+
+    It 'uses the same single-precision observation for native replay, saved duration and rate' {
+        $copy.Output.copyDuration = [single]30.001
+        $other = $copy.PSObject.Copy()
+        $other.Output = $copy.Output | ConvertTo-Json -Depth 6
+        $activities = @($copy, $other)
+        $report.Pipeline = Get-SHIRPipelinePerformance @options
+        $report.Pipeline.SuccessfulCopies | Should -Be 1
+        Test-SHIRGate $report -StrictTelemetry | Should -BeTrue
+        foreach ($table in $true,$false) {
+            Test-SHIRGate ($report | ConvertTo-Json -Depth 16 | ConvertFrom-Json -AsHashtable:$table) -StrictTelemetry | Should -BeTrue
+        }
+    }
+
+    It 'preserves legacy integer schedule IDs when activity IDs are present' {
+        $legacy = @{
+            ObservedRuns = @(@{RunId=1; Pipeline='send'; Status='Succeeded'; Start=$day; End=$day.AddHours(1)})
+            Copies = @(@{RunId=1; ActivityRunId='one'; Status='Succeeded'; Role='Delivery'; FilesWritten=1})
+        }
+        foreach ($inputRow in $legacy, ($legacy | ConvertTo-Json -Depth 6 | ConvertFrom-Json)) {
+            (Get-SHIRServiceLevel $inputRow $rule).State | Should -Be Met
+            $inputRow.Copies += $inputRow.Copies[0]
+            (Get-SHIRServiceLevel $inputRow $rule).State | Should -Be Unknown
+        }
+    }
 }

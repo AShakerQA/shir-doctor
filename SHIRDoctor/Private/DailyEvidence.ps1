@@ -14,7 +14,8 @@ function Get-SHIRVersionSummary($Nodes) {
     })
     $versions = @($observed | Sort-Object -Unique)
     $known = $Nodes -and $observed.Count -eq $Nodes.Count
-    @{Versions = $versions; Consistent = $(if ($known) { $versions.Count -eq 1 })}
+    # Two different readings prove drift even if another worker lacks a version.
+    @{Versions = $versions; Consistent = $(if ($versions.Count -gt 1) { $false } elseif ($known) { $true })}
 }
 
 function Get-SHIRNodeIdentityError([switch]$JobSnapshot) {
@@ -109,6 +110,16 @@ function Get-SHIRSlotSummary($Report) {
         AvailableSlots = $available
         SlotsAfterLargestLoss = $remaining
         Resilience = $resilience
+    }
+}
+
+function Get-SHIRCapacityRecommendation($Report, $Slots, $Verified) {
+    foreach ($tip in $Report.Capacity.Recommendations) {
+        if ($tip -like 'Review single-node*' -and ($Slots.OnlineNodes -ne 1 -or $Report.Findings.RuleId -contains 'SHIR004')) { continue }
+        if ($tip -like 'All online job slots*' -and $Slots.AvailableSlots -ne 0) { continue }
+        if ($tip -like 'Review overlapping*' -and (!$Verified -or $Report.Capacity.State -ne 'SustainedPressure' -or
+            $Report.Findings.RuleId -contains 'SHIR005')) { continue }
+        $tip
     }
 }
 

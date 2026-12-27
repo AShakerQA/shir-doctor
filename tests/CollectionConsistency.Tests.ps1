@@ -173,6 +173,19 @@ Describe 'Collection, policy and replay use the same observations' {
             }
         }
 
+        It 'keeps proved version drift when another worker has no readable version' {
+            $workers[0].Version = '6'
+            $third = @{NodeName='third';Status='Online';Version='  ';ConcurrentJobsRunning=1;ConcurrentJobsLimit=4}
+            $fixture.Roster.Nodes = $fixture.Snapshot.Nodes = $workers + $third
+            (Test-SHIRConfiguration rg factory ir -Context $context).VersionState | Should -Be Drift
+            $r = Invoke-SHIRDailyReport rg factory ir @options -IncludeAudit
+            ($r.Audit | Where-Object Check -EQ ConsistentVersions).State | Should -Be Review
+            ($r.Findings | Where-Object RuleId -EQ SHIR006).Evidence.Versions | Should -Be @('5','6')
+            (Get-SHIRSupportedFinding $r).RuleId | Should -Contain SHIR006
+            foreach ($node in $r.Nodes) { $node.Version = '5' }
+            (Get-SHIRSupportedFinding $r).RuleId | Should -Not -Contain SHIR006
+        }
+
         It 'reconciles extension rows in both orders before attributing a monitor agent' {
             $ctx = @{Subscription=@{Id=[guid]::NewGuid()}}
             $report = @{Target="$($ctx.Subscription.Id)/rg/f";VMName='vm';VMResourceGroup='rg'}
@@ -233,6 +246,17 @@ Describe 'Collection, policy and replay use the same observations' {
                 foreach ($table in $true,$false) {
                     Test-SHIRGate ($json | ConvertFrom-Json -AsHashtable:$table) -AllowPartial | Should -Be ($kind -in 'correct','missing')
                 }
+            }
+        }
+
+        It 'distinguishes rejected identities without worker rows from an ordinary collection gap' {
+            foreach ($roster in @{Name='other';Nodes=$workers}, @{Nodes=@($workers[0],$workers[0])}, @{Nodes=@()}, @{}) {
+                $fixture.Roster = $roster
+                $r = Invoke-SHIRHealthReport rg factory ir @options -QueueWarning 1
+                $gap = !$roster.ContainsKey('Nodes')
+                $r.Assessment.Health | Should -Be Warning
+                Test-SHIRGate $r -AllowPartial | Should -Be $gap
+                Test-SHIRGate @{Assessment=$r.Assessment} -AllowPartial | Should -Be $gap
             }
         }
 

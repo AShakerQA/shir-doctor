@@ -9,11 +9,38 @@ $script:shirCopyMeasurements = @{
     KBps = $false; Seconds = $false; QueueSeconds = $false
 }
 
-function Test-SHIRPipelineBasis($Pipeline) {
-    # Legacy standalone summaries need not declare a basis. An explicit
-    # selection rule must describe the same population as the collector.
-    foreach ($key in Get-SHIRFieldName $Pipeline) {
-        if ($key -eq 'WindowBasis' -and (!'WindowBasis'.Equals($key) -or !'LastUpdated'.Equals($Pipeline.WindowBasis))) { return $false }
+# PowerShell objects ignore field casing but JSON dictionaries may not.
+# Check known names exactly while leaving room for additional metadata.
+$script:shirPipelineFields = @{}
+foreach ($name in 'WindowBasis','WindowStart','WindowEnd','ObservedRuns','RunBreakdowns','Copies','Incomplete',
+    'InspectionErrors','MaxRuns','RunsSelected','RunsInspected','RunsNotSelected','RunsFailedToInspect',
+    'FactoryRuns','FactorySucceeded','FactoryFailures','FactoryInProgress','FactoryCancelled','SuccessPercent',
+    'SuccessfulCopies','FailedCopies','CopiesWithBytes','SuccessfulCopyBytes','TimedCopies','WeightedBytesPerSecond',
+    'P95QueueSeconds','P95CopySeconds','TransferTotals','RoleTotals') {
+    $script:shirPipelineFields[$name] = $name
+}
+$script:shirCopyFields = @{}
+foreach ($name in @($script:shirCopyMeasurements.Keys) + @('Status','Role','RunStatus','Activity','Pipeline','RunId',
+    'ActivityRunId','RetryAttempt','StartUtc','EndUtc','FailureType')) {
+    $script:shirCopyFields[$name] = $name
+}
+
+function Test-SHIRFieldSpelling($Object, $Names) {
+    $keys = if ($Object -is [Collections.IDictionary]) { $Object.psbase.Keys } else { $Object.PSObject.Properties.Name }
+    foreach ($key in $keys) {
+        if ($key -isnot [string] -or $key -match '[\p{Cf}\p{Cc}]') { return $false }
+        $expected = $Names[$key]
+        if ($expected -and !$expected.Equals($key)) { return $false }
+    }
+    return $true
+}
+
+function Test-SHIRPipelineBasis($Pipeline, [switch]$Required) {
+    if (!(Test-SHIRFieldSpelling $Pipeline $script:shirPipelineFields)) { return $false }
+    # Standalone legacy schedules may omit a basis. Daily reports and
+    # collector summaries carrying inspection counts must identify it.
+    if ($Required -or $null -ne $Pipeline.RunsSelected -or (Get-SHIRFieldName $Pipeline) -contains 'WindowBasis') {
+        return 'LastUpdated'.Equals($Pipeline.WindowBasis)
     }
     return $true
 }
@@ -82,7 +109,9 @@ function Test-SHIRCopyEvidence($Copy, $Parent, $Seen, $Cutoff, [switch]$WithoutP
     if (!$WithoutParent -and (!$Parent -or ($null -ne $Copy.RunStatus -and ![object]::Equals($Parent.Status, $Copy.RunStatus)) -or
         ($null -ne $Copy.Pipeline -and ![object]::Equals($Parent.Pipeline, $Copy.Pipeline)))) { return $false }
     if ($null -eq $Copy.ActivityRunId) { return $true }
-    if (($Copy.RunId -isnot [string] -and $Copy.RunId -isnot [guid]) -or
+    # A supplied parent already has a validated ID. Legacy standalone
+    # schedules also allow integer IDs, including after JSON conversion.
+    if (($WithoutParent -and $Copy.RunId -isnot [string] -and $Copy.RunId -isnot [guid]) -or
         [string]$Copy.RunId -cnotmatch '\A[A-Za-z0-9_-]{1,128}\z') { return $false }
     try { return $Seen.Add((Get-SHIRActivityKey $Copy.RunId $Copy)) }
     catch [IO.InvalidDataException] { return $false }
@@ -423,6 +452,7 @@ function Test-SHIRCopySet($Pipeline, $ById, $Deliveries, $Cutoff, [switch]$Requi
     $observed = 0
     $total = 0.0
     foreach ($copy in $Pipeline.Copies) {
+        if (!(Test-SHIRFieldSpelling $copy $script:shirCopyFields)) { return $false }
         if ($null -ne $copy.Role -and !'Unclassified'.Equals($copy.Role) -and
             !(Test-SHIRExactName $copy.Role $script:shirActivityRoles)) { return $false }
         # Standalone legacy schedules can supply just a run ID, role and count.
@@ -566,6 +596,12 @@ function ConvertTo-SHIRCopyObservation {
         if ($null -ne $values[$field] -and ![SHIRMeasurement]::IsValid($values[$field], $script:shirCopyMeasurements[$field])) {
             $values[$field] = $null
             $invalid = $true
+        }
+        elseif ($values[$field] -is [single]) {
+            # Match the Single round-trip text written to JSON. A direct
+            # widening cast would change replay equality and weighted rates.
+            $culture = [cultureinfo]::InvariantCulture
+            $values[$field] = [double]::Parse($values[$field].ToString('R', $culture), $culture)
         }
     }
     if (!(Test-SHIRCopyInterval $startUtc $endUtc $Run.RunStart $Run.RunEnd $values.Seconds $values.QueueSeconds $Cutoff) -or

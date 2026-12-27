@@ -183,6 +183,9 @@ function Invoke-SHIRHealthReport {
         ExpectedSamples = Get-SHIRMinimumSampleCount $LookbackHours
     }
     $result = Test-SHIRHealth @assessmentOptions
+    # A rejected roster or a contradictory snapshot against an empty roster
+    # leaves no node row on which Test-SHIRHealth could see the identity error.
+    if ($nodeErrors.Code -contains 'InvalidNodeIdentity') { $result.Missing += 'Node identity' }
     $report = [pscustomobject]@{
         Schema           = 1
         CollectionErrors = $errors

@@ -14,7 +14,7 @@ function Test-SHIRPipelineWindow($Report) {
     # Older summaries can omit both bounds. If supplied, they must describe
     # the same instants as the enclosing report, even after a JSON round trip.
     $pipeline = $Report.Pipeline
-    if (!(Test-SHIRPipelineBasis $pipeline)) { return $false }
+    if (!(Test-SHIRPipelineBasis $pipeline -Required:($Report.Schema -eq 2))) { return $false }
     $keys = if ($pipeline -is [Collections.IDictionary]) { $pipeline.psbase.Keys } else { $pipeline.PSObject.Properties.Name }
     if ($keys -notcontains 'WindowStart' -and $keys -notcontains 'WindowEnd') { return $true }
     $start = ConvertTo-SHIRUtcDate $pipeline.WindowStart
