@@ -167,7 +167,7 @@ function Test-SHIRQueuePercentile($Pipeline) {
         (Test-SHIRCopyPercentile $Pipeline QueueSeconds $Pipeline.P95QueueSeconds)
 }
 
-function Test-SHIRWriteTotals($Pipeline) {
+function Test-SHIRWriteTotal($Pipeline) {
     # A legacy summary without copy detail cannot be reconciled. Missing bytes
     # contribute no count, while a recorded zero is a measured write.
     if ($null -eq $Pipeline.Copies) { return $true }
@@ -208,7 +208,7 @@ function Get-SHIRRoleTotal($SuccessfulCopies) {
 
 function Test-SHIRRoleSummary($Pipeline, [switch]$AllowLegacy) {
     # Older presentation-only inputs may contain just one side of the comparison.
-    if ($AllowLegacy -and !(Test-SHIRWriteTotals $Pipeline)) { return $false }
+    if ($AllowLegacy -and !(Test-SHIRWriteTotal $Pipeline)) { return $false }
     if ($AllowLegacy -and ($null -eq $Pipeline.Copies -or $null -eq $Pipeline.RoleTotals)) { return $true }
     if ($Pipeline.RoleTotals -isnot [array]) { return $false }
     $successful = @(foreach ($copy in $Pipeline.Copies) {
@@ -422,7 +422,7 @@ function Test-SHIRCopySet($Pipeline, $ById, $Deliveries, [switch]$RequireCounts)
     }
     if ($keys -contains 'RoleTotals' -and !(Test-SHIRRoleSummary $Pipeline)) { return $false }
     if ($RequireCounts) {
-        if (!(Test-SHIRQueuePercentile $Pipeline) -or !(Test-SHIRWriteTotals $Pipeline)) { return $false }
+        if (!(Test-SHIRQueuePercentile $Pipeline) -or !(Test-SHIRWriteTotal $Pipeline)) { return $false }
         if ($null -ne $Pipeline.P95CopySeconds -and
             !(Test-SHIRCopyPercentile $Pipeline Seconds $Pipeline.P95CopySeconds)) { return $false }
     }

@@ -42,7 +42,7 @@ function ConvertTo-SHIRMarkdown {
             "### Factory activity"
             "- Updated: $($p.FactoryRuns), succeeded: $($p.FactorySucceeded), failed: $($p.FactoryFailures), cancelled: $($p.FactoryCancelled), active: $($p.FactoryInProgress)"
             "- Inspected: $($p.RunsInspected), inaccessible: $($p.RunsFailedToInspect), outside limit: $($p.RunsNotSelected)"
-            if (Test-SHIRWriteTotals $p) {
+            if (Test-SHIRWriteTotal $p) {
                 "- Successful runtime copies: $($p.SuccessfulCopies), observed bytes written: $($p.SuccessfulCopyBytes)"
             }
             else { '- Inconsistent write totals' }

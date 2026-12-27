@@ -19,7 +19,7 @@ function Assert-SHIRFleetTarget($Targets, $Primary) {
 }
 
 function Get-SHIRFleetRow($Day, $Label) {
-    $validWrites = Test-SHIRWriteTotals $Day.Pipeline
+    $validWrites = Test-SHIRWriteTotal $Day.Pipeline
     [pscustomobject]@{
         Target       = $Label
         Health       = ($Day.Assessment.Health ?? 'Unknown')
