@@ -15,6 +15,7 @@ function Test-SHIRPolicy {
     foreach ($key in $Policy.thresholds.psbase.Keys | Sort-Object) {
         $limit = $Policy.thresholds[$key]
         $value = $null
+        $shortfall = $false
         switch ($key) {
             cpuWarningPercent {
                 $vm = $Report.VM
@@ -22,21 +23,29 @@ function Test-SHIRPolicy {
                     (Test-SHIRMeasurement $vm.CPUSamples -Whole) -and $vm.CPUSamples -gt 0 -and $vm.CPUSamples -le 60 * $Report.Hours -and
                     (Test-SHIRMeasurement $vm.PeakCPU) -and $vm.PeakCPU -le 100) {
                     $covered = $vm.CPUSamples -ge (Get-SHIRMinimumSampleCount $Report.Hours) -and
-                        $vm.CollectionErrors.Metric -notcontains 'Percentage CPU'
+                        $vm.CollectionErrors.Metric -notcontains 'Percentage CPU' -and (Test-SHIRVMCPUProfile $vm)
                     if ($covered -or $vm.PeakCPU -gt $limit) { $value = $vm.PeakCPU }
                 }
             }
             minimumOnlineNodes {
-                if (Test-SHIRNodeInventory $Report -RequireNames) {
-                    $value = @($Report.Nodes | Where-Object { Test-SHIROnlineStatus $_.Status }).Count
+                if ($null -eq $Report.Nodes -or $Report.CollectionErrors.Metric -contains 'Nodes') { break }
+                if (!(Test-SHIRNodeIdentity $Report.Nodes -RequireNames)) { break }
+                $online = $unknown = 0
+                foreach ($node in $Report.Nodes) {
+                    if (Test-SHIROnlineStatus $node.Status) { $online++ }
+                    elseif ($node.Status -isnot [string] -or !$node.Status.Trim()) { $unknown++ }
                 }
+                # Missing statuses can improve the count only up to this bound.
+                # Keep the exact observation null until all statuses are known.
+                if (!$unknown) { $value = $online }
+                elseif ($online + $unknown -lt $limit) { $shortfall = $true }
             }
             maximumFailurePercent {
                 # Standalone callers may supply untyped summaries. Check both
                 # counts before addition so text cannot change the denominator.
                 if ((Test-SHIRMeasurement $p.FactorySucceeded -Whole) -and
                     (Test-SHIRMeasurement $p.FactoryFailures -Whole) -and
-                    (Test-SHIRPipelineWindow $Report) -and (Test-SHIRFactoryEvidence $p)) {
+                    (Test-SHIRPipelineWindow $Report) -and (Test-SHIRFactoryEvidence $p -ReportEnd $Report.EndUtc)) {
                     $finished = [double]$p.FactorySucceeded + $p.FactoryFailures
                     if ($finished -gt 0 -and ($null -eq $p.FactoryRuns -or
                         ((Test-SHIRMeasurement $p.FactoryRuns -Whole) -and $finished -le $p.FactoryRuns))) {
@@ -55,7 +64,7 @@ function Test-SHIRPolicy {
                         if (!(Test-SHIRMeasurement $seconds)) { $partial = $true; continue }
                         if ($null -eq $peak -or $seconds -gt $peak) { $peak = $seconds }
                     }
-                    if ($peak -gt $limit -or (!$partial -and (Test-SHIRFactoryEvidence $p -CheckCopies))) { $value = $peak }
+                    if ($peak -gt $limit -or (!$partial -and (Test-SHIRFactoryEvidence $p -CheckCopies -ReportEnd $Report.EndUtc))) { $value = $peak }
                 }
             }
             minimumMemoryMB {
@@ -73,7 +82,7 @@ function Test-SHIRPolicy {
             Rule     = $key
             Limit    = $limit
             Observed = $value
-            State    = Get-SHIRPolicyState $key $value $limit
+            State    = if ($shortfall) { 'Breach' } else { Get-SHIRPolicyState $key $value $limit }
         }
     }
 }

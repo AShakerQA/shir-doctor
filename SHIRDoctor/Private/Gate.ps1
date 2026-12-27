@@ -59,7 +59,7 @@ function Test-SHIRGateContract($Report) {
             if (!(Test-SHIRPipelineWindow $data)) { return $false }
             if ($data.Pipeline.Copies -isnot [array] -or $data.Pipeline.Incomplete -isnot [bool]) { return $false }
             if ($data.Pipeline.Copies.Count -gt 20000 -or ($data.Pipeline.Copies.Count -and !$data.Pipeline.RunsInspected)) { return $false }
-            if (!(Test-SHIRFactoryEvidence $Report.Pipeline -CheckCopies)) { return $false }
+            if (!(Test-SHIRFactoryEvidence $Report.Pipeline -CheckCopies -ReportEnd $Report.EndUtc)) { return $false }
             $data.Pipeline.Copies = @()
             foreach ($count in $counts) {
                 if (!(Test-SHIRMeasurement $data.Pipeline.$count -Whole)) { return $false }

@@ -25,8 +25,8 @@ function Get-SHIRNodeWorkload {
     $endTime = Get-SHIRMinute $End
     $query = Get-SHIRWindow $endTime $LookbackHours
     $query.ResourceId = "/subscriptions/$($Context.Subscription.Id)/resourceGroups/$ResourceGroupName/providers/Microsoft.DataFactory/factories/$DataFactoryName"
-    $jobsKnown = !@($Nodes | Where-Object { $null -eq $_.Jobs -or $_.Jobs -lt 0 }).Count
-    $total = ($Nodes | Measure-Object Jobs -Sum).Sum
+    $jobsKnown = !@($Nodes | Where-Object { !(Test-SHIRMeasurement $_.Jobs -Whole) }).Count
+    $total = if ($jobsKnown) { ($Nodes | Measure-Object Jobs -Sum).Sum }
     foreach ($node in $Nodes) {
         Assert-SHIRResourceName Node $node.Name
         $query.MetricFilter = "IntegrationRuntimeName eq '$IntegrationRuntimeName' and NodeName eq '$($node.Name)'"

@@ -1,4 +1,24 @@
 Describe 'Incomplete host observations and policy limits' {
+    It 'requires a consistent CPU profile for a pass without losing a known peak breach' {
+        $policy = @{thresholds=@{cpuWarningPercent=80}}
+        $vm = @{CPUSamples=60; PeakCPU=80; P95CPU=75; AverageCPU=40}
+        $r = @{Hours=1; VM=$vm}
+        foreach ($field in 'AverageCPU', 'P95CPU') {
+            $original = $vm[$field]
+            (Test-SHIRPolicy $r $policy).State | Should -Be Pass
+            $vm[$field] = 95
+            $result = Test-SHIRPolicy $r $policy
+            $result.State | Should -Be Unknown
+            $result.Observed | Should -BeNullOrEmpty
+            $vm.PeakCPU = 81
+            $result = Test-SHIRPolicy $r $policy
+            $result.State | Should -Be Breach
+            $result.Observed | Should -Be 81
+            $vm.PeakCPU = 80
+            $vm[$field] = $original
+        }
+    }
+
     It 'only approves a plausible numeric VM peak with enough distinct minutes' {
         $policy = @{thresholds=@{cpuWarningPercent=80}}
         $vm = @{CPUSamples=57; PeakCPU=80}

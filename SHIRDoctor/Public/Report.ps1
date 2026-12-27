@@ -59,20 +59,25 @@ function Test-SHIRHealth {
         }
     }
     if (!$Nodes) { $missing += 'Nodes' }
+    elseif (!(Test-SHIRNodeIdentity $Nodes)) { $missing += 'Node identity' }
     foreach ($node in $Nodes) {
         if ([string]::Equals($node.Status, 'Offline', [StringComparison]::OrdinalIgnoreCase)) { $critical += 'Offline node' }
-        elseif (!$node.Status) { $missing += 'Node status' }
+        elseif ($node.Status -isnot [string] -or !$node.Status.Trim()) { $missing += 'Node status' }
         elseif (!(Test-SHIROnlineStatus $node.Status)) { $warnings += 'Degraded node' }
-        if ($null -eq $node.Jobs -or !$node.Limit) { $missing += 'Job snapshot' }
+        if (!(Test-SHIRJobSnapshot $node)) { $missing += 'Job snapshot' }
     }
     if ($VM) {
         foreach ($errorItem in $VM.CollectionErrors) { if ($errorItem.Metric -ne 'Available Memory Bytes') { $missing += $errorItem.Metric } }
         foreach ($key in 'Disk Read Bytes', 'Disk Write Bytes', 'Network In Total', 'Network Out Total') {
-            if ($null -eq $VM.IO -or $null -eq $VM.IO[$key] -or $VM.IO[$key].Samples -lt $ExpectedSamples) { $missing += $key }
+            # Member access works for both live dictionaries and JSON objects.
+            $io = $VM.IO.$key
+            if (!(Test-SHIRMeasurement $io.Samples -Whole) -or $io.Samples -lt $ExpectedSamples -or
+                !(Test-SHIRMeasurement $io.Bytes)) { $missing += $key }
         }
-        if (!$VM.Power -or $null -eq $VM.PeakCPU) { $missing += 'VM' }
-        if ($null -eq $VM.CPUSamples -or $VM.CPUSamples -lt $ExpectedSamples) { $missing += 'VM CPU' }
-        if ($null -ne $VM.PeakCPU -and $VM.PeakCPU -ge $VMCPUWarning) { $warnings += 'VM CPU threshold reached' }
+        $validPeak = (Test-SHIRMeasurement $VM.PeakCPU) -and $VM.PeakCPU -le 100
+        if (!$VM.Power -or !$validPeak -or !(Test-SHIRVMCPUProfile $VM)) { $missing += 'VM' }
+        if (!(Test-SHIRMeasurement $VM.CPUSamples -Whole) -or $VM.CPUSamples -lt $ExpectedSamples) { $missing += 'VM CPU' }
+        if ($validPeak -and $VM.PeakCPU -ge $VMCPUWarning) { $warnings += 'VM CPU threshold reached' }
         if ($VM.Power -and !(Test-SHIRRunningPower $VM.Power)) { $critical += 'VM not running' }
     }
     $state = if ($critical) { 'Critical' } elseif ($warnings) { 'Warning' } elseif ($missing) { 'Unknown' } else { 'Healthy' }

@@ -11,15 +11,27 @@ function Get-SHIRTrend {
         [ValidateSet(7, 30)][int]$Days = 7,
         [ValidateRange(1, 1000)][int]$ChangePercent = 20
     )
+    function Get-CopyDuration($pipeline) {
+        if (!(Test-SHIRMeasurement $pipeline.P95CopySeconds)) { return }
+        if ($null -ne $pipeline.Copies) {
+            $durations = @(foreach ($copy in $pipeline.Copies) {
+                    if ($copy.Status -ne 'Succeeded' -or $null -eq $copy.Seconds) { continue }
+                    if (![SHIRMeasurement]::IsValid($copy.Seconds, $false)) { return }
+                    $copy.Seconds
+                })
+            if ((Get-SHIRPercentile95 $durations) -ne $pipeline.P95CopySeconds) { return }
+        }
+        $pipeline.P95CopySeconds
+    }
     function Get-DailySummary($day) {
         $rows = @($day.Assessment.Summary)
         $p = Get-SHIRHistoryPipeline $day
         $values = @{}
         if ($day.VMName) { $values.VMMeanCPU = Get-SHIRDailyCPU $day $Report }
         if ($p -and $p.WindowBasis -eq 'LastUpdated' -and $p.Incomplete -eq $false) {
-            $values.P95CopySeconds = $p.P95CopySeconds
+            $values.P95CopySeconds = Get-CopyDuration $p
             $values.FactoryFailures = $p.FactoryFailures
-            $values.WeightedBytesPerSecond = $p.WeightedBytesPerSecond
+            $values.WeightedBytesPerSecond = Get-SHIRDailyRate $p
         }
         foreach ($name in 'VMMeanCPU', 'P95CopySeconds', 'FactoryFailures', 'WeightedBytesPerSecond') {
             $rows += [pscustomobject]@{

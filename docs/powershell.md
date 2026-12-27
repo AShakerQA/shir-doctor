@@ -60,11 +60,11 @@ Export-SHIRReport $report ./health.json
 Export-SHIRReport $report ./health.md Markdown
 ~~~
 
-For standalone `Test-SHIRHealth` calls, `-WindowStart` is inclusive and `-WindowEnd` is exclusive. Both accept UTC dates, local dates and ISO timestamps with offsets. A timestamp without a zone uses UTC.
+For standalone `Test-SHIRHealth` calls, `-WindowStart` is inclusive and `-WindowEnd` is exclusive. Both accept UTC dates, local dates and ISO timestamps with offsets. A timestamp without a zone uses UTC. If you supply worker names, each must identify a distinct worker. Supply running jobs as nonnegative whole numbers and job limits as positive whole numbers. VM I/O counters require a numeric byte total and a whole sample count. Both default JSON imports and hashtable imports are supported.
 
 ## Get-SHIRPipelinePerformance
 
-Query factory runs updated in a UTC window. FactoryRuns and FactoryFailures cover the whole factory, not only the specified runtime. Copy details are filtered by effective runtime; unattributed output is excluded and marks the result incomplete. Activity details are inspected for at most MaxRuns (default 100) most recently updated pipeline runs. WindowStart, WindowEnd, MaxRuns and RunsInspected expose that scope. Results flag truncated or inaccessible detail. A successful activity does not independently verify delivery at the destination.
+Query factory runs updated in a UTC window. FactoryRuns and FactoryFailures cover the whole factory, not only the specified runtime. Copy details are filtered by effective runtime; unattributed output is excluded and marks the result incomplete. A runtime label can be a bare name or a name followed by a parenthesised region such as `IR (UK South)`. A missing name, unbalanced parentheses or trailing text leaves attribution incomplete. Activity details are inspected for at most MaxRuns (default 100) most recently updated pipeline runs. WindowStart, WindowEnd, MaxRuns and RunsInspected expose that scope. Results flag truncated or inaccessible detail. A successful activity does not independently verify delivery at the destination.
 
 Pipeline and activity queries can require additional Data Factory query-action permissions beyond Reader. Enable include-pipelines in the composite action to request transfer evidence.
 
@@ -94,7 +94,9 @@ Audit direct factory-scoped metric alert candidates, enabled diagnostic logs, on
 
 Use the original report or a complete JSON round trip. For schema 2, the gate checks the daily envelope, required observations, requested sources and exact health and policy labels. It recalculates policy results from the report’s measurements. Keep `ComparisonProfile` intact so the gate can recover the configured warning thresholds and selected disk volumes. The gate checks internal consistency and assumes you trust the source of the report and its thresholds.
 
-`-AllowPartial` permits declared collection gaps. It still rejects contradictory evidence, such as 61 distinct one-minute samples in a one-hour window or a two-node policy pass with only one node online. Node policies require distinct named workers. Requested workloads must match their identities. Strict telemetry still requires valid runtime readings even when another collection gap is allowed. An observed policy breach still blocks a partial report, including high CPU, low guest memory, low free disk space or excess queue delay. A missing measurement cannot establish a pass. Pipeline bounds, when present, must match the report. Mapped VM counters must fit the same minute window as primary VM counters. Where the collector reused the primary VM read (2.35.0 and later), CPU and I/O readings must agree across both sections. Legacy health assessments remain supported. An aggregate export omits the evidence needed for evaluation.
+`-AllowPartial` permits declared collection gaps. It still rejects contradictory evidence, such as 61 distinct one-minute samples in a one-hour window or a two-node policy pass with only one node online. Node policies require distinct named workers. Requested workloads must match their identities. Strict telemetry still requires valid runtime readings even when another collection gap is allowed. An observed policy breach still blocks a partial report, including high CPU, low guest memory, low free disk space or excess queue delay. A missing measurement cannot establish a pass.
+
+Pipeline bounds, when present, must match the report. If an older pipeline has no bounds, the enclosing report still supplies its exclusive run cutoff. Reversed run or copy intervals prevent approval. The schedule also checks any supplied factory counts against the observed runs before declaring a target met. Mapped VM counters must fit the same minute window as primary VM counters. Where the collector reused the primary VM read (2.35.0 and later), CPU and I/O readings must agree across both sections. Legacy health assessments remain supported. An aggregate export omits the evidence needed for evaluation.
 
 See examples for opt-in scheduled GitHub Actions and Azure DevOps jobs. Provide an approved runner with Az modules, a federated identity scoped to the scheduled repository branch, and read access. Verify context propagation between steps. The composite action writes a Markdown job summary. FailOn Warning includes critical findings. Missing evidence fails by default. No production schedule is installed.
 
@@ -118,8 +120,8 @@ Run `./verify.ps1` from the repository root with Git, Pester 5.7.1 and PSScriptA
 
 ### Manual Gallery publication
 
-1. Verify the reviewed merge commit on `main` and create its matching tag, such as `v2.35.3`. Lightweight and annotated tags both work.
-2. Dispatch [Publish SHIRDoctor](../.github/workflows/publish.yml) on `main` with `expected_version` set to `2.35.3` for this version. The workflow requires the dispatch commit, checkout and tag commit to agree and checks the manifest version before building.
+1. Verify the reviewed merge commit on `main` and create its matching tag, such as `v2.35.4`. Lightweight and annotated tags both work.
+2. Dispatch [Publish SHIRDoctor](../.github/workflows/publish.yml) on `main` with `expected_version` set to `2.35.4` for this version. The workflow requires the dispatch commit, checkout and tag commit to agree and checks the manifest version before building.
 3. If `main` has moved beyond the tag, stop and prepare a new reviewed version. Keep published tags immutable. The workflow publishes to PowerShell Gallery only. GitHub releases and Marketplace listings remain separate.
 
 For optional browser checks, run `python tests/report_layout.py` and `python tests/email_layout.py` in a development environment with Python Playwright, its Chromium browser and PowerShell installed. These checks cover offline rendering, keyboard controls, print styles, email contrast fallbacks and page widths from 320 to 1280 pixels. The module and action do not depend on Python.

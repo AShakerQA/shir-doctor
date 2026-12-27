@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.35.4
+
+- Continue generating reports when a worker status is missing. Flag a breach if even all potentially online workers fall short of the configured minimum.
+- Check worker identities and numeric job counts before reporting health, slot capacity or failover headroom. Read VM counters consistently from PowerShell objects and JSON imports.
+- Withhold CPU policy approval when the reported average or P95 exceeds the peak. Keep measured peak breaches visible.
+- Check imported run and copy times, apply the enclosing report cutoff when pipeline bounds are absent and reconcile schedule totals with observed runs. Exclude malformed runtime labels from copy attribution.
+- Cross-check historical rates, write totals, copy durations and percentages against available detail. Keep queue readings in their UTC hours and leave unusable heatmap cells blank without interrupting HTML export.
+
+The public commands, Action inputs and outputs, read-only Azure calls and manual publication process are unchanged.
+
 ## 2.35.3
 
 - Keep measured CPU, memory and disk policy breaches visible during partial collection. Check numeric inputs, selected drive coverage and copy attribution before reporting a pass.

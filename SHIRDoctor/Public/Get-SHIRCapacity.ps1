@@ -19,7 +19,7 @@ function Get-SHIRCapacity {
     $slots = 0
     $known = $online.Count -gt 0
     foreach ($node in $online) {
-        if (!$node.Limit -or $null -eq $node.Jobs -or $node.Jobs -lt 0 -or $node.Jobs -gt $node.Limit) { $known = $false }
+        if (!(Test-SHIRJobSnapshot $node) -or $node.Jobs -gt $node.Limit) { $known = $false }
         else { $slots += $node.Limit - $node.Jobs }
     }
     $signals = @{}

@@ -20,6 +20,7 @@ function Get-SHIRServiceLevel {
     # Legacy standalone schedule objects also use scalar integer run IDs.
     $idTypes = [string], [guid], [int], [long]
     $byId = @{}
+    $counts = @{}
     # Scan factory history once, even when many pipelines have daily targets.
     $byPipeline = @{}
     foreach ($target in $Schedule) { $byPipeline[$target.name] = [Collections.Generic.List[object]]::new() }
@@ -27,9 +28,12 @@ function Get-SHIRServiceLevel {
         if ($null -eq $run.RunId -or $run.RunId.GetType() -notin $idTypes -or
             [string]$run.RunId -cnotmatch '\A[A-Za-z0-9_-]{1,128}\z' -or $byId.ContainsKey([string]$run.RunId)) { $invalid = $true }
         else { $byId[[string]$run.RunId] = $run }
-        $bucket = $byPipeline[[string]$run.Pipeline]
+        if ($run.Status -is [string]) { $counts[$run.Status]++ }
+        if ($run.Pipeline -isnot [string] -or !$run.Pipeline.Trim()) { $invalid = $true; continue }
+        $bucket = $byPipeline[$run.Pipeline]
         if ($null -ne $bucket) { $bucket.Add($run) }
     }
+    if (!(Test-SHIRRunCount $Pipeline $counts -AllowMissing)) { $invalid = $true }
 
     $deliveries = @{}
     $invalidCopies = $false
@@ -38,7 +42,7 @@ function Get-SHIRServiceLevel {
         foreach ($copy in $Pipeline.Copies) {
             $id = [string]$copy.RunId
             if ($null -eq $copy.RunId -or $copy.RunId.GetType() -notin $idTypes -or
-                !(Test-SHIRCopyParent $copy $byId[$id] $seen)) {
+                !(Test-SHIRCopyEvidence $copy $byId[$id] $seen)) {
                 $invalidCopies = $true
                 continue
             }
