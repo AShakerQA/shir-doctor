@@ -1,3 +1,8 @@
+function Test-SHIROnlineStatus($Status) {
+    # Linguistic equality can ignore invisible characters in a provider label.
+    return $Status -is [string] -and 'Online'.Equals($Status, [StringComparison]::OrdinalIgnoreCase)
+}
+
 function Get-SHIRNodeIndex($Nodes, $Field = 'Name') {
     # Fail before emitting any rows. Node names are case-insensitive throughout the report.
     $index = @{}
@@ -59,12 +64,20 @@ function Copy-SHIRVMSnapshot($VM) {
     return $copy
 }
 
-function Test-SHIRMappedVM($VM, $Minimum) {
-    if ($VM.Power -isnot [string] -or !$VM.Power.Trim() -or !(Test-SHIRMeasurement $VM.CPUSamples -Whole) -or
-        $VM.CPUSamples -lt $Minimum -or @($VM.CollectionErrors | Where-Object { $_.Metric -ne 'Available Memory Bytes' }).Count) { return $false }
+function Test-SHIRMappedVM {
+    param($VM, $Minimum, $Maximum, [switch]$AllowIncomplete)
+    # Declared gaps permit sparse reads. They cannot explain impossible counts or missing values for observed samples.
+    if ($null -eq $VM -or $VM -is [array]) { return $false }
+    if ($null -ne $VM.Power -and ($VM.Power -isnot [string] -or !$VM.Power.Trim())) { return $false }
+    if (!$AllowIncomplete -and (!$VM.Power -or $VM.CPUSamples -lt $Minimum -or
+            @($VM.CollectionErrors | Where-Object { $_.Metric -ne 'Available Memory Bytes' }).Count)) { return $false }
+    if ($AllowIncomplete -and $VM.CollectionErrors.Metric -contains 'VM' -and $null -eq $VM.CPUSamples) {
+        return $null -eq $VM.PeakCPU -and $null -eq $VM.IO -and $null -eq $VM.Power
+    }
+    if (!(Test-SHIRVMMeasurement $VM.CPUSamples $VM.PeakCPU $Maximum) -or $VM.PeakCPU -gt 100) { return $false }
     foreach ($counter in 'Disk Read Bytes', 'Disk Write Bytes', 'Network In Total', 'Network Out Total') {
-        $samples = $VM.IO.$counter.Samples
-        if (!(Test-SHIRMeasurement $samples -Whole) -or $samples -lt $Minimum) { return $false }
+        $io = $VM.IO.$counter
+        if (!(Test-SHIRVMMeasurement $io.Samples $io.Bytes $Maximum) -or (!$AllowIncomplete -and $io.Samples -lt $Minimum)) { return $false }
     }
     return $true
 }
@@ -100,7 +113,7 @@ function Add-SHIRNodeEvidence {
             $row.VMName = $primary[$row.Node]
             $row.VM = Copy-SHIRVMSnapshot $Report.VM
         }
-        if ($row.VMName -and !(Test-SHIRMappedVM $row.VM $minimum)) {
+        if ($row.VMName -and !(Test-SHIRMappedVM $row.VM $minimum ($Report.Hours * 60))) {
             $Report.Gaps += 'Mapped node VM'
         }
     }
@@ -118,7 +131,7 @@ function Add-SHIRHistoryEvidence {
             $age = ($end - $cutoff).TotalDays
             if ($age -ge 1 -and $age -le $BaselineDays -and $age -eq [math]::Floor($age)) { $old }
         })
-    $History = @($priorDays | Where-Object { [object]::Equals($_.ComparisonProfile, $comparisonKey) })
+    $History = @($priorDays | Where-Object { Test-SHIRComparisonProfile $_.ComparisonProfile $comparisonKey })
     $trend = @(Get-SHIRTrend $Report $History -Days $BaselineDays)
     $Report | Add-Member -NotePropertyName Trends -NotePropertyValue $trend
     $previous = $priorDays | Where-Object { (ConvertTo-SHIRUtcDate $_.EndUtc) -eq $end.AddDays(-1) } | Select-Object -First 1
@@ -134,4 +147,20 @@ function Add-SHIRHistoryEvidence {
         $Report | Add-Member -NotePropertyName Outlook -NotePropertyValue $outlook
     }
     $History
+}
+
+function Test-SHIRComparisonProfile($Left, $Right) {
+    # The v2 positional profile contains numbers and case-insensitive identifiers
+    # (group, VM, drive labels and node names). Ignore only ordinal case differences.
+    if ($null -eq $Left) { return $null -eq $Right }
+    $Left -is [string] -and $Right -is [string] -and $Left.Equals($Right, [StringComparison]::OrdinalIgnoreCase)
+}
+
+function Get-SHIRHistoryPipeline($Day) {
+    # Older snapshots can count the same run twice yet still claim complete
+    # inspection. Exclude their pipeline figures without losing independent signals.
+    $p = $Day.Pipeline
+    if (!$p -or !(Test-SHIRPipelineWindow $Day)) { return }
+    $checkCopies = !$p.Incomplete -and $null -ne $p.Copies
+    if (Test-SHIRFactoryEvidence $p -CheckCopies:$checkCopies) { $p }
 }

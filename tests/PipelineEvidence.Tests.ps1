@@ -38,10 +38,10 @@ Describe 'Integrity of pipeline observations' {
 
     It 'rejects conflicts regardless of selection and keeps genuinely distinct retries' {
         $second.Status = 'Failed'
-        { Get-SHIRPipelinePerformance @argsForRun -MaxRuns 1 } | Should -Throw '*Pipeline aggregation failed*'
+        { Get-SHIRPipelinePerformance @argsForRun -End $start.AddDays(1) -MaxRuns 1 } | Should -Throw '*Pipeline aggregation failed*'
         Should -Invoke Invoke-SHIRRead -ModuleName SHIRDoctor -ParameterFilter { $Command -like '*ActivityRun' } -Times 0 -Exactly
         $second.RunId = 'b'
-        $p = Get-SHIRPipelinePerformance @argsForRun -MaxRuns 1
+        $p = Get-SHIRPipelinePerformance @argsForRun -End $start.AddDays(1) -MaxRuns 1
         $p.FactoryRuns | Should -Be 2
         $p.Incomplete | Should -BeTrue
         $p.SuccessPercent | Should -Be 50
@@ -57,10 +57,10 @@ Describe 'Integrity of pipeline observations' {
                 [pscustomobject]@{TimeStamp=$Arguments.EndTime.AddMinutes(-$i);Average=1}
             })}
         } -ParameterFilter { $Command -eq 'Get-AzMetric' }
-        $r=Invoke-SHIRDailyReport @argsForRun -IncludePipeline -LookbackHours 1
+        $r=Invoke-SHIRDailyReport @argsForRun -EndUtc $start.AddHours(1) -IncludePipeline -LookbackHours 1
         Test-SHIRGate $r -AllowPartial | Should -BeTrue
         $second.Status='Failed'
-        $r=Invoke-SHIRDailyReport @argsForRun -IncludePipeline -LookbackHours 1
+        $r=Invoke-SHIRDailyReport @argsForRun -EndUtc $start.AddHours(1) -IncludePipeline -LookbackHours 1
         $r.Gaps | Should -Be @('Pipeline query failed (ConflictingRun)')
         Test-SHIRGate $r -AllowPartial | Should -BeFalse
     }
@@ -69,7 +69,7 @@ Describe 'Integrity of pipeline observations' {
         $second.RunId='b'
         $one.LastUpdated='2026-01-15T07:30:00+02:00'
         $second.LastUpdated=[datetime]::SpecifyKind($start.AddHours(6),'Unspecified')
-        $p=Get-SHIRPipelinePerformance @argsForRun -MaxRuns 1
+        $p=Get-SHIRPipelinePerformance @argsForRun -End $start.AddDays(1) -MaxRuns 1
         $p.Copies[0].RunId | Should -Be b
     }
 
@@ -77,7 +77,7 @@ Describe 'Integrity of pipeline observations' {
         $second.RunId = 'b'
         foreach ($bad in $null, 'Unexpected', @('Succeeded')) {
             $second.Status = $bad
-            $r = Invoke-SHIRDailyReport @argsForRun -IncludePipeline -Policy $max -Objectives @{FactorySuccess=100;DeliverySuccess=100}
+            $r = Invoke-SHIRDailyReport @argsForRun -EndUtc $start.AddDays(1) -IncludePipeline -Policy $max -Objectives @{FactorySuccess=100;DeliverySuccess=100}
             $r.Pipeline.Incomplete | Should -BeTrue
             $r.Pipeline.SuccessPercent | Should -BeNullOrEmpty
             $r.Components.Factory | Should -Be Unknown
@@ -126,7 +126,7 @@ Describe 'Integrity of pipeline observations' {
         $second.RunId = 'b'
         foreach ($status in 'Queued','InProgress','Canceling','Cancelled') {
             $second.Status = $status
-            $p = Get-SHIRPipelinePerformance @argsForRun
+            $p = Get-SHIRPipelinePerformance @argsForRun -End $start.AddDays(1)
             $p.Incomplete | Should -BeFalse
             $p.SuccessPercent | Should -Be 100
             (Test-SHIRPolicy @{Pipeline=$p} $max).State | Should -Be Pass
@@ -135,7 +135,7 @@ Describe 'Integrity of pipeline observations' {
 
     It 'marks an unknown delivery outcome partial without invalidating unrelated factory counts' {
         $copy.Status = $null
-        $r = Invoke-SHIRDailyReport @argsForRun -IncludePipeline -Policy $max -Objectives @{FactorySuccess=100;DeliverySuccess=100}
+        $r = Invoke-SHIRDailyReport @argsForRun -EndUtc $start.AddDays(1) -IncludePipeline -Policy $max -Objectives @{FactorySuccess=100;DeliverySuccess=100}
         $r.Pipeline.Incomplete | Should -BeTrue
         $r.PolicyResults.State | Should -Be Pass
         ($r.Reliability | Where-Object Signal -EQ DeliverySuccess).State | Should -Be Unknown
@@ -144,14 +144,14 @@ Describe 'Integrity of pipeline observations' {
     It 'keeps a partial report and sanitises malformed times on failed copies or runs' {
         $copy.Status='Failed'
         $copy.ActivityRunEnd='private-time-marker'
-        $r=Invoke-SHIRDailyReport @argsForRun -IncludePipeline
+        $r=Invoke-SHIRDailyReport @argsForRun -EndUtc $start.AddDays(1) -IncludePipeline
         $r.Pipeline.Incomplete | Should -BeTrue
         $r.Gaps | Should -Contain 'Pipeline detail incomplete'
         $r.Pipeline.FailedCopies | Should -Be 1
         $r | ConvertTo-Json -Depth 20 | Should -Not -Match 'private-time-marker'
         $one.Status=$second.Status='Failed'
         $one.RunEnd=$second.RunEnd='private-run-marker'
-        $p=Get-SHIRPipelinePerformance @argsForRun
+        $p=Get-SHIRPipelinePerformance @argsForRun -End $start.AddDays(1)
         $p.FactoryFailures | Should -Be 1
         $p | ConvertTo-Json -Depth 20 | Should -Not -Match 'private-run-marker'
     }

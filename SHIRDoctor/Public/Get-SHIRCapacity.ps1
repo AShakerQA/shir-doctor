@@ -15,7 +15,7 @@ function Get-SHIRCapacity {
     $end = Get-SHIRMinute $Report.EndUtc
     $start = $end.AddHours(-$Report.Hours)
     $inventory = Test-SHIRNodeInventory $Report
-    $online = @(if ($inventory) { $Report.Nodes | Where-Object Status -EQ Online })
+    $online = @(if ($inventory) { $Report.Nodes | Where-Object { Test-SHIROnlineStatus $_.Status } })
     $slots = 0
     $known = $online.Count -gt 0
     foreach ($node in $online) {

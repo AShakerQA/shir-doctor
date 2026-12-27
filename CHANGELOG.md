@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.35.2
+
+- Keep standalone health windows in UTC across runner time zones. Count online workers using ordinal, case-insensitive status labels.
+- Preserve known queue breaches during partial collection. Require numeric factory counts and check pipeline bounds, mapped VM samples and node availability before approving reports.
+- Reject factory updates outside the requested window. Count replayed activity attempts once, preserve distinct retries and withhold contradictory delivery evidence.
+- Exclude unreliable historical pipeline totals after upgrades. Keep matching profiles across identifier casing changes and handle exact transfer and forecast thresholds.
+
 ## 2.35.1
 
 - Keep zone-less UTC readings in the correct minute and day across runner time zones. Distinguish mixed node averages from observed zero minutes.

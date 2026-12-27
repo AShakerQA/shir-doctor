@@ -19,7 +19,7 @@ function Get-SHIRFinding {
     $assessment = $Report.Assessment
     $cpu = $assessment.Summary | Where-Object Name -EQ CpuPercentage
     $memory = $assessment.Summary | Where-Object Name -EQ AvailableMemory
-    $online = @($Report.Nodes | Where-Object Status -EQ Online)
+    $online = @($Report.Nodes | Where-Object { Test-SHIROnlineStatus $_.Status })
     if ($cpu.Samples -ge 60 -and $null -ne $cpu.Min -and $cpu.Min -eq $cpu.Max) {
         Format-Finding SHIR001 Warning 'Flat runtime CPU' @{
             Percent = $cpu.Min

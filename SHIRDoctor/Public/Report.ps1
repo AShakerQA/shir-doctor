@@ -16,6 +16,9 @@ function Test-SHIRHealth {
         $WindowStart,
         $WindowEnd
     )
+    # Compare the caller's bounds and the minute buckets on the same UTC clock.
+    if ($null -ne $WindowStart) { $WindowStart = ConvertTo-SHIRUtcBoundary $WindowStart }
+    if ($null -ne $WindowEnd) { $WindowEnd = ConvertTo-SHIRUtcBoundary $WindowEnd }
     $missing = @()
     $warnings = @()
     $critical = @()
@@ -57,9 +60,9 @@ function Test-SHIRHealth {
     }
     if (!$Nodes) { $missing += 'Nodes' }
     foreach ($node in $Nodes) {
-        if ($node.Status -eq 'Offline') { $critical += 'Offline node' }
+        if ([string]::Equals($node.Status, 'Offline', [StringComparison]::OrdinalIgnoreCase)) { $critical += 'Offline node' }
         elseif (!$node.Status) { $missing += 'Node status' }
-        elseif ($node.Status -ne 'Online') { $warnings += 'Degraded node' }
+        elseif (!(Test-SHIROnlineStatus $node.Status)) { $warnings += 'Degraded node' }
         if ($null -eq $node.Jobs -or !$node.Limit) { $missing += 'Job snapshot' }
     }
     if ($VM) {

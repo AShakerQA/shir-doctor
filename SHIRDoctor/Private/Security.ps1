@@ -28,7 +28,7 @@ function ConvertTo-SHIRRedactedSummary {
         Health       = $health
         Complete     = $Report.Complete
         OnlineNodes  = $(if ($Report.Nodes -and $Report.Assessment.Missing -notcontains 'Node status') {
-                @($Report.Nodes | Where-Object Status -EQ Online).Count
+                @($Report.Nodes | Where-Object { Test-SHIROnlineStatus $_.Status }).Count
             })
         EvidenceGaps = @($Report.Gaps ?? @()).Count
     }

@@ -27,7 +27,7 @@ function Get-SHIRAudit {
         }
         [pscustomobject]$row
     }
-    $online = if (Test-SHIRNodeInventory $Report) { @($Report.Nodes | Where-Object Status -EQ Online).Count }
+    $online = if (Test-SHIRNodeInventory $Report) { @($Report.Nodes | Where-Object { Test-SHIROnlineStatus $_.Status }).Count }
     $versions = @($Report.Nodes.Version | Where-Object { $_ } | Sort-Object -Unique)
     Format-AuditRow Redundancy $(if ($null -ne $online) { $online -gt 1 }) $online
     Format-AuditRow ConsistentVersions $(if ($Report.Nodes -and !@($Report.Nodes | Where-Object { !$_.Version }).Count) { $versions.Count -eq 1 }) $versions.Count
