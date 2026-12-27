@@ -25,6 +25,7 @@ function Get-SHIRServiceLevel {
     $byPipeline = @{}
     foreach ($target in $Schedule) { $byPipeline[$target.name] = [Collections.Generic.List[object]]::new() }
     foreach ($run in $Pipeline.ObservedRuns) {
+        if (!(Test-SHIRFieldSpelling $run $script:shirEvidenceFields)) { $invalid = $true; continue }
         if ($null -eq $run.RunId -or $run.RunId.GetType() -notin $idTypes -or
             [string]$run.RunId -cnotmatch '\A[A-Za-z0-9_-]{1,128}\z' -or $byId.ContainsKey([string]$run.RunId)) { $invalid = $true }
         else { $byId[[string]$run.RunId] = $run }

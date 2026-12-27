@@ -11,7 +11,7 @@ function Test-SHIRGate {
         [switch]$AllowPartial,
         [switch]$StrictTelemetry
     )
-    if ($Report -is [array] -or (Test-SHIRReportConflict $Report)) { return $false }
+    if ($Report -is [array] -or ($Report.Schema -ne 2 -and !(Test-SHIRReportSpelling $Report)) -or (Test-SHIRReportConflict $Report)) { return $false }
     $assessment = $Report.Assessment
     if ($assessment -is [array] -or $assessment.Health -isnot [string]) { return $false }
     if ($assessment.Health -cnotmatch '\A(?:Healthy|Warning)\z') { return $false }

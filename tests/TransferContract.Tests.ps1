@@ -29,6 +29,43 @@ Describe 'One transfer evidence contract across callers' {
         $rule=@{name='send';expectedRuns=1;minimumFilesWritten=1}
     }
 
+    It 'requires a real parent and supporting activity for a breach as well as a pass' {
+        $report.Pipeline = Get-SHIRPipelinePerformance @options
+        $raw = $report | ConvertTo-Json -Depth 24
+        $strict = @{thresholds=@{maximumQueueSeconds=29}}
+        (Test-SHIRPolicy $report $strict).State | Should -Be Breach
+        foreach ($table in $true,$false) {
+            foreach ($case in 'parent','lookup','seconds','covered','unobserved','end') {
+                $saved = $raw | ConvertFrom-Json -AsHashtable:$table
+                $p = $saved.Pipeline
+                $timing = $p.RunBreakdowns[0]
+                switch ($case) {
+                    parent { $p.Copies[0].RunId='orphan' }
+                    lookup { $timing.Intervals[0].Type='Lookup' }
+                    seconds { $timing.Intervals[0].Seconds=99999 }
+                    covered { $timing.CoveredSeconds=99999 }
+                    unobserved { $timing.UnobservedSeconds=99999 }
+                    end {
+                        $p.ObservedRuns[0].End=$end.AddDays(1)
+                        $text=($saved | ConvertTo-Json -Depth 24).Replace('"End":','"end":')
+                        $saved=$text | ConvertFrom-Json -AsHashtable:$table
+                        $p=$saved.Pipeline
+                    }
+                }
+                Test-SHIRGate $saved -AllowPartial | Should -BeFalse -Because $case
+                (Test-SHIRPolicy $saved $strict).State | Should -Be Unknown -Because $case
+                (Test-SHIRPolicy $saved $queue).State | Should -Be Unknown -Because $case
+                (Get-SHIRServiceLevel $p $rule).State | Should -Be Unknown -Because $case
+                if ($case -in 'seconds','covered','unobserved') {
+                    Export-SHIRReport $saved "$TestDrive/timing.html" Html -View Detailed
+                    $html = Get-Content "$TestDrive/timing.html" -Raw
+                    $html | Should -Match 'Inconsistent activity timing'
+                    $html | Should -Not -Match '99999'
+                }
+            }
+        }
+    }
+
     It 'applies the same exclusive cutoff to open runs, child observations, saved rows and delivery objectives' {
         $run.Status='InProgress'
         $run.RunEnd=$null

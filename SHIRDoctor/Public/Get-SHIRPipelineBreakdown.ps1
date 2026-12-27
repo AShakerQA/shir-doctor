@@ -21,28 +21,15 @@ function Get-SHIRPipelineBreakdown {
                 Seconds  = ($end - $start).TotalSeconds
             }
         })
-    $covered = 0.0
-    $unobserved = $null
-    if ($null -ne $cursor -and $null -ne $stop) {
-        $total = ($stop - $cursor).TotalSeconds
-        foreach ($span in $intervals | Sort-Object StartUtc) {
-            $left = if ($cursor -gt $span.StartUtc) { $cursor } else { $span.StartUtc }
-            $right = if ($stop -lt $span.EndUtc) { $stop } else { $span.EndUtc }
-            if ($right -gt $left) {
-                $covered += ($right - $left).TotalSeconds
-                $cursor = $right
-            }
-        }
-        if ($total -ge 0) { $unobserved = [math]::Max(0.0, ($total - $covered)) }
-    }
+    $coverage = Measure-SHIRRunCoverage $intervals $cursor $stop
     [pscustomobject]@{
         Pipeline          = $Run.PipelineName
         RunId             = $Run.RunId
         Intervals         = $intervals
         Activities        = $Activities.Count
         Untimed           = $Activities.Count - $intervals.Count
-        CoveredSeconds    = $(if ($null -ne $unobserved) { $covered })
-        UnobservedSeconds = $unobserved
+        CoveredSeconds    = $coverage.CoveredSeconds
+        UnobservedSeconds = $coverage.UnobservedSeconds
         Longest           = ($intervals | Sort-Object Seconds -Descending | Select-Object -First 1)
     }
 }

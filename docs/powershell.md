@@ -92,7 +92,11 @@ Audit direct factory-scoped metric alert candidates, enabled diagnostic logs, on
 
 ## Test-SHIRGate
 
-Use the original report or a complete JSON round trip. For schema 2, the gate checks the daily envelope, required observations, requested sources and exact health and policy labels. It recalculates policy results from the report’s measurements. Keep `ComparisonProfile` intact so the gate can recover the configured warning thresholds and selected disk volumes. The gate checks internal consistency and assumes you trust the source of the report and its thresholds.
+Use the original report or a complete JSON round trip. Preserve field casing, including nested evidence, in both object and dictionary imports. A conflicting metric identity invalidates that signal even alongside a successful retry. Duplicate current or historical observations cannot establish a trend.
+
+Saved activity durations must agree with their timestamps. When parent bounds are supplied, coverage uses the union of intervals clipped to the parent run. An observed queue breach survives missing measurements, but the supplied parent and activity evidence must support the copy. Node availability counts must agree with any saved scorecard counts.
+
+Use the original thresholds. For schema 2, the gate checks the daily envelope, required observations, requested sources and exact health and policy labels. It recalculates policy results from the report’s measurements. Keep `ComparisonProfile` intact so the gate can recover the configured warning thresholds and selected disk volumes. The gate checks internal consistency and assumes you trust the source of the report and its thresholds.
 
 `-AllowPartial` permits declared collection gaps. It still rejects contradictory evidence, such as 61 distinct one-minute samples in a one-hour window or a two-node policy pass with only one node online. Node policies require distinct named workers. Requested workloads must match their identities. Strict telemetry still requires valid runtime readings even when another collection gap is allowed. An observed policy breach still blocks a partial report, including high CPU, low guest memory, low free disk space or excess queue delay. A missing measurement cannot establish a pass.
 
@@ -120,8 +124,8 @@ Run `./verify.ps1` from the repository root with Git, Pester 5.7.1 and PSScriptA
 
 ### Manual Gallery publication
 
-1. Verify the reviewed merge commit on `main` and create its matching tag, such as `v2.35.7`. Lightweight and annotated tags both work.
-2. Dispatch [Publish SHIRDoctor](../.github/workflows/publish.yml) on `main` with `expected_version` set to `2.35.7` for this version. The workflow requires the dispatch commit, checkout and tag commit to agree and checks the manifest version before building.
+1. Verify the reviewed merge commit on `main` and create its matching tag, such as `v2.35.8`. Lightweight and annotated tags both work.
+2. Dispatch [Publish SHIRDoctor](../.github/workflows/publish.yml) on `main` with `expected_version` set to `2.35.8` for this version. The workflow requires the dispatch commit, checkout and tag commit to agree and checks the manifest version before building.
 3. If `main` has moved beyond the tag, stop and prepare a new reviewed version. Keep published tags immutable. The workflow publishes to PowerShell Gallery only. GitHub releases and Marketplace listings remain separate.
 
 For optional browser checks, run `python tests/report_layout.py` and `python tests/email_layout.py` in a development environment with Python Playwright, its Chromium browser and PowerShell installed. These checks cover offline rendering, keyboard controls, print styles, email contrast fallbacks and page widths from 320 to 1280 pixels. The module and action do not depend on Python.

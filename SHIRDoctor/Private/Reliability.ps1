@@ -12,7 +12,7 @@ function Get-SHIRScorecard($Report, $Objectives) {
     $pipeline = $Report.Pipeline
     $availability = $Report.Availability
     $nodeSeries = @($Report.Assessment.Summary | Where-Object Name -EQ AvailableNodeNumber)
-    $invalidAvailability = $nodeSeries.Count -gt 1 -or ($nodeSeries.Count -eq 1 -and
+    $invalidAvailability = !(Test-SHIRAvailabilityBreakdown $Report) -or $nodeSeries.Count -gt 1 -or ($nodeSeries.Count -eq 1 -and
         (!$nodeSeries[0].Verified -or $nodeSeries[0].Invalid))
     $validWindow = $pipeline -and (Test-SHIRPipelineWindow $Report)
     $delivery = @($pipeline.Copies | Where-Object { 'Delivery'.Equals($_.Role) })

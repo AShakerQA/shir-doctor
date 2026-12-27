@@ -70,6 +70,15 @@ function Test-SHIRPolicy {
                         }
                         if ($null -eq $peak -or $seconds -gt $peak) { $peak = $seconds }
                     }
+                    # Missing measurements cannot erase a proved breach. Supplied
+                    # attribution, however, must support the observed copy.
+                    if ($peak -gt $limit -and ($null -ne $p.ObservedRuns -or $null -ne $p.RunBreakdowns)) {
+                        $evidence = @{ Copies=$p.Copies; ObservedRuns=$p.ObservedRuns; RunBreakdowns=$p.RunBreakdowns }
+                        foreach ($field in "FactoryRuns","FactorySucceeded","FactoryFailures","FactoryInProgress","FactoryCancelled") {
+                            $evidence[$field] = $p.$field
+                        }
+                        if (!(Test-SHIRFactoryEvidence $evidence -CheckCopies -ReportEnd $cutoff)) { break }
+                    }
                     if ($peak -gt $limit -or (!$partial -and (Test-SHIRFactoryEvidence $p -CheckCopies -ReportEnd $Report.EndUtc) -and
                         (Test-SHIRQueuePercentile $p))) { $value = $peak }
                 }

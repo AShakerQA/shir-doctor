@@ -56,6 +56,7 @@ function Get-SHIRTransferRun($Pipeline) {
         if ($runs.Contains($key)) {
             $runs[$key].Status = $run.Status
             $runs[$key].Start = $run.Start
+            $runs[$key].Parent = $run
         }
     }
     $runs.Values
@@ -110,8 +111,13 @@ function Format-SHIRCopyDetail($Copy, $Window, $DailyCPUWarning) {
     '</dl>'
 }
 
-function Format-SHIRRunTiming($Timing, $Number) {
+function Format-SHIRRunTiming($Timing, $Number, $Parent) {
     if (!$Timing) { return }
+    if (!(Test-SHIRRunTiming $Timing $Parent)) {
+        '<p class="note">Inconsistent activity timing.</p>'
+        Format-SHIRTable "Run $Number activities" $Timing.Intervals ([ordered]@{Name='Activity'; Status='Status'})
+        return
+    }
     $metrics = @(
         if ($null -ne $Timing.Activities) { "Activities $(Format-SHIRCell $Timing.Activities)" }
         if ($null -ne $Timing.CoveredSeconds) { "$(Format-SHIRCell $Timing.CoveredSeconds) s covered" }
@@ -184,7 +190,7 @@ function Format-SHIRRunDetail($Pipeline, $Windows, $Detailed, $DailyCPUWarning) 
             }
             Format-SHIRCopyDetail $copy $window $DailyCPUWarning
         }
-        Format-SHIRRunTiming $run.RunBreakdowns $number
+        Format-SHIRRunTiming $run.RunBreakdowns $number $run.Parent
         '</details>'
     }
     if ($runs.Count -gt 5) { '</details>' }

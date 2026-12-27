@@ -23,12 +23,8 @@ function Test-SHIRHealth {
     $warnings = @()
     $critical = @()
     $summary = foreach ($key in 'CpuPercentage', 'AvailableMemory', 'AvailableNodeNumber', 'QueueLength', 'AverageTaskPickupDelay') {
-        $blocks = @($Metrics | Where-Object Name -EQ $key)
-        $points = @($blocks | ForEach-Object { $_.Points })
-        # An assessment can be gated without its enclosing report. Preserve
-        # the rejected identity even if another block has sufficient points.
-        $identityError = $blocks.ErrorCode -contains 'InvalidMetricIdentity'
-        $series = Get-SHIRValidatedSeries $key $points $WindowStart $WindowEnd -Snapshot:(!$WindowEnd -and $points.Count -eq 1)
+        $series = Get-SHIRRuntimeSeries $Metrics $key $WindowStart $WindowEnd -AllowSnapshot
+        $identityError = $series.IdentityError
         $values = @($series.Minutes.Values)
         if ($series.Invalid -or $identityError) { $missing += "$key validity" }
         if ($values.Count -lt $ExpectedSamples) { $missing += $key }
@@ -198,8 +194,7 @@ function Invoke-SHIRHealthReport {
         Assessment       = $result
     }
     if ($null -ne $MinuteCache) {
-        $queuePoints = @($metrics | Where-Object Name -EQ QueueLength | ForEach-Object { $_.Points })
-        $MinuteCache['QueueLength'] = (Get-SHIRValidatedSeries QueueLength $queuePoints $end.AddHours(-$LookbackHours) $end).Minutes
+        $MinuteCache['QueueLength'] = (Get-SHIRRuntimeSeries $metrics QueueLength $end.AddHours(-$LookbackHours) $end).Minutes
     }
     $report | Add-Member -NotePropertyName Availability -NotePropertyValue (Get-SHIRAvailability $metrics $end $LookbackHours)
     $report | Add-Member -NotePropertyName Hourly -NotePropertyValue @(Get-SHIRHourlySeries $metrics $end $LookbackHours)

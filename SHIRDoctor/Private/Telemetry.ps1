@@ -39,6 +39,20 @@ function Get-SHIRMinute {
     $utc.AddTicks(-($utc.Ticks % [timespan]::TicksPerMinute))
 }
 
+function Get-SHIRRuntimeSeries($Metrics, $Name, $Start, $End, [switch]$AllowSnapshot) {
+    # Reject the entire signal if any provider block has an ambiguous identity.
+    # Combining a successful retry with an identity error must be order independent.
+    $blocks = @($Metrics | Where-Object Name -EQ $Name)
+    $rejected = $blocks.ErrorCode -contains 'InvalidMetricIdentity'
+    foreach ($block in $blocks) {
+        if (!(Test-SHIRFieldSpelling $block $script:shirEvidenceFields)) { $rejected = $true }
+    }
+    $points = @(if (!$rejected) { foreach ($block in $blocks) { $block.Points } })
+    $series = Get-SHIRValidatedSeries $Name $points $Start $End -Snapshot:($AllowSnapshot -and !$End -and $points.Count -eq 1)
+    $series | Add-Member -NotePropertyName IdentityError -NotePropertyValue $rejected
+    $series
+}
+
 function Get-SHIRValidatedSeries {
     # An identical retry is harmless. Conflicting observations invalidate the bucket.
     param($Name, $Points, $Start, $End, [string]$Field = 'Average', [switch]$Snapshot)

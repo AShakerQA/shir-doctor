@@ -176,6 +176,9 @@ Describe 'Shared transfer decisions from collection through export' {
             $span = $p.RunBreakdowns[0].Intervals[0]
             $span.EndUtc = $day.AddSeconds(29.5)
             $span.Seconds = 29.5
+            (Get-SHIRServiceLevel $p $rule).State | Should -Be Unknown
+            $p.RunBreakdowns[0].CoveredSeconds = 29.5
+            $p.RunBreakdowns[0].UnobservedSeconds = 1800 - 29.5
             (Get-SHIRServiceLevel $p $rule).State | Should -Be Met
             Test-SHIRGate $report -StrictTelemetry | Should -BeTrue
             $p.Copies[0].$field = 31

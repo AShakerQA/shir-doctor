@@ -183,6 +183,7 @@ function Test-SHIRFactoryEvidence($Pipeline, [switch]$CheckCopies, $ReportEnd, [
         if ($runs -isnot [array] -or $runs.Count -gt 50000) { return $false }
         $counts = @{}
         foreach ($run in $runs) {
+            if (!(Test-SHIRFieldSpelling $run $script:shirEvidenceFields)) { return $false }
             if (($run.RunId -isnot [string] -and $run.RunId -isnot [guid]) -or
                 [string]$run.RunId -cnotmatch '\A[A-Za-z0-9_-]{1,128}\z' -or $byId.ContainsKey([string]$run.RunId) -or
                 $run.Status -isnot [string] -or [array]::IndexOf($script:shirRunStates, $run.Status) -lt 0) { return $false }
@@ -413,6 +414,7 @@ function Test-SHIRCopySet($Pipeline, $ById, $Deliveries, $Cutoff, [switch]$Requi
             if ($id -cnotmatch '\A[A-Za-z0-9_-]{1,128}\z' -or $activities.ContainsKey($id)) { return $false }
             if ($hasRuns -and (!$ById.ContainsKey($id) -or
                 ($null -ne $detail.Pipeline -and ![object]::Equals($ById[$id].Pipeline, $detail.Pipeline)))) { return $false }
+            if (!(Test-SHIRRunTiming $detail $ById[$id])) { return $false }
             $activities[$id] = $detail
             # Legacy breakdowns can supply a count alone. With interval detail,
             # a timed Lookup cannot serve as evidence for an attributed Copy.
@@ -887,4 +889,57 @@ function Get-SHIRPipelineSummary {
         Copies                 = @($copies)
         MeanKBps               = ($copies | Where-Object { $null -ne $_.KBps } | Measure-Object KBps -Average).Average
     }
+}
+
+function Measure-SHIRRunCoverage($Intervals, $Cursor, $Stop) {
+    $covered = 0.0
+    $unobserved = $null
+    if ($null -ne $cursor -and $null -ne $stop) {
+        $total = ($stop - $cursor).TotalSeconds
+        foreach ($span in $intervals | Sort-Object StartUtc) {
+            $left = if ($cursor -gt $span.StartUtc) { $cursor } else { $span.StartUtc }
+            $right = if ($stop -lt $span.EndUtc) { $stop } else { $span.EndUtc }
+            if ($right -gt $left) {
+                $covered += ($right - $left).TotalSeconds
+                $cursor = $right
+            }
+        }
+        if ($total -ge 0) { $unobserved = [math]::Max(0.0, ($total - $covered)) }
+    }
+    @{
+        CoveredSeconds = $(if ($null -ne $unobserved) { $covered })
+        UnobservedSeconds = $unobserved
+    }
+}
+
+function Test-SHIRRunTiming($Detail, $Parent) {
+    if (!(Test-SHIRFieldSpelling $Detail $script:shirEvidenceFields)) { return $false }
+    $spans = @(foreach ($span in $Detail.Intervals) {
+        if (!(Test-SHIRFieldSpelling $span $script:shirEvidenceFields)) { return $false }
+        $start = ConvertTo-SHIRUtcDate $span.StartUtc
+        $finish = ConvertTo-SHIRUtcDate $span.EndUtc
+        if (!$start -or !$finish -or $finish -lt $start) { return $false }
+        if ($null -ne $span.Seconds -and (!(Test-SHIRMeasurement $span.Seconds) -or
+            $span.Seconds -ne ($finish - $start).TotalSeconds)) { return $false }
+        @{StartUtc=$start; EndUtc=$finish}
+    })
+    if ($null -eq $Detail.CoveredSeconds -and $null -eq $Detail.UnobservedSeconds) { return $true }
+    if ($Detail.Intervals -isnot [array]) { return $false }
+    $begin = ConvertTo-SHIRUtcDate $Parent.Start
+    $end = ConvertTo-SHIRUtcDate $Parent.End
+    # Legacy summaries can omit the parent list. In that case only
+    # the union of activity intervals bounds the reported covered time.
+    if ($null -eq $Parent) {
+        if ($null -ne $Detail.UnobservedSeconds -and !(Test-SHIRMeasurement $Detail.UnobservedSeconds)) { return $false }
+        if ($null -eq $Detail.CoveredSeconds) { return $true }
+        $union = Measure-SHIRRunCoverage $spans ([datetime]::MinValue) ([datetime]::MaxValue)
+        return (Test-SHIRMeasurement $Detail.CoveredSeconds) -and $Detail.CoveredSeconds -le $union.CoveredSeconds
+    }
+    if (!$begin -or !$end -or $end -lt $begin) { return $false }
+    $actual = Measure-SHIRRunCoverage $spans $begin $end
+    foreach ($key in 'CoveredSeconds','UnobservedSeconds') {
+        if ($null -ne $Detail.$key -and (!(Test-SHIRMeasurement $Detail.$key) -or
+            $Detail.$key -ne $actual.$key)) { return $false }
+    }
+    return $true
 }

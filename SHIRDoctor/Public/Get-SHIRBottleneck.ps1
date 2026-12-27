@@ -13,8 +13,7 @@ function Get-SHIRBottleneck {
     )
     $samples = @{}
     foreach ($name in 'CpuPercentage', 'AvailableMemory', 'QueueLength') {
-        $points = @($Metrics | Where-Object Name -EQ $name | ForEach-Object { $_.Points })
-        $series = Get-SHIRValidatedSeries $name $points
+        $series = Get-SHIRRuntimeSeries $Metrics $name
         foreach ($key in $series.Minutes.Keys) {
             if (!$samples.ContainsKey($key)) { $samples[$key] = @{} }
             $samples[$key][$name] = $series.Minutes[$key]

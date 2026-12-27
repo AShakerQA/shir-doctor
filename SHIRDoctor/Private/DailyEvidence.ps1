@@ -370,7 +370,7 @@ function Get-SHIRHistoryPipeline($Day) {
 
 function Test-SHIRVerifiedMinute($Day, $Row, $Hours = 24, [switch]$CheckPressure) {
     # Check each signal separately. An unusable queue peak need not discard CPU history.
-    if ((Test-SHIREvidenceConflict $Row) -or $Row.Verified -isnot [bool] -or !$Row.Verified -or $Row.Invalid -or
+    if (!(Test-SHIRSignalIdentity $Day $Row.Name) -or $Row.Verified -isnot [bool] -or !$Row.Verified -or $Row.Invalid -or
         !(Test-SHIRMeasurement $Row.Samples -Whole) -or $Row.Samples -lt (Get-SHIRMinimumSampleCount $Hours) -or
         $Row.Samples -gt ($Hours * 60) -or $Day.Assessment.Missing -contains $Row.Name -or
         $Day.Assessment.Missing -contains "$($Row.Name) validity") { return $false }
@@ -399,7 +399,10 @@ function Compare-SHIRDayIndex($Report, $DaysByDate, $Days, $ChangePercent) {
         $row.Definition -eq 'minute-v1' -and (Test-SHIRVerifiedMinute $day $row) -and
         ($row.Name -ne 'AvailableMemory' -or ($row.Min -gt 0 -and $row.Mean -gt 0))
     }
+    $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($metric in $Report.Assessment.Summary) {
+        if (!$seen.Add($metric.Name)) { continue }
+        $unique = @($Report.Assessment.Summary | Where-Object Name -EQ $metric.Name).Count -eq 1
         $means = @(foreach ($old in $DaysByDate.Values) {
                 $rows = @($old.Assessment.Summary | Where-Object Name -EQ $metric.Name)
                 if ($rows.Count -eq 1 -and (Test-Summary $rows[0] $old)) { $rows[0].Mean }
@@ -408,7 +411,7 @@ function Compare-SHIRDayIndex($Report, $DaysByDate, $Days, $ChangePercent) {
         $change = $null
         $median = $mad = $outlier = $null
         $state = 'Unknown'
-        if ($means.Count -eq $Days -and (Test-Summary $metric $Report)) {
+        if ($unique -and $means.Count -eq $Days -and (Test-Summary $metric $Report)) {
             $median = Get-SHIRMedian $means
             $mad = Get-SHIRMedian @($means | ForEach-Object { [math]::Abs($_ - $median) })
             $delta = [math]::Abs($metric.Mean - $median)

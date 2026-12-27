@@ -31,7 +31,7 @@ function ConvertTo-SHIRMarkdown {
             foreach ($entry in $Report.Fleet) { "- $(Format-SHIRMarkdownText $entry.Target) $($entry.Health) / $($entry.Status)" }
         }
         foreach ($check in $Report.PolicyResults) { "- Policy $($check.Rule) $($check.State)" }
-        if ($Report.Availability) { "- Observed zero-node minutes $($Report.Availability.ZeroMinutes), unobserved $($Report.Availability.UnobservedMinutes)" }
+        if ($Report.Availability -and (Test-SHIRAvailabilityBreakdown $Report)) { "- Observed zero-node minutes $($Report.Availability.ZeroMinutes), unobserved $($Report.Availability.UnobservedMinutes)" }
         foreach ($finding in Get-SHIRSupportedFinding $Report) { "- $($finding.RuleId) [$($finding.Severity)] $($finding.Title). $($finding.Recommendation)" }
         if ($Report.VM) {
             "- Mean CPU (%): $($Report.VM.AverageCPU), P95 (%): $($Report.VM.P95CPU)"
