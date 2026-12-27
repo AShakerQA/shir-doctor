@@ -39,7 +39,7 @@ function Get-SHIRBottleneck {
         }
     }
     foreach ($node in $Nodes) {
-        $state = if (!$node.Limit -or $null -eq $node.Jobs) { 'Unknown' }
+        $state = if (!(Test-SHIRJobSnapshot $node)) { 'Unknown' }
         elseif ($node.Jobs -ge $node.Limit) { 'Full' } else { 'Available' }
         [pscustomobject]@{
             Signal = 'CurrentConcurrency'

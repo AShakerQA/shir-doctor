@@ -37,7 +37,8 @@ function Export-SHIREvidence {
             }
         }
     }
-    $complete = $Report.Nodes -and !@($Report.Nodes | Where-Object { !$_.Limit -or $null -eq $_.Jobs }).Count
+    $complete = $Report.Nodes -and (Test-SHIRNodeIdentity $Report.Nodes -RequireNames:([bool]$Report.Schema)) -and
+        !@($Report.Nodes | Where-Object { !(Test-SHIRJobSnapshot $_) }).Count
     $bundle = [ordered]@{
         Schema        = 1
         EndUtc        = ConvertTo-SHIRUtcDate $Report.EndUtc

@@ -22,7 +22,7 @@ function Get-SHIRPlan {
     $known = Test-SHIRNodeInventory $Report
     $online = @(if ($known) { $Report.Nodes | Where-Object { Test-SHIROnlineStatus $_.Status } })
     $remaining = $null
-    if ($online.Count -and !@($online | Where-Object { $_.Limit -le 0 -or $null -eq $_.Jobs -or $_.Jobs -lt 0 -or $_.Jobs -gt $_.Limit }).Count) {
+    if ($online.Count -and !@($online | Where-Object { !(Test-SHIRJobSnapshot $_) -or $_.Jobs -gt $_.Limit }).Count) {
         $limits = $online | Measure-Object Limit -Sum -Maximum
         $remaining = $limits.Sum - $limits.Maximum - ($online | Measure-Object Jobs -Sum).Sum
     }

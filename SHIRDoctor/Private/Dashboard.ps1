@@ -11,9 +11,94 @@ function Get-SHIRDailyCPU($Day, $Report, [switch]$Peak) {
 }
 
 function Get-SHIRDailyWritesGiB($Pipeline) {
-    if ($Pipeline -and !$Pipeline.Incomplete -and (Test-SHIRMeasurement $Pipeline.CopiesWithBytes -Whole) -and
-        (Test-SHIRMeasurement $Pipeline.SuccessfulCopies -Whole) -and $Pipeline.CopiesWithBytes -eq $Pipeline.SuccessfulCopies -and
-        (Test-SHIRMeasurement $Pipeline.SuccessfulCopyBytes -Whole)) { $Pipeline.SuccessfulCopyBytes / 1GB }
+    if (!$Pipeline -or $Pipeline.Incomplete -or !(Test-SHIRMeasurement $Pipeline.CopiesWithBytes -Whole) -or
+        !(Test-SHIRMeasurement $Pipeline.SuccessfulCopies -Whole) -or $Pipeline.CopiesWithBytes -ne $Pipeline.SuccessfulCopies -or
+        !(Test-SHIRMeasurement $Pipeline.SuccessfulCopyBytes -Whole)) { return }
+    if ($null -ne $Pipeline.Copies) {
+        $bytes = 0.0
+        foreach ($copy in $Pipeline.Copies) {
+            if ($copy.Status -ne 'Succeeded') { continue }
+            if (![SHIRMeasurement]::IsValid($copy.Bytes, $true)) { return }
+            $bytes += $copy.Bytes
+        }
+        if ($bytes -ne $Pipeline.SuccessfulCopyBytes) { return }
+    }
+    $Pipeline.SuccessfulCopyBytes / 1GB
+}
+
+function Get-SHIRDailyRate($Pipeline) {
+    $rate = $Pipeline.WeightedBytesPerSecond
+    if ($Pipeline.Incomplete -or !(Test-SHIRMeasurement $rate)) { return }
+    # Legacy summaries can omit copy detail. When present, only timed writes
+    # contribute to the rate, independently of the total volume.
+    if ($null -ne $Pipeline.Copies) {
+        $bytes = $seconds = 0.0
+        $timed = 0
+        foreach ($copy in $Pipeline.Copies) {
+            if ($copy.Status -ne 'Succeeded' -or $null -eq $copy.Seconds -or $null -eq $copy.Bytes) { continue }
+            if (![SHIRMeasurement]::IsValid($copy.Seconds, $false) -or ![SHIRMeasurement]::IsValid($copy.Bytes, $true)) { return }
+            if (!$copy.Seconds) { continue }
+            $timed++
+            $bytes += $copy.Bytes
+            $seconds += $copy.Seconds
+        }
+        if ($null -ne $Pipeline.TimedCopies -and (!(Test-SHIRMeasurement $Pipeline.TimedCopies -Whole) -or
+            $Pipeline.TimedCopies -ne $timed)) { return }
+        if (!$timed -or [math]::Abs($bytes / $seconds - $rate) -gt $rate * 1e-12) { return }
+    }
+    $rate
+}
+
+function Get-SHIRDailySuccess($Pipeline) {
+    $percent = $Pipeline.SuccessPercent
+    if (!(Test-SHIRMeasurement $percent) -or $percent -gt 100) { return }
+    $good = $Pipeline.FactorySucceeded
+    $bad = $Pipeline.FactoryFailures
+    if ($null -ne $good -or $null -ne $bad) {
+        if (!(Test-SHIRMeasurement $good -Whole) -or !(Test-SHIRMeasurement $bad -Whole) -or
+            !($good + $bad) -or [math]::Round(100.0 * $good / ($good + $bad), 2) -ne $percent) { return }
+    }
+    $percent
+}
+
+function Get-SHIRDailyAvailability($Day) {
+    $a = $Day.Availability
+    if (!(Test-SHIRMeasurement $a.ObservedPercent) -or $a.ObservedPercent -gt 100) { return }
+    if ($Day.Schema -eq 2) {
+        foreach ($key in 'OnlineMinutes','ZeroMinutes','MixedMinutes','UnobservedMinutes') {
+            if (!(Test-SHIRMeasurement $a.$key -Whole)) { return }
+        }
+        $known = $a.OnlineMinutes + $a.ZeroMinutes
+        if (!$known -or $known + $a.MixedMinutes + $a.UnobservedMinutes -ne 1440 -or
+            [math]::Round(100.0 * $a.OnlineMinutes / $known, 4) -ne $a.ObservedPercent) { return }
+    }
+    $a.ObservedPercent
+}
+
+function Get-SHIRHourlyQueue($Day, $Start) {
+    $values = [object[]]::new(24)
+    $seen = @{}
+    $position = -1
+    foreach ($hour in $Day.Hourly) {
+        if ($hour.Name -ne 'QueueLength') { continue }
+        $position++
+        # Standalone summaries without timestamps historically used array order.
+        $slot = $position
+        if ($Day.Schema -eq 2 -or $null -ne $hour.StartUtc) {
+            $time = ConvertTo-SHIRUtcDate $hour.StartUtc
+            if (!$time) { continue }
+            $elapsed = $time - $Start
+            if ($elapsed.Ticks % [timespan]::TicksPerHour) { continue }
+            $slot = [int]$elapsed.TotalHours
+        }
+        if ($slot -lt 0 -or $slot -ge 24) { continue }
+        if ($seen.ContainsKey($slot)) { $values[$slot] = $null; continue }
+        $seen[$slot] = $true
+        if ((Test-SHIRMeasurement $hour.Samples -Whole) -and $hour.Samples -eq 60 -and
+            (Test-SHIRMeasurement $hour.Mean)) { $values[$slot] = $hour.Mean }
+    }
+    if ($position -lt 0) { return ,@() }
+    return ,$values
 }
 
 function Get-SHIRDashboard($Report, $History, $Days) {
@@ -29,17 +114,17 @@ function Get-SHIRDashboard($Report, $History, $Days) {
             $stamp = $end.AddDays(-$age)
             $day = $index[$stamp]
             $p = Get-SHIRHistoryPipeline $day
-            $queue = @($day.Hourly | Where-Object Name -EQ QueueLength)
+            $rate = Get-SHIRDailyRate $p
             $codes = @($day.Findings.RuleId | Where-Object { $_ -and ($p -or $_ -notin 'ADF001','ADF002') } | Sort-Object -Unique)
             [pscustomobject]@{
                 StartUtc     = $stamp.AddDays(-1)
                 Available    = [bool]$day
                 CPU          = Get-SHIRDailyCPU $day $Report
-                Availability = $(if ((Test-SHIRMeasurement $day.Availability.ObservedPercent) -and $day.Availability.ObservedPercent -le 100) { $day.Availability.ObservedPercent })
-                Success      = $(if ((Test-SHIRMeasurement $p.SuccessPercent) -and $p.SuccessPercent -le 100) { $p.SuccessPercent })
+                Availability = Get-SHIRDailyAvailability $day
+                Success      = Get-SHIRDailySuccess $p
                 GiB          = Get-SHIRDailyWritesGiB $p
-                Rate         = $(if ($p -and !$p.Incomplete -and (Test-SHIRMeasurement $p.WeightedBytesPerSecond)) { $p.WeightedBytesPerSecond / 1MB })
-                Queue        = @(foreach ($hour in $queue) { if ($hour.Samples -eq 60) { $hour.Mean } else { $null } })
+                Rate         = $(if ($null -ne $rate) { $rate / 1MB })
+                Queue        = Get-SHIRHourlyQueue $day $stamp.AddDays(-1)
                 Rules        = $codes
             }
         })
@@ -74,7 +159,7 @@ function ConvertTo-SHIRHeatmap($Rows) {
         "<tr><th scope='row'>$($stamp.ToString('MM-dd HH:mm', [cultureinfo]::InvariantCulture))</th>"
         foreach ($i in 0..23) {
             $v = $row.Queue[$i]
-            if ($null -eq $v) { '<td>&mdash;</td>'; continue }
+            if (!(Test-SHIRMeasurement $v)) { '<td>&mdash;</td>'; continue }
             $colour = if ($v -ge 1) { '#ffce8f' } elseif ($v -gt 0) { '#b4ede6' } else { '#eef3f6' }
             "<td style='background:$colour'>$(([double]$v).ToString('G4',[cultureinfo]::InvariantCulture))</td>"
         }

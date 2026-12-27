@@ -15,6 +15,7 @@ function Test-SHIRGate {
     $assessment = $Report.Assessment
     if ($assessment -is [array] -or $assessment.Health -isnot [string]) { return $false }
     if ($assessment.Health -cnotmatch '\A(?:Healthy|Warning)\z') { return $false }
+    if ($assessment.Missing -contains 'Node identity') { return $false }
     if ($assessment.Critical -or ($assessment.Health -eq 'Healthy' -and $assessment.Warnings)) { return $false }
     if ($StrictTelemetry -and ($assessment.Cautions -or $assessment.Missing)) { return $false }
 

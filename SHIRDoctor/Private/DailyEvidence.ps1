@@ -23,18 +23,24 @@ function Get-SHIRNodeIndex($Nodes, $Field = 'Name') {
     return $index
 }
 
-function Test-SHIRNodeInventory {
-    param($Report, [switch]$RequireNames)
+function Test-SHIRNodeIdentity($Nodes, [switch]$RequireNames) {
+    # Standalone callers can supply anonymous rows. Once named, every worker must be distinct.
+    if (!$RequireNames -and !($Nodes | Where-Object { $null -ne $_.Name })) { return $true }
+    try { $null = Get-SHIRNodeIndex $Nodes }
+    catch { return $false }
+    return $true
+}
+
+function Test-SHIRNodeInventory($Report) {
     if (!$Report.Nodes -or $Report.CollectionErrors.Metric -contains 'Nodes') { return $false }
     foreach ($node in $Report.Nodes) {
         if ($node.Status -isnot [string] -or !$node.Status.Trim()) { return $false }
     }
-    # Legacy standalone sizing and audit calls can supply anonymous status rows.
-    # Policy evaluation and daily reports always need explicit, unique identities.
-    if (!$RequireNames -and !$Report.Schema -and !($Report.Nodes | Where-Object { $null -ne $_.Name })) { return $true }
-    try { $null = Get-SHIRNodeIndex $Report.Nodes }
-    catch { return $false }
-    return $true
+    Test-SHIRNodeIdentity $Report.Nodes -RequireNames:([bool]$Report.Schema)
+}
+
+function Test-SHIRJobSnapshot($Node) {
+    (Test-SHIRMeasurement $Node.Jobs -Whole) -and (Test-SHIRMeasurement $Node.Limit -Whole) -and $Node.Limit -gt 0
 }
 
 function Resolve-SHIRNodeMapping($Nodes, $NodeVMMap) {
@@ -162,7 +168,7 @@ function Get-SHIRHistoryPipeline($Day) {
     $p = $Day.Pipeline
     if (!$p -or !(Test-SHIRPipelineWindow $Day)) { return }
     $checkCopies = !$p.Incomplete -and $null -ne $p.Copies
-    if (Test-SHIRFactoryEvidence $p -CheckCopies:$checkCopies) { $p }
+    if (Test-SHIRFactoryEvidence $p -CheckCopies:$checkCopies -ReportEnd $Day.EndUtc) { $p }
 }
 
 function Test-SHIRHistoryMinute($Day, $Row) {

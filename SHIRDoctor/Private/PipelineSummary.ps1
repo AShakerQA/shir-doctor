@@ -14,7 +14,20 @@ function Get-SHIRActivityKey($RunId, $Activity) {
     "$RunId/$id/$([int]$attempt)"
 }
 
-function Test-SHIRCopyParent($Copy, $Parent, $Seen) {
+function Test-SHIRCopyEvidence($Copy, $Parent, $Seen, [switch]$WithoutParent) {
+    # Copy intervals may extend beyond the factory update window.
+    $start = $Copy.StartUtc
+    $finish = $Copy.EndUtc
+    if ($null -ne $start -and ($start -isnot [datetime] -or $start.Kind -eq 'Local')) {
+        $start = ConvertTo-SHIRUtcDate $start
+        if (!$start) { return $false }
+    }
+    if ($null -ne $finish -and ($finish -isnot [datetime] -or $finish.Kind -eq 'Local')) {
+        $finish = ConvertTo-SHIRUtcDate $finish
+        if (!$finish) { return $false }
+    }
+    if ($start -and $finish -and $finish -lt $start) { return $false }
+    if ($WithoutParent) { return $true }
     if (!$Parent -or ($null -ne $Copy.RunStatus -and ![object]::Equals($Parent.Status, $Copy.RunStatus)) -or
         ($null -ne $Copy.Pipeline -and ![object]::Equals($Parent.Pipeline, $Copy.Pipeline))) { return $false }
     if ($null -eq $Copy.ActivityRunId) { return $true }
@@ -22,31 +35,46 @@ function Test-SHIRCopyParent($Copy, $Parent, $Seen) {
     catch [IO.InvalidDataException] { return $false }
 }
 
-function Test-SHIRFactoryEvidence($Pipeline, [switch]$CheckCopies) {
+function Test-SHIRRunCount($Pipeline, $Counts, [switch]$AllowMissing) {
+    $totals = @{
+        FactoryRuns = @($Pipeline.ObservedRuns).Count
+        FactorySucceeded = [int]$Counts.Succeeded
+        FactoryFailures = [int]$Counts.Failed
+        FactoryInProgress = [int]$Counts.InProgress
+        FactoryCancelled = [int]$Counts.Cancelled
+    }
+    foreach ($key in $totals.Keys) {
+        $value = $Pipeline.$key
+        if ($AllowMissing -and $null -eq $value) { continue }
+        if (!(Test-SHIRMeasurement $value -Whole) -or $value -ne $totals[$key]) { return $false }
+    }
+    return $true
+}
+
+function Test-SHIRFactoryEvidence($Pipeline, [switch]$CheckCopies, $ReportEnd) {
     if (!$Pipeline -or $Pipeline.InspectionErrors.InvalidRunStatus) { return $false }
     $runs = $Pipeline.ObservedRuns
     $byId = @{}
     if ($null -ne $runs) {
-        if ($runs -isnot [array] -or $runs.Count -gt 50000 -or $runs.Count -ne $Pipeline.FactoryRuns) { return $false }
-        $cutoff = ConvertTo-SHIRUtcDate $Pipeline.WindowEnd
+        if ($runs -isnot [array] -or $runs.Count -gt 50000) { return $false }
+        $cutoff = ConvertTo-SHIRUtcDate ($Pipeline.WindowEnd ?? $ReportEnd)
         $counts = @{}
         foreach ($run in $runs) {
             if (($run.RunId -isnot [string] -and $run.RunId -isnot [guid]) -or
                 [string]$run.RunId -cnotmatch '\A[A-Za-z0-9_-]{1,128}\z' -or $byId.ContainsKey([string]$run.RunId) -or
                 $run.Status -isnot [string] -or [array]::IndexOf($script:shirRunStates, $run.Status) -lt 0) { return $false }
-            if ($cutoff) {
-                foreach ($stamp in $run.Start, $run.End) {
-                    if ($null -eq $stamp) { continue }
-                    # Collected timestamps are already UTC. Imported JSON may carry an offset.
-                    if ($stamp -isnot [datetime] -or $stamp.Kind -eq 'Local') { $stamp = ConvertTo-SHIRUtcDate $stamp }
-                    if (!$stamp -or $stamp -ge $cutoff) { return $false }
-                }
+            # Keep the UTC fast path inline for reports with up to 50,000 runs.
+            $previous = $null
+            foreach ($stamp in $run.Start, $run.End) {
+                if ($null -eq $stamp) { continue }
+                if ($stamp -isnot [datetime] -or $stamp.Kind -eq 'Local') { $stamp = ConvertTo-SHIRUtcDate $stamp }
+                if (!$stamp -or ($cutoff -and $stamp -ge $cutoff) -or ($previous -and $stamp -lt $previous)) { return $false }
+                $previous = $stamp
             }
             $byId[[string]$run.RunId] = $run
             $counts[$run.Status]++
         }
-        if ($Pipeline.FactorySucceeded -ne [int]$counts.Succeeded -or $Pipeline.FactoryFailures -ne [int]$counts.Failed -or
-            $Pipeline.FactoryInProgress -ne [int]$counts.InProgress -or $Pipeline.FactoryCancelled -ne [int]$counts.Cancelled) { return $false }
+        if (!(Test-SHIRRunCount $Pipeline $counts)) { return $false }
     }
     if (!$CheckCopies) { return $true }
     # Legacy summaries may omit runs or include only queue measurements.
@@ -54,13 +82,15 @@ function Test-SHIRFactoryEvidence($Pipeline, [switch]$CheckCopies) {
     $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $hasTotals = $null -ne $Pipeline.SuccessfulCopies -or $null -ne $Pipeline.FailedCopies
     foreach ($copy in $Pipeline.Copies) {
+        if ($null -eq $runs -and ($null -ne $copy.StartUtc -or $null -ne $copy.EndUtc) -and
+            !(Test-SHIRCopyEvidence $copy -WithoutParent)) { return $false }
         if ($null -eq $runs -and !$hasTotals -and $null -eq $copy.Status) { continue }
         if ($copy.Status -isnot [string] -or [array]::IndexOf($script:shirCopyStates, $copy.Status) -lt 0) { return $false }
         $counts[$copy.Status]++
         if ($null -eq $runs) { continue }
         if ($copy.RunId -isnot [string] -and $copy.RunId -isnot [guid]) { return $false }
         $parent = $byId[[string]$copy.RunId]
-        if (!(Test-SHIRCopyParent $copy $parent $seen)) { return $false }
+        if (!(Test-SHIRCopyEvidence $copy $parent $seen)) { return $false }
     }
     foreach ($key in 'SuccessfulCopies','FailedCopies') {
         if ($null -eq $Pipeline.$key) { continue }
@@ -82,13 +112,14 @@ function ConvertTo-SHIRCopyObservation {
         try { $details = ConvertFrom-Json $details -Depth 32 -NoEnumerate -ErrorAction Stop }
         catch { return @{Incomplete = $true; Copy = $null} }
     }
-    if ($details -is [array] -or $details.effectiveIntegrationRuntime -isnot [string] -or
-        [string]::IsNullOrWhiteSpace($details.effectiveIntegrationRuntime)) {
+    # Accept an exact runtime with an optional region such as ((Europe) UK South).
+    # Splitting on the first parenthesis would attribute malformed labels as well.
+    $label = $details.effectiveIntegrationRuntime
+    if ($details -is [array] -or $label -isnot [string] -or $label -match '[\p{Cc}\p{Cf}]' -or
+        $label -cnotmatch '\A(?<runtime>[A-Za-z0-9-]{1,63})(?: \((?=\S)(?:[^()]|\([^()]+\))+(?<!\s)\))?\z') {
         return @{Incomplete = $true; Copy = $null}
     }
-    $runtime = ($details.effectiveIntegrationRuntime -split ' \(')[0]
-    if ($runtime -match '[\p{Cc}\p{Cf}]') { return @{Incomplete = $true; Copy = $null} }
-    if (!$runtime.Equals($IntegrationRuntimeName, [StringComparison]::OrdinalIgnoreCase)) {
+    if (!$Matches.runtime.Equals($IntegrationRuntimeName, [StringComparison]::OrdinalIgnoreCase)) {
         return @{Incomplete = $false; Copy = $null}
     }
     $status = $activity.Status

@@ -61,7 +61,7 @@ function Get-SHIRFinding {
     }
     $pipeline = $Report.Pipeline
     $failureRate = $null
-    if ((Test-SHIRMeasurement $pipeline.FactoryFailures -Whole) -and $pipeline.FactoryFailures -gt 0 -and (Test-SHIRFactoryEvidence $pipeline)) {
+    if ((Test-SHIRMeasurement $pipeline.FactoryFailures -Whole) -and $pipeline.FactoryFailures -gt 0 -and (Test-SHIRFactoryEvidence $pipeline -ReportEnd $Report.EndUtc)) {
         if (Test-SHIRMeasurement $pipeline.FactorySucceeded -Whole) {
             $failureRate = 100.0 * $pipeline.FactoryFailures / ($pipeline.FactoryFailures + $pipeline.FactorySucceeded)
         }

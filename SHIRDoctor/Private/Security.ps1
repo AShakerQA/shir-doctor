@@ -1,8 +1,16 @@
+# Hot loops over copy observations reuse the same numeric contract without
+# binding the command parameters for every individual byte and duration.
+class SHIRMeasurement {
+    static [bool] IsValid([object]$Value, [bool]$Whole) {
+        if ($null -eq $Value -or $Value.GetType() -notin @([int], [long], [double], [float], [decimal], [short], [byte], [uint32], [uint64])) { return $false }
+        if (![double]::IsFinite($Value) -or $Value -lt 0 -or [double]$Value -ge 9223372036854775808.0) { return $false }
+        return (!$Whole -or $Value % 1 -eq 0)
+    }
+}
+
 function Test-SHIRMeasurement {
     param($Value, [switch]$Whole)
-    if ($null -eq $Value -or $Value.GetType() -notin @([int], [long], [double], [float], [decimal], [short], [byte], [uint32], [uint64])) { return $false }
-    if (![double]::IsFinite($Value) -or $Value -lt 0 -or [double]$Value -ge 9223372036854775808.0) { return $false }
-    return (!$Whole -or $Value % 1 -eq 0)
+    return [SHIRMeasurement]::IsValid($Value, $Whole)
 }
 
 function Assert-SHIRLocalPath {
