@@ -1,3 +1,34 @@
+function Get-SHIRPressureRange($Row, [double]$Limit) {
+    # Express pressure as a positive deviation from the threshold. CPU alone
+    # includes equality. Low memory reverses the direction of the comparison.
+    $n = [int]$Row.Samples
+    $low = [double]$Row.Min - $Limit
+    $high = [double]$Row.Max - $Limit
+    $mean = [double]$Row.Mean - $Limit
+    if ($Row.Name -eq 'AvailableMemory') {
+        $low, $high = -$high, -$low
+        $mean = -$mean
+    }
+    $inclusive = $Row.Name -eq 'CpuPercentage'
+    if ($low -gt 0 -or ($inclusive -and !$low)) { return @{Min=$n; Max=$n} }
+    if ($high -lt 0 -or (!$inclusive -and !$high)) { return @{Min=0; Max=0} }
+
+    # One observation at each extreme is known. The residual sum needs at
+    # least this many further positive or negative deviations, even if each
+    # reached its extreme. Allow the same mean tolerance as the range check.
+    $residual = $n * $mean - $low - $high
+    $tolerance = $n * [double]$Row.Mean * 1e-10
+    $minimum = 1
+    $maximum = $n - 1
+    if ($high -gt 0 -and $residual -gt $tolerance) {
+        $minimum += [math]::Ceiling(($residual - $tolerance) / $high)
+    }
+    if ($low -lt 0 -and $residual -lt -$tolerance) {
+        $maximum -= [math]::Ceiling(($residual + $tolerance) / $low)
+    }
+    @{Min=$minimum; Max=$maximum}
+}
+
 function Test-SHIRBriefCapacity($Day, $CPUWarning) {
     $capacity = $Day.Capacity
     $threshold = $capacity.SustainedMinutes
@@ -9,6 +40,7 @@ function Test-SHIRBriefCapacity($Day, $CPUWarning) {
     # or impossible durations cannot establish that a pressure episode ended.
     $queue = $Day.Assessment.Summary | Where-Object Name -EQ QueueLength
     $minimum = Get-SHIRMinimumSampleCount $Day.Hours
+    $queued = Get-SHIRPressureRange $queue 0
     $state = 'NoSustainedPressure'
     foreach ($name in 'CpuPercentage', 'AvailableMemory') {
         $rows = @($capacity.Pressure | Where-Object { $_.Metric -is [string] -and $name.Equals($_.Metric) })
@@ -20,17 +52,14 @@ function Test-SHIRBriefCapacity($Day, $CPUWarning) {
             $matched -gt $queue.Samples -or $matched -gt $signal.Samples -or
             $matched -lt $queue.Samples + $signal.Samples - $minutes -or
             !(Test-SHIRMeasurement $duration -Whole) -or $duration -gt $matched) { return $false }
-        $pressurePossible = if ($name -eq 'CpuPercentage') { $signal.Max -ge $CPUWarning } else { $signal.Min -lt 1GB }
-        if ($duration -and (!$queue.Max -or !$pressurePossible)) { return $false }
-        $alwaysHigh = if ($name -eq 'CpuPercentage') { $signal.Min -ge $CPUWarning } else { $signal.Max -lt 1GB }
-        # A fully paired series must include its recorded extrema.
-        if (!$duration -and (($queue.Min -gt 0 -and $matched -eq $signal.Samples -and $pressurePossible) -or
-            ($alwaysHigh -and $matched -eq $queue.Samples -and $queue.Max -gt 0))) { return $false }
-        if ($duration -eq $matched -and ((!$alwaysHigh -and $matched -eq $signal.Samples) -or
-            (!$queue.Min -and $matched -eq $queue.Samples))) { return $false }
-        # If every pair is under pressure, g unmatched minutes can make at most g + 1 stretches.
-        if ($queue.Min -gt 0 -and $alwaysHigh -and
-            $duration -lt [math]::Ceiling($matched / ($minutes - $matched + 1))) { return $false }
+        $limit = if ($name -eq 'CpuPercentage') { $CPUWarning } else { 1GB }
+        $pressure = Get-SHIRPressureRange $signal $limit
+        if ($duration -gt $queued.Max -or $duration -gt $pressure.Max) { return $false }
+        # For the smallest possible intersection, put all unqueued and
+        # unpressured minutes in different matched slots. Each non-pressure
+        # minute or gap can split the remaining pairs into one more streak.
+        $pairs = $matched - ($queue.Samples - $queued.Min) - ($signal.Samples - $pressure.Min)
+        if ($pairs -gt 0 -and $duration -lt [math]::Ceiling($pairs / ($minutes - $pairs + 1))) { return $false }
         if ($duration -ge $threshold) { $state = 'SustainedPressure' }
     }
     return $state.Equals($capacity.State)

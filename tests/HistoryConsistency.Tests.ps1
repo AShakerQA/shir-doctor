@@ -154,6 +154,50 @@ Describe 'Cross-function history and pressure decisions' {
             (Get-SHIRPlan $today $prior).State | Should -Be NoObservedPressure
         }
 
+        It 'bounds <varying> pressure by the sum even if one minute can end a streak' -ForEach @(
+            @{varying='CPU'; index=0; low=84; high=90; repeated=90}
+            @{varying='memory'; index=1; low=512MB; high=1GB; repeated=512MB}
+            @{varying='queue'; index=3; low=0; high=2; repeated=2}
+        ) {
+            $cpu = $old.Assessment.Summary[0]
+            if ($varying -eq 'queue') {
+                $cpu.Min = 85
+                $cpu.Max = 95
+                $cpu.Mean = 90
+            }
+            $signal = $old.Assessment.Summary[$index]
+            $signal.Min = $low
+            $signal.Max = $high
+            $signal.Mean = (1438.0 * $repeated + $low + $high) / 1440
+            $old.Assessment.Health = 'Warning'
+            $pressure = $old.Capacity.Pressure[[int]($varying -eq 'memory')]
+            $pressure.LongestQueuedPressureMinutes = 1
+            $old.Findings = @(Get-SHIRFinding $old)
+            Test-SHIRGate $old -StrictTelemetry | Should -BeFalse
+            (Get-SHIRPlan $today $prior).State | Should -Be InsufficientEvidence
+            (Get-SHIRBrief $today $prior).Comparison | Should -Be Unavailable
+            $old.Capacity.State = 'SustainedPressure'
+            $pressure.LongestQueuedPressureMinutes = 719
+            Test-SHIRGate $old -StrictTelemetry | Should -BeFalse
+            $pressure.LongestQueuedPressureMinutes = 720
+            $old.Findings = @(Get-SHIRFinding $old)
+            Test-SHIRGate $old -StrictTelemetry | Should -BeTrue
+            (Get-SHIRPlan $today $prior).State | Should -Be IsolatedPressure
+            (Get-SHIRBrief $today $prior).Comparison | Should -Be Comparable
+        }
+
+        It 'keeps only one possible pressured CPU observation at the inclusive threshold' {
+            $cpu = $old.Assessment.Summary[0]
+            $cpu.Min = 84
+            $cpu.Max = 85
+            $cpu.Mean = (1439 * 84 + 85) / 1440
+            $old.Assessment.Health = 'Warning'
+            $old.Capacity.Pressure[0].LongestQueuedPressureMinutes = 1
+            Test-SHIRGate $old -StrictTelemetry | Should -BeTrue
+            $old.Capacity.Pressure[0].LongestQueuedPressureMinutes = 2
+            Test-SHIRGate $old -AllowPartial | Should -BeFalse
+        }
+
         It 'reports a 100 percent regression only for seven matched windows with aligned hourly data' {
             foreach ($day in $days) {
                 $q = $day.Assessment.Summary[3]

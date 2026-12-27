@@ -42,7 +42,10 @@ function ConvertTo-SHIRMarkdown {
             "### Factory activity"
             "- Updated: $($p.FactoryRuns), succeeded: $($p.FactorySucceeded), failed: $($p.FactoryFailures), cancelled: $($p.FactoryCancelled), active: $($p.FactoryInProgress)"
             "- Inspected: $($p.RunsInspected), inaccessible: $($p.RunsFailedToInspect), outside limit: $($p.RunsNotSelected)"
-            "- Successful runtime copies: $($p.SuccessfulCopies), observed bytes written: $($p.SuccessfulCopyBytes)"
+            if (Test-SHIRWriteTotals $p) {
+                "- Successful runtime copies: $($p.SuccessfulCopies), observed bytes written: $($p.SuccessfulCopyBytes)"
+            }
+            else { '- Inconsistent write totals' }
         }
         foreach ($row in $Report.Guest.Counters) { "- Guest $(Format-SHIRMarkdownText $row.Signal) minimum MB: $($row.MinimumMB), minutes: $($row.Samples)" }
         if ($Report.Capacity) {

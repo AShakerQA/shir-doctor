@@ -167,6 +167,33 @@ function Test-SHIRQueuePercentile($Pipeline) {
         (Test-SHIRCopyPercentile $Pipeline QueueSeconds $Pipeline.P95QueueSeconds)
 }
 
+function Test-SHIRWriteTotals($Pipeline) {
+    # A legacy summary without copy detail cannot be reconciled. Missing bytes
+    # contribute no count, while a recorded zero is a measured write.
+    if ($null -eq $Pipeline.Copies) { return $true }
+    $fields = @(Get-SHIRFieldName $Pipeline)
+    if ($fields -notcontains 'CopiesWithBytes' -and $fields -notcontains 'SuccessfulCopyBytes' -and
+        $fields -notcontains 'SuccessfulCopies') { return $true }
+    $observed = $successful = 0
+    $bytes = 0.0
+    foreach ($copy in $Pipeline.Copies) {
+        if (!'Succeeded'.Equals($copy.Status)) { continue }
+        $successful++
+        if ($null -eq $copy.Bytes) { continue }
+        if (![SHIRMeasurement]::IsValid($copy.Bytes, $true)) { return $false }
+        $observed++
+        $bytes += $copy.Bytes
+    }
+    foreach ($key in 'SuccessfulCopies','CopiesWithBytes') {
+        if ($fields -notcontains $key) { continue }
+        $expected = if ($key -eq 'SuccessfulCopies') { $successful } else { $observed }
+        if (![SHIRMeasurement]::IsValid($Pipeline.$key, $true) -or $expected -ne $Pipeline.$key) { return $false }
+    }
+    if ($fields -notcontains 'SuccessfulCopyBytes') { return $true }
+    if (!$observed) { return $null -eq $Pipeline.SuccessfulCopyBytes }
+    return [SHIRMeasurement]::IsValid($Pipeline.SuccessfulCopyBytes, $true) -and $bytes -eq $Pipeline.SuccessfulCopyBytes
+}
+
 function Get-SHIRRoleTotal($SuccessfulCopies) {
     foreach ($group in $SuccessfulCopies | Group-Object Role) {
         $known = @($group.Group | Where-Object { $null -ne $_.Bytes })
@@ -181,6 +208,7 @@ function Get-SHIRRoleTotal($SuccessfulCopies) {
 
 function Test-SHIRRoleSummary($Pipeline, [switch]$AllowLegacy) {
     # Older presentation-only inputs may contain just one side of the comparison.
+    if ($AllowLegacy -and !(Test-SHIRWriteTotals $Pipeline)) { return $false }
     if ($AllowLegacy -and ($null -eq $Pipeline.Copies -or $null -eq $Pipeline.RoleTotals)) { return $true }
     if ($Pipeline.RoleTotals -isnot [array]) { return $false }
     $successful = @(foreach ($copy in $Pipeline.Copies) {
@@ -206,6 +234,63 @@ function Get-SHIRIntervalKey($Start, $Finish) {
     if ($Start -isnot [datetime] -or $Start.Kind -eq 'Local') { $Start = ConvertTo-SHIRUtcDate $Start }
     if ($Finish -isnot [datetime] -or $Finish.Kind -eq 'Local') { $Finish = ConvertTo-SHIRUtcDate $Finish }
     if ($Start -and $Finish -and $Start -le $Finish) { return "$($Start.Ticks)/$($Finish.Ticks)" }
+}
+
+function Get-SHIRPartialMatchCount($Slots, $Requests) {
+    # Legacy rows can retain either endpoint or only a duration. Index each
+    # remaining interval under the three ways a partial row could identify it.
+    $choices = @{}
+    $seconds = [Collections.Generic.List[double]]::new()
+    foreach ($time in $Slots.Keys) {
+        if (!$Slots[$time]) { continue }
+        $left, $right = $time.Split('/')
+        $duration = [math]::Ceiling([timespan]::FromTicks([long]$right - [long]$left).TotalSeconds)
+        foreach ($key in "$left/", "/$right", '/') {
+            if (!$choices.ContainsKey($key)) { $choices[$key] = [Collections.Generic.List[int]]::new() }
+            for ($i = 0; $i -lt $Slots[$time]; $i++) { $choices[$key].Add($seconds.Count + $i) }
+        }
+        for ($i = 0; $i -lt $Slots[$time]; $i++) { $seconds.Add($duration) }
+    }
+
+    # With a single endpoint group, match shortest durations first in one pass.
+    $endpoint = $Requests[0].Endpoint
+    if (!@($Requests | Where-Object Endpoint -NE $endpoint).Count) {
+        if (!$choices.ContainsKey($endpoint)) { return 0 }
+        $ordered = @($Requests.Duration | Sort-Object)
+        $matched = 0
+        foreach ($length in @($choices[$endpoint] | ForEach-Object { $seconds[$_] } | Sort-Object)) {
+            if ($length -ge $ordered[$matched]) { $matched++ }
+            if ($matched -eq $ordered.Count) { break }
+        }
+        return $matched
+    }
+
+    # A start-only row and an end-only row may compete for one interval.
+    # Use an augmenting path so a flexible earlier assignment can move to
+    # another compatible interval without crediting the same activity twice.
+    $owner = @{}
+    foreach ($request in $Requests) {
+        $pending = [Collections.Generic.Queue[object]]::new()
+        $pending.Enqueue($request)
+        $via = @{}
+        $free = $null
+        while ($pending.Count -and $null -eq $free) {
+            $current = $pending.Dequeue()
+            foreach ($index in $choices[$current.Endpoint]) {
+                if ($via.ContainsKey($index) -or $seconds[$index] -lt $current.Duration) { continue }
+                $via[$index] = $current
+                if (!$owner.ContainsKey($index)) { $free = $index; break }
+                $pending.Enqueue($owner[$index])
+            }
+        }
+        while ($null -ne $free) {
+            $next = $via[$free].Assigned
+            $owner[$free] = $via[$free]
+            $owner[$free].Assigned = $free
+            $free = $next
+        }
+    }
+    return $owner.Count
 }
 
 function Test-SHIRCopySet($Pipeline, $ById, $Deliveries, [switch]$RequireCounts) {
@@ -293,10 +378,14 @@ function Test-SHIRCopySet($Pipeline, $ById, $Deliveries, [switch]$RequireCounts)
                     $untimed[$id]--
                     if ($slot) {
                         if (!$partial[$id]) { $partial[$id] = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal) }
-                        if (!$partial[$id][$key]) { $partial[$id][$key] = @{} }
+                        if (!$partial[$id][$key]) { $partial[$id][$key] = [Collections.Generic.List[object]]::new() }
                         $left = (ConvertTo-SHIRUtcDate $copy.StartUtc).Ticks
                         $right = (ConvertTo-SHIRUtcDate $copy.EndUtc).Ticks
-                        $partial[$id][$key]["$left/$right"]++
+                        $partial[$id][$key].Add(@{
+                            Endpoint = "$left/$right"
+                            Duration = [math]::Max([double]$copy.Seconds, [double]$copy.QueueSeconds)
+                            Assigned = $null
+                        })
                     }
                 }
             }
@@ -321,20 +410,8 @@ function Test-SHIRCopySet($Pipeline, $ById, $Deliveries, [switch]$RequireCounts)
         $missing = -$untimed[$id]
         if ($missing -le 0) { continue }
         foreach ($key in $partial[$id].psbase.Keys) {
-            $needs = $partial[$id][$key]
-            $slot = $slots[$id][$key]
-            $spare = 0
-            foreach ($time in $slot.Keys | Sort-Object) {
-                $left, $right = $time.Split('/')
-                foreach ($endpoint in "$left/", "/$right") {
-                    $used = [Math]::Min([int]$needs[$endpoint], [int]$slot[$time])
-                    $needs[$endpoint] -= $used
-                    $slot[$time] -= $used
-                    $missing -= $used
-                }
-                $spare += $slot[$time]
-            }
-            $missing -= [Math]::Min([int]$needs['/'], $spare)
+            $missing -= Get-SHIRPartialMatchCount $slots[$id][$key] $partial[$id][$key]
+            if ($missing -le 0) { break }
         }
         if ($missing -gt 0) { return $false }
     }
@@ -344,7 +421,11 @@ function Test-SHIRCopySet($Pipeline, $ById, $Deliveries, [switch]$RequireCounts)
         if (!(Test-SHIRMeasurement $Pipeline.$key -Whole) -or $Pipeline.$key -ne [int]$counts[$status]) { return $false }
     }
     if ($keys -contains 'RoleTotals' -and !(Test-SHIRRoleSummary $Pipeline)) { return $false }
-    if ($RequireCounts -and !(Test-SHIRQueuePercentile $Pipeline)) { return $false }
+    if ($RequireCounts) {
+        if (!(Test-SHIRQueuePercentile $Pipeline) -or !(Test-SHIRWriteTotals $Pipeline)) { return $false }
+        if ($null -ne $Pipeline.P95CopySeconds -and
+            !(Test-SHIRCopyPercentile $Pipeline Seconds $Pipeline.P95CopySeconds)) { return $false }
+    }
     if ($null -ne $files) {
         if (!(Test-SHIRMeasurement $files.Observed -Whole) -or $files.Observed -ne $observed) { return $false }
         if (!$observed) { return $null -eq $files.Total }

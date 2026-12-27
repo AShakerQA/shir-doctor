@@ -14,15 +14,7 @@ function Get-SHIRDailyWritesGiB($Pipeline) {
     if (!$Pipeline -or $Pipeline.Incomplete -or !(Test-SHIRMeasurement $Pipeline.CopiesWithBytes -Whole) -or
         !(Test-SHIRMeasurement $Pipeline.SuccessfulCopies -Whole) -or $Pipeline.CopiesWithBytes -ne $Pipeline.SuccessfulCopies -or
         !(Test-SHIRMeasurement $Pipeline.SuccessfulCopyBytes -Whole)) { return }
-    if ($null -ne $Pipeline.Copies) {
-        $bytes = 0.0
-        foreach ($copy in $Pipeline.Copies) {
-            if ($copy.Status -ne 'Succeeded') { continue }
-            if (![SHIRMeasurement]::IsValid($copy.Bytes, $true)) { return }
-            $bytes += $copy.Bytes
-        }
-        if ($bytes -ne $Pipeline.SuccessfulCopyBytes) { return }
-    }
+    if (!(Test-SHIRWriteTotals $Pipeline)) { return }
     $Pipeline.SuccessfulCopyBytes / 1GB
 }
 

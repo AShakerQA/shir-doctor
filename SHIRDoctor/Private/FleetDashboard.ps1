@@ -19,6 +19,7 @@ function Assert-SHIRFleetTarget($Targets, $Primary) {
 }
 
 function Get-SHIRFleetRow($Day, $Label) {
+    $validWrites = Test-SHIRWriteTotals $Day.Pipeline
     [pscustomobject]@{
         Target       = $Label
         Health       = ($Day.Assessment.Health ?? 'Unknown')
@@ -29,8 +30,8 @@ function Get-SHIRFleetRow($Day, $Label) {
         PeakQueue    = ($Day.Assessment.Summary | Where-Object Name -EQ QueueLength).Max
         Runs         = $Day.Pipeline.FactoryRuns
         Failed       = $Day.Pipeline.FactoryFailures
-        Copies       = $Day.Pipeline.SuccessfulCopies
-        Bytes        = $Day.Pipeline.SuccessfulCopyBytes
+        Copies       = $(if ($validWrites) { $Day.Pipeline.SuccessfulCopies })
+        Bytes        = $(if ($validWrites) { $Day.Pipeline.SuccessfulCopyBytes })
         Status       = $(if (!$Day) { 'ReadFailed' } elseif (!$Day.Complete) { 'Incomplete' } else { 'Collected' })
     }
 }

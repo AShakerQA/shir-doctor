@@ -147,6 +147,45 @@ Describe 'Shared transfer decisions from collection through export' {
         }
     }
 
+    It 'matches competing legacy endpoints without depending on the order of copies or interval times' {
+        $short = $copy.PSObject.Copy()
+        $short.ActivityRunEnd = $day.AddMinutes(10)
+        $activities.a = @($short,$copy)
+        $p = Get-SHIRPipelinePerformance @options -ActivityRoles $roles
+        $report.Pipeline = $p
+        ($p.Copies | Where-Object EndUtc -EQ $short.ActivityRunEnd).StartUtc = $null
+        ($p.Copies | Where-Object EndUtc -EQ $run.RunEnd).EndUtc = $null
+        foreach ($order in 1..2) {
+            (Get-SHIRServiceLevel $p $rule).State | Should -Be Met
+            Test-SHIRGate $report -StrictTelemetry | Should -BeTrue
+            [array]::Reverse($p.Copies)
+            [array]::Reverse($p.RunBreakdowns[0].Intervals)
+        }
+        # A second claim on the single short interval cannot be satisfied.
+        ($p.Copies | Where-Object StartUtc -EQ $day).EndUtc = $short.ActivityRunEnd
+        (Get-SHIRServiceLevel $p $rule).State | Should -Be Unknown
+        Test-SHIRGate $report -AllowPartial | Should -BeFalse
+    }
+
+    It 'fits both supplied durations inside a compatible interval when timestamps are missing' {
+        foreach ($field in 'Seconds','QueueSeconds') {
+            $p = Get-SHIRPipelinePerformance @options -ActivityRoles $roles
+            $report.Pipeline = $p
+            $p.Copies[0].EndUtc = $null
+            $p.Copies[0].Seconds = $p.Copies[0].QueueSeconds = 30
+            $p.P95CopySeconds = 30
+            $span = $p.RunBreakdowns[0].Intervals[0]
+            $span.EndUtc = $day.AddSeconds(29.5)
+            $span.Seconds = 29.5
+            (Get-SHIRServiceLevel $p $rule).State | Should -Be Met
+            Test-SHIRGate $report -StrictTelemetry | Should -BeTrue
+            $p.Copies[0].$field = 31
+            if ($field -eq 'Seconds') { $p.P95CopySeconds = 31 } else { $p.P95QueueSeconds = 31 }
+            (Get-SHIRServiceLevel $p $rule).State | Should -Be Unknown
+            Test-SHIRGate $report -AllowPartial | Should -BeFalse
+        }
+    }
+
     It 'accepts untimed activity evidence in either order without reusing a timed slot' {
         $untimed = $copy.PSObject.Copy()
         $untimed.ActivityRunEnd = $null
