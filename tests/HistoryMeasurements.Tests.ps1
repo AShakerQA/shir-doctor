@@ -136,6 +136,7 @@ Describe 'Daily history measurement integrity' {
             $board.Changes[1].Week | Should -Be 0
             $a = $prior[0].Availability
             $a.ZeroMinutes = 1
+            $a.Periods = @(@{Minutes=1})
             $a.OnlineMinutes = 1439
             $a.ObservedPercent = 99.9306
             (Get-SHIRDashboard $today $prior 7).Rows[-2].Availability | Should -Be 99.9306
@@ -148,6 +149,40 @@ Describe 'Daily history measurement integrity' {
             $row.Samples = 1439
             $row.Mean = 1437.5/1439
             Get-SHIRDailyAvailability $prior[0] | Should -Be $a.ObservedPercent
+        }
+
+        It 'checks zero periods and scorecard counts when a mixed day could have the same rounded mean' {
+            $day = $prior[0]
+            $row = $day.Assessment.Summary[2]
+            $row.Min = 0
+            $row.Max = 1
+            $row.Mean = 0.5
+            $day.Availability = @{
+                OnlineMinutes=720; ZeroMinutes=720; MixedMinutes=0; UnobservedMinutes=0; ObservedPercent=50
+                LongestZeroMinutes=720; Interruptions=1; Periods=@(@{Minutes=720})
+            }
+            $day | Add-Member -NotePropertyName Reliability -NotePropertyValue @(Get-SHIRScorecard $day)
+            foreach ($hash in $false, $true) {
+                $saved = $day | ConvertTo-Json -Depth 12 | ConvertFrom-Json -AsHashtable:$hash
+                Get-SHIRDailyAvailability $saved | Should -Be 50
+                $a = $saved.Availability
+                $a.ZeroMinutes = 1
+                $a.MixedMinutes = 719
+                $a.ObservedPercent = 99.8613
+                Get-SHIRDailyAvailability $saved | Should -BeNullOrEmpty
+                $a.LongestZeroMinutes = 1
+                $a.Periods[0].Minutes = 1
+                (Get-SHIRDashboard $today @($saved) 7).Changes[1].Day | Should -BeNullOrEmpty
+                $saved.Reliability = @(Get-SHIRScorecard $saved)
+                # Both ends can round to an integer sum even for nonzero, sub-one readings.
+                foreach ($fraction in 1e-18, ([math]::BitDecrement(1.0))) {
+                    $saved.Assessment.Summary[2].Mean = (720 + 719 * $fraction) / 1440
+                    Get-SHIRDailyAvailability $saved | Should -Be 99.8613
+                }
+                $saved.Reliability = $null
+                $a.Periods = $null
+                Get-SHIRDailyAvailability $saved | Should -Be 99.8613
+            }
         }
 
         It 'withholds inconsistent VM CPU readings independently of the runtime' {

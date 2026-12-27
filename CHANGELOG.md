@@ -3,8 +3,8 @@
 ## 2.35.5
 
 - Check copy times against their parent runs and reconcile inspection counts and delivery totals before crediting transfers. Preserve independently verified factory outcomes and observed queue breaches.
-- Use run IDs to break inspection ties, count replayed first attempts consistently and ignore unusable recovery group IDs.
-- Keep unknown worker counts visible as missing, use possible online counts for minimum checks and include jobs on all workers in failover estimates.
+- Use case-insensitive run IDs to break inspection ties, count replayed first attempts consistently and ignore unusable recovery group IDs.
+- Keep unknown worker counts visible as missing, use possible online counts for minimum checks and include jobs on all workers in failover estimates. Withhold estimates when the job and status lists disagree.
 - Check sample counts and summary statistics against the window and each other. Require compatible worker profiles for baseline comparisons.
 - Require a boolean enabled flag and a visible action group reference when checking alert routing. Keep inspection errors visible after JSON import and withhold inconsistent daily VM labels in HTML.
 

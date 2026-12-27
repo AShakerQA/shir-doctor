@@ -90,6 +90,35 @@ function Test-SHIRAvailabilityRange($Row, $Availability) {
     return Test-SHIRMeanRange $Row.Mean ($low / $Row.Samples) ($high / $Row.Samples)
 }
 
+function Test-SHIRAvailabilityBreakdown($Day) {
+    # Tiny mixed readings can disappear in a rounded mean. Check independent
+    # counts where supplied, without requiring them on older snapshots.
+    $a = $Day.Availability
+    $zero = $a.ZeroMinutes
+    foreach ($key in 'Interruptions', 'LongestZeroMinutes') {
+        $value = $a.$key
+        if ($null -ne $value -and (!(Test-SHIRMeasurement $value -Whole) -or
+            $value -gt $zero -or [bool]$value -ne [bool]$zero)) { return $false }
+    }
+    if ($null -ne $a.Periods) {
+        $sum = $longest = 0
+        foreach ($period in $a.Periods) {
+            $minutes = $period.Minutes
+            if (!(Test-SHIRMeasurement $minutes -Whole) -or !$minutes -or $minutes -gt $zero) { return $false }
+            $sum += $minutes
+            if ($minutes -gt $longest) { $longest = $minutes }
+        }
+        if ($sum -ne $zero -or ($null -ne $a.Interruptions -and $a.Interruptions -ne $a.Periods.Count) -or
+            ($null -ne $a.LongestZeroMinutes -and $a.LongestZeroMinutes -ne $longest)) { return $false }
+    }
+    foreach ($score in $Day.Reliability) {
+        if ($score.Signal -ne 'NodeAvailability') { continue }
+        if ($null -ne $score.Good -and (!(Test-SHIRMeasurement $score.Good -Whole) -or $score.Good -ne $a.OnlineMinutes)) { return $false }
+        if ($null -ne $score.Total -and (!(Test-SHIRMeasurement $score.Total -Whole) -or $score.Total -ne $a.OnlineMinutes + $zero)) { return $false }
+    }
+    return $true
+}
+
 function Get-SHIRDailyAvailability($Day) {
     $a = $Day.Availability
     if (!(Test-SHIRMeasurement $a.ObservedPercent) -or $a.ObservedPercent -gt 100) { return }
@@ -100,7 +129,8 @@ function Get-SHIRDailyAvailability($Day) {
         }
         $known = $a.OnlineMinutes + $a.ZeroMinutes
         if (!$known -or $known + $a.MixedMinutes + $a.UnobservedMinutes -ne 1440 -or
-            [math]::Round(100.0 * $a.OnlineMinutes / $known, 4) -ne $a.ObservedPercent) { return }
+            [math]::Round(100.0 * $a.OnlineMinutes / $known, 4) -ne $a.ObservedPercent -or
+            !(Test-SHIRAvailabilityBreakdown $Day)) { return }
         $rows = @($Day.Assessment.Summary | Where-Object Name -EQ AvailableNodeNumber)
         if ($rows.Count -gt 1) { return }
         if ($rows.Count -and ($Day.Schema -eq 2 -or ($null -ne $rows[0].Min -and $null -ne $rows[0].Mean -and

@@ -40,11 +40,20 @@ function Get-SHIRNode {
     }
     $status = Invoke-SHIRRead Get-AzDataFactoryV2IntegrationRuntime ($scope + @{Status = $true }) $Context
     if ($null -eq $status.Nodes) { throw 'Node inventory unavailable.' }
-    $null = Get-SHIRNodeIndex $status.Nodes NodeName
+    $registered = Get-SHIRNodeIndex $status.Nodes NodeName
     $jobError = $null
     try {
         $snapshot = Invoke-SHIRRead Get-AzDataFactoryV2IntegrationRuntimeMetric $scope $Context
         $jobs = Get-SHIRNodeIndex $snapshot.Nodes NodeName
+        # The roster can change between reads. Joining only the known names
+        # would drop work while making the job snapshot look complete.
+        foreach ($name in $jobs.psbase.Keys) {
+            if (!$registered.ContainsKey($name)) {
+                $jobError = 'InvalidNodeIdentity'
+                $jobs = @{}
+                break
+            }
+        }
     }
     catch { $jobError = Get-SHIRFailureCode $_; $jobs = @{} }
     foreach ($node in $status.Nodes) {

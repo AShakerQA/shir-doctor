@@ -80,8 +80,9 @@ function Format-SHIRCopyDetail($Copy, $Window, $DailyCPUWarning) {
     if ($null -ne $Copy.KBps) { "<div><dt>Throughput</dt><dd>$(Format-SHIRCell $Copy.KBps) KB/s</dd></div>" }
     if ($Window) {
         "<div><dt>Paired VM minutes</dt><dd>$(Format-SHIRCell $Window.Matched) / $(Format-SHIRCell $Window.Minutes)</dd></div>"
-        if ($null -ne $Window.PeakCPU) { "<div><dt>Peak VM CPU</dt><dd>$(Format-SHIRCell $Window.PeakCPU)%</dd></div>" }
-        if ($null -ne $Window.MinimumMB) { "<div><dt>Min VM memory</dt><dd>$(Format-SHIRCell $Window.MinimumMB) MiB</dd></div>" }
+        # Rounding a reading up to the threshold can contradict its label.
+        if ($null -ne $Window.PeakCPU) { "<div><dt>Peak VM CPU</dt><dd>$(Format-SHIRCell $Window.PeakCPU -Exact)%</dd></div>" }
+        if ($null -ne $Window.MinimumMB) { "<div><dt>Min VM memory</dt><dd>$(Format-SHIRCell $Window.MinimumMB -Exact) MiB</dd></div>" }
         # Custom standalone windows may use other thresholds. Only recheck labels
         # against the daily rule when the report declares its comparison profile.
         $label = $Window.Signal

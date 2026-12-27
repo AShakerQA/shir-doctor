@@ -58,7 +58,7 @@ Describe 'Reconciling attributed copies with factory evidence' {
             $p = $report.Pipeline
             $c = $p.Copies[0]
             $p.ObservedRuns[0].End = '2026-01-15T01:30:00+01:00'
-            foreach ($pair in @(@($day,$day.AddMinutes(30)), @($null,$null), @($null,$day), @($day.AddMinutes(30),$null))) {
+            foreach ($pair in @(@($day,$day.AddMinutes(30)), @($null,$null), @($null,$day.AddMinutes(30)), @($day,$null))) {
                 $c.StartUtc, $c.EndUtc = $pair
                 (Get-SHIRServiceLevel $p $schedule).State | Should -Be Met
                 Test-SHIRGate $report | Should -BeTrue
@@ -70,6 +70,28 @@ Describe 'Reconciling attributed copies with factory evidence' {
                 (Get-SHIRServiceLevel $p $runOnly).State | Should -Be Met
                 Test-SHIRGate $report -AllowPartial | Should -BeFalse
                 (Test-SHIRPolicy $report $factory).State | Should -Be Pass
+            }
+        }
+    }
+
+    It 'checks each elapsed value independently against the inclusive whole-second ceiling' {
+        $copy.ActivityRunEnd = $day.AddSeconds(29.1)
+        $copy.Output.copyDuration = 30
+        $p = Get-SHIRPipelinePerformance @options -End $end
+        (Get-SHIRServiceLevel $p $schedule).State | Should -Be Met
+        $json = $p | ConvertTo-Json -Depth 14
+        foreach ($field in 'QueueSeconds','Seconds') {
+            $copy.Output.copyDuration = $copy.Output.durationInQueue.integrationRuntimeQueue = 30
+            if ($field -eq 'QueueSeconds') { $copy.Output.durationInQueue.integrationRuntimeQueue = 31 }
+            else { $copy.Output.copyDuration = 31 }
+            $p = Get-SHIRPipelinePerformance @options -End $end
+            $p.InspectionErrors.InvalidCopyTime | Should -Be 1
+            (Get-SHIRServiceLevel $p $schedule).State | Should -Be Unknown
+            foreach ($hash in $true,$false) {
+                $report.Pipeline = $json | ConvertFrom-Json -AsHashtable:$hash
+                $report.Pipeline.Copies[0].$field = 31
+                (Get-SHIRServiceLevel $report.Pipeline $schedule).State | Should -Be Unknown
+                Test-SHIRGate $report -AllowPartial | Should -BeFalse
             }
         }
     }
@@ -88,6 +110,24 @@ Describe 'Reconciling attributed copies with factory evidence' {
         $p = Get-SHIRPipelinePerformance @options -End $end
         $p.Incomplete | Should -BeFalse
         $p.Copies | Should -BeNullOrEmpty
+    }
+
+    It 'requires scalar activity names for role attribution before and after import' {
+        $json = Get-SHIRPipelinePerformance @options -End $end | ConvertTo-Json -Depth 14
+        foreach ($label in @('write'), ' ', "wr$([char]0x200b)ite") {
+            $copy.ActivityName = $label
+            $p = Get-SHIRPipelinePerformance @options -End $end
+            $p.InspectionErrors.InvalidCopyLabel | Should -Be 1
+            $p.Copies | Should -BeNullOrEmpty
+            (Get-SHIRServiceLevel $p $schedule).State | Should -Be Unknown
+            foreach ($hash in $true,$false) {
+                $p = $json | ConvertFrom-Json -AsHashtable:$hash
+                $p.Copies[0].Activity = $label
+                (Get-SHIRServiceLevel $p $schedule).State | Should -Be Unknown
+                $report.Pipeline = $p
+                Test-SHIRGate $report -AllowPartial | Should -BeFalse
+            }
+        }
     }
 
     It 'reconciles the original scope before evaluating a delivery target' {
@@ -130,25 +170,57 @@ Describe 'Reconciling attributed copies with factory evidence' {
         }
     }
 
-    It 'orders equal UTC updates by ordinal ID across every permutation and retains real queue breaches' {
+    It 'cannot transfer file credit to a run with fewer observed activities' {
+        $b = $run.PSObject.Copy()
+        $b.RunId = 'b'
+        $runs = @($run,$b)
+        $second = $copy.PSObject.Copy()
+        $second.ActivityRunId = 'second'
+        $activities.a = @($copy,$second)
+        $empty = $copy.PSObject.Copy()
+        $empty.Output = @{effectiveIntegrationRuntime='ir';filesWritten=0}
+        $activities.b = @($empty)
+        $schedule.expectedRuns = 2
+        $p = Get-SHIRPipelinePerformance @options -End $end
+        (Get-SHIRServiceLevel $p $schedule).State | Should -Be TooFewFiles
+        $json = $p | ConvertTo-Json -Depth 14
+        foreach ($hash in $true,$false) {
+            $p = $json | ConvertFrom-Json -AsHashtable:$hash
+            $report.Pipeline = $p
+            Test-SHIRGate $report | Should -BeTrue
+            $p.Copies[1].RunId = 'b'
+            (Get-SHIRServiceLevel $p $schedule).State | Should -Be Unknown
+            Test-SHIRGate $report -AllowPartial | Should -BeFalse
+            $p.RunBreakdowns = $null
+            $p.Incomplete = $true
+            $p.RunsInspected = $p.RunsFailedToInspect = 1
+            $report.Gaps = @('Pipeline detail incomplete')
+            $report.Complete = $false
+            Test-SHIRGate $report -AllowPartial | Should -BeFalse
+            $report.Gaps = @()
+            $report.Complete = $true
+        }
+    }
+
+    It 'orders equal UTC updates by case-insensitive ordinal ID across every permutation and retains real queue breaches' {
         $b = $run.PSObject.Copy()
         $b.RunId = 'b'
         $b.LastUpdated = '2026-01-15T01:31:00+01:00'
         $c = $run.PSObject.Copy()
         $c.RunId = 'C'
-        $activities.C = @($copy)
+        $activities.b = @($copy)
         $slow = $copy.PSObject.Copy()
         $slow.Output = @{effectiveIntegrationRuntime='ir';filesWritten=1;durationInQueue=@{integrationRuntimeQueue=31}}
-        $activities.b = @($slow)
+        $activities.C = @($slow)
         foreach ($runs in @(@($run,$b,$c), @($run,$c,$b), @($b,$run,$c), @($b,$c,$run), @($c,$run,$b), @($c,$b,$run))) {
             $partial = Get-SHIRPipelinePerformance @options -End $end -MaxRuns 2
-            $partial.Copies.RunId | Should -Be @('C','a')
+            $partial.Copies.RunId | Should -Be @('a','b')
             $partial.Incomplete | Should -BeTrue
             $partial.RunsNotSelected | Should -Be 1
             $report.Pipeline = $partial
             (Test-SHIRPolicy $report $queue).State | Should -Be Unknown
             $full = Get-SHIRPipelinePerformance @options -End $end -MaxRuns 3
-            $full.Copies.RunId | Should -Be @('C','a','b')
+            $full.Copies.RunId | Should -Be @('a','b','C')
             $report.Pipeline = $full
             (Test-SHIRPolicy $report $queue).State | Should -Be Breach
         }
@@ -162,6 +234,26 @@ Describe 'Reconciling attributed copies with factory evidence' {
             $report.Pipeline.Copies[0].QueueSeconds = 31
             (Test-SHIRPolicy $report $queue).State | Should -Be Breach
             (Test-SHIRPolicy $report $factory).State | Should -Be Pass
+        }
+    }
+
+    It 'keeps the selected run and gate stable across case-only replays' {
+        $upper = $run.PSObject.Copy()
+        $upper.RunId = 'A'
+        $other = $run.PSObject.Copy()
+        $other.RunId = 'B'
+        $slow = $copy.PSObject.Copy()
+        $slow.Output = @{effectiveIntegrationRuntime='ir';filesWritten=1;durationInQueue=@{integrationRuntimeQueue=31}}
+        $activities.B = @($slow)
+        foreach ($runs in @(@($run,$other), @($run,$upper,$other), @($other,$upper,$run))) {
+            $p = Get-SHIRPipelinePerformance @options -End $end -MaxRuns 1
+            $p.FactoryRuns | Should -Be 2
+            $p.Copies[0].RunId | Should -BeExactly $(if ($runs.Count -eq 2) { 'a' } else { 'A' })
+            $report.Pipeline = $p
+            $report.Complete = $false
+            $report.Gaps = @('Pipeline detail incomplete')
+            (Test-SHIRPolicy $report $queue).State | Should -Be Unknown
+            Test-SHIRGate $report -AllowPartial | Should -BeTrue
         }
     }
 
@@ -185,7 +277,7 @@ Describe 'Ordinal recovery identities' {
             $a = @{Pipeline='send';RunId='a';Start='2026-01-15T00:55Z';End='2026-01-15T01:00Z';Status='Failed'}
             $b = @{Pipeline='SEND';RunId='b';Start='2026-01-15T01:55Z';End='2026-01-15T02:00Z';Status='Succeeded';IsLatest=$true}
             $p = @{FactoryRuns=2;ObservedRuns=@($a,$b)}
-            foreach ($id in '   ', $null, @('g'), @{}, "g$([char]0x200b)", "g`n") {
+            foreach ($id in '   ', $null, @('g'), @{}, "g$([char]0x200b)", "g`n", [char]::ConvertFromUtf32(0xe0001), [char]::ConvertFromUtf32(0xe0061)) {
                 $a.GroupId = $b.GroupId = $id
                 $recovery = Get-SHIRRecovery $p
                 $recovery.Recovered | Should -Be 0
@@ -195,6 +287,8 @@ Describe 'Ordinal recovery identities' {
             $b.GroupId = "g$([char]0x200b)"
             (Get-SHIRRecovery $p).RunsWithoutGroup | Should -Be 1
             $b.GroupId = 'G'
+            (Get-SHIRRecovery $p).Recovered | Should -Be 1
+            $a.GroupId = $b.GroupId = "résumé$([char]::ConvertFromUtf32(0x1f4c4))"
             (Get-SHIRRecovery $p).Recovered | Should -Be 1
             $a.GroupId = [guid]::NewGuid()
             $b.GroupId = [string]$a.GroupId

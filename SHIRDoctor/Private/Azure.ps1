@@ -120,12 +120,20 @@ function Get-SHIRFactoryAlert {
     }
 }
 
+function Test-SHIRAlertMetric($Rule, $Signal) {
+    $expected = "IntegrationRuntime$Signal"
+    foreach ($criterion in $Rule.Criteria) {
+        $name = $criterion.MetricName
+        if ($name -is [string] -and $expected.Equals($name, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+    }
+    return $false
+}
+
 function Test-SHIRAlertReference($Rule) {
     # Inspect each action separately. An array of empty references is truthy.
     foreach ($actions in $Rule.Actions, $Rule.Action, $Rule) {
         foreach ($action in $actions) {
-            $id = $action.ActionGroupId
-            if ($id -is [string] -and $id -match '[^\s\p{Cc}\p{Cf}]') { return $true }
+            if (Test-SHIRAttributionLabel $action.ActionGroupId) { return $true }
         }
     }
     return $false

@@ -85,6 +85,30 @@ Describe 'Online worker evidence across reports' {
             Test-SHIRGate $r -AllowPartial | Should -BeFalse
         }
 
+        It 'keeps status but withholds headroom when a job belongs to a worker absent from the status read' {
+            $jobRows = @($workers[1], @{NodeName='A';ConcurrentJobsRunning=4;ConcurrentJobsLimit=8})
+            Mock Invoke-SHIRRead { @{Nodes=$jobRows} } -ParameterFilter {
+                $Command -eq 'Get-AzDataFactoryV2IntegrationRuntimeMetric'
+            }
+            $r = Invoke-SHIRDailyReport rg f ir @options
+            $r.Plan.SlotsAfterLargestLoss | Should -Be 0
+            Test-SHIRGate $r -StrictTelemetry | Should -BeTrue
+
+            $jobRows += @{NodeName='c';ConcurrentJobsRunning=1;ConcurrentJobsLimit=8}
+            $r = Invoke-SHIRDailyReport rg f ir @options
+            $r.Nodes.Count | Should -Be 2
+            $r.Components.OnlineNodes | Should -Be 2
+            $r.PolicyResults.State | Should -Be Pass
+            $r.Complete | Should -BeFalse
+            $r.Gaps | Should -Contain 'Job snapshot'
+            $r.CollectionErrors.Code | Should -Contain InvalidNodeIdentity
+            $r.Capacity.AvailableSlots | Should -BeNullOrEmpty
+            $r.Plan.Resilience | Should -Be Unknown
+            $r.Plan.SlotsAfterLargestLoss | Should -BeNullOrEmpty
+            Test-SHIRGate $r -StrictTelemetry | Should -BeFalse
+            Test-SHIRGate ($r | ConvertTo-Json -Depth 16 | ConvertFrom-Json) -AllowPartial | Should -BeFalse
+        }
+
         It 'subtracts every current job after the largest online loss and keeps instant free slots separate' {
             $workers += @{NodeName='c';Status='Online';ConcurrentJobsRunning=1;ConcurrentJobsLimit=8}
             $r = Invoke-SHIRDailyReport rg f ir @options

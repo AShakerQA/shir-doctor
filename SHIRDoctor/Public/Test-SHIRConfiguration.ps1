@@ -38,11 +38,8 @@ function Test-SHIRConfiguration {
     $alerts = @{}
     try {
         $rules = @(Get-SHIRFactoryAlert $id $scope $Context)
-        $names = foreach ($rule in $rules) {
-            foreach ($criterion in $rule.Criteria) { $criterion.MetricName }
-        }
         foreach ($key in 'AvailableNodeNumber', 'QueueLength', 'CpuPercentage', 'AvailableMemory', 'AverageTaskPickupDelay') {
-            $alerts[$key] = if ("IntegrationRuntime$key" -in $names) { 'Candidate' } else { 'NoDirectMatch' }
+            $alerts[$key] = if ($rules | Where-Object { Test-SHIRAlertMetric $_ $key }) { 'Candidate' } else { 'NoDirectMatch' }
         }
     }
     catch { $alerts = @{Status = 'Unknown' } }

@@ -6,8 +6,8 @@ function Get-SHIRRecovery($Pipeline) {
     $known = 0
     foreach ($run in $Pipeline.ObservedRuns) {
         $id = $run.GroupId
-        if (($id -isnot [string] -and $id -isnot [guid]) -or [string]::IsNullOrWhiteSpace($id) -or
-            [string]$id -match '[\p{Cc}\p{Cf}]' -or $null -eq $run.RunId -or
+        if (($id -isnot [string] -and $id -isnot [guid]) -or !(Test-SHIRAttributionLabel ([string]$id)) -or
+            $null -eq $run.RunId -or
             $run.RunId.GetType() -notin [string], [guid], [int], [long] -or
             [string]$run.RunId -cnotmatch '\A[A-Za-z0-9_-]{1,128}\z') { continue }
         $name = [string]$run.Pipeline
@@ -27,7 +27,7 @@ function Get-SHIRRecovery($Pipeline) {
             $ordered = @(foreach ($run in $group) {
                     $begin = ConvertTo-SHIRUtcDate $run.Start
                     $finish = ConvertTo-SHIRUtcDate $run.End
-                    if ($run.Pipeline -isnot [string] -or !$run.Pipeline.Trim() -or $run.Pipeline -match '[\p{Cc}\p{Cf}]' -or
+                    if (!(Test-SHIRAttributionLabel $run.Pipeline) -or
                         $run.Status -isnot [string] -or [array]::IndexOf($script:shirRunStates, $run.Status) -lt 0 -or
                         !$begin -or !$finish -or $finish -lt $begin -or !$ids.Add([string]$run.RunId) -or
                         ($null -ne $run.IsLatest -and $run.IsLatest -isnot [bool])) { $valid = $false }

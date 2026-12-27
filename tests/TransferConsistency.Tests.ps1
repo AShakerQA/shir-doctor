@@ -45,6 +45,18 @@ Describe 'Evidence shared by daily transfer consumers' {
             }
         }
 
+        It 'keeps readings just below CPU and memory thresholds distinct from the thresholds in HTML' {
+            $start = [datetime]::UnixEpoch
+            $copy = @{RunId='one'; Activity='Send'; Pipeline='daily'; StartUtc=$start; EndUtc=$start.AddMinutes(1)}
+            $cache = @{'Percentage CPU'=@{$start=84.999}; 'Available Memory Bytes'=@{$start=1GB}}
+            $window = Get-SHIRCopyWindow @($copy) $cache
+            $html = (Format-SHIRCopyDetail $copy $window 85) -join ''
+            $html | Should -Match '84\.999%.*Within thresholds'
+            $cache.'Available Memory Bytes'[$start] = 1023.999MB
+            $window = Get-SHIRCopyWindow @($copy) $cache
+            (Format-SHIRCopyDetail $copy $window 85) -join '' | Should -Match '1023\.999 MiB.*Low memory'
+        }
+
         It 'withholds a standalone queue approval and transfer history when the detail contradicts its completeness flag' {
             $end = [datetime]::new(2026, 1, 15, 0, 0, 0, [DateTimeKind]::Utc)
             $days = foreach ($i in 0..7) {

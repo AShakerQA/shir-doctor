@@ -42,7 +42,7 @@ function Get-SHIRAudit {
     try {
         $rules = @(Get-SHIRFactoryAlert $id $scope $Context)
         foreach ($signal in 'AvailableNodeNumber', 'QueueLength', 'CpuPercentage', 'AvailableMemory', 'AverageTaskPickupDelay') {
-            $matchesForMetric = @($rules | Where-Object { "IntegrationRuntime$signal" -in $_.Criteria.MetricName })
+            $matchesForMetric = @($rules | Where-Object { Test-SHIRAlertMetric $_ $signal })
             $routed = @($matchesForMetric | Where-Object { Test-SHIRAlertReference $_ })
             Format-AuditRow "Alert/$signal" ($routed.Count -gt 0) "$($routed.Count) with action group / $($matchesForMetric.Count) candidates"
         }

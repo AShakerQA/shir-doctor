@@ -65,6 +65,21 @@ Describe 'Metric alert enablement and routing' {
             }
         }
 
+        It 'matches scalar metric names ordinally and counts each rule once across criteria' {
+            foreach ($invalid in "IntegrationRuntimeQ$([char]0x200b)ueueLength", @('IntegrationRuntimeQueueLength')) {
+                $alert.Criteria = @(@{MetricName='unrelated'}, @{MetricName=$invalid})
+                (Test-SHIRConfiguration rg f ir -Context $ctx).AlertRules.QueueLength | Should -Be NoDirectMatch
+                $row = Get-SHIRAudit $report $ctx | Where-Object Check -EQ 'Alert/QueueLength'
+                $row.State | Should -Be Review
+                $row.Detail | Should -Be '0 with action group / 0 candidates'
+            }
+            $alert.Criteria = @(@{MetricName='unrelated'}, @{MetricName='integrationruntimequeuelength'})
+            (Test-SHIRConfiguration rg f ir -Context $ctx).AlertRules.QueueLength | Should -Be Candidate
+            $alert.Criteria += @{MetricName='IntegrationRuntimeQueueLength'}
+            $row = Get-SHIRAudit $report $ctx | Where-Object Check -EQ 'Alert/QueueLength'
+            $row.Detail | Should -Be '1 with action group / 1 candidates'
+        }
+
         It 'keeps valid group references across action shapes and counts each rule once' {
             $alert.Actions = @(@{ActionGroupId=' '},@{ActionGroupId='private-group'},@{ActionGroupId='second'})
             foreach ($form in 'Actions','Action','ActionGroupId') {
@@ -78,7 +93,7 @@ Describe 'Metric alert enablement and routing' {
         }
 
         It 'does not report a candidate as routed when all its references are unusable' {
-            foreach ($invalid in $null, '', '  ', "$([char]0x200b)", $true, @('private-group'), @{}) {
+            foreach ($invalid in $null, '', '  ', "$([char]0x200b)", [char]::ConvertFromUtf32(0xe0001), $true, @('private-group'), @{}) {
                 $alert.Actions = @(@{ActionGroupId=$invalid},@{ActionGroupId=' '})
                 $row = Get-SHIRAudit $report $ctx | Where-Object Check -EQ 'Alert/QueueLength'
                 $row.State | Should -Be Review
