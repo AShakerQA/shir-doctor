@@ -18,6 +18,17 @@ $config.CodeCoverage.OutputPath = 'TestResults.xml'
 $config.CodeCoverage.CoveragePercentTarget = 95
 $result = Invoke-Pester -Configuration $config
 if ($result.Result -ne 'Passed' -or !$result.PassedCount -or $result.CodeCoverage.CoveragePercent -lt 95) { throw 'Test or coverage gate failed' }
+# An aggregate coverage percentage can hide an entirely untested command.
+$exercised = @{}
+foreach ($hit in $result.CodeCoverage.CommandsExecuted) {
+    if ($hit.Function) { $exercised[$hit.Function] = $true }
+}
+$untested = @($manifest.ExportedFunctions.Keys | Where-Object { !$exercised.ContainsKey($_) })
+if ($untested) { throw "Public commands without coverage: $($untested -join ', ')" }
+foreach ($miss in $result.CodeCoverage.CommandsMissed) {
+    if ($miss.Function -and !$exercised.ContainsKey($miss.Function)) { throw "Function without coverage: $($miss.Function)" }
+}
+Write-Output "Exercised all $($manifest.ExportedFunctions.Count) public commands and all instrumented functions."
 $target = "./dist/SHIRDoctor/$($manifest.Version)"
 if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force }
 New-Item -ItemType Directory -Path $target -Force | Out-Null
@@ -61,3 +72,5 @@ foreach ($entry in 'SHIRDoctor.psm1', 'SHIRDoctor.psd1') {
     }
     finally { Remove-Module -ModuleInfo $package -Force }
 }
+& pwsh -NoProfile -NonInteractive -File ./tests/fixtures/Test-PackagedAction.ps1 -Package $target
+if ($LASTEXITCODE -ne 0) { throw 'Packaged Action verification failed.' }

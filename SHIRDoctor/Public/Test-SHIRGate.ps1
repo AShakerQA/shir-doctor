@@ -11,23 +11,17 @@ function Test-SHIRGate {
         [switch]$AllowPartial,
         [switch]$StrictTelemetry
     )
-    if ($Report -is [array] -or (Test-SHIREvidenceConflict $Report.CollectionErrors) -or
-        (Test-SHIREvidenceConflict $Report.VM.CollectionErrors)) { return $false }
+    if ($Report -is [array] -or (Test-SHIRReportConflict $Report)) { return $false }
     $assessment = $Report.Assessment
-    if ($assessment -is [array] -or $assessment.Health -isnot [string] -or
-        (Test-SHIREvidenceConflict $assessment.Summary)) { return $false }
+    if ($assessment -is [array] -or $assessment.Health -isnot [string]) { return $false }
     if ($assessment.Health -cnotmatch '\A(?:Healthy|Warning)\z') { return $false }
-    if ($assessment.Missing -contains 'Node identity') { return $false }
     if ($assessment.Critical -or ($assessment.Health -eq 'Healthy' -and $assessment.Warnings)) { return $false }
     if ($StrictTelemetry -and ($assessment.Cautions -or $assessment.Missing)) { return $false }
 
     # Legacy assessments may omit Schema and Complete. Daily reports must declare both.
     $fields = if ($Report -is [Collections.IDictionary]) { $Report.psbase.Keys } else { $Report.PSObject.Properties.Name }
-    if ($fields -contains 'Schema') {
-        if ($Report.Schema -isnot [int] -and $Report.Schema -isnot [long]) { return $false }
-        if ($Report.Schema -notin 1, 2) { return $false }
-        if ($Report.Schema -eq 2 -and !(Test-SHIRDailyEvidence $Report)) { return $false }
-    }
+    if (!(Test-SHIRReportSchema $Report)) { return $false }
+    if ($Report.Schema -eq 2 -and !(Test-SHIRDailyEvidence $Report)) { return $false }
     if ($Report.Schema -ne 2 -and ($fields -contains 'Requested' -or
         ($fields -contains 'ModuleVersion' -and $fields -contains 'StartUtc'))) { return $false }
     if ($null -ne $Report.Complete -and $Report.Complete -isnot [bool]) { return $false }

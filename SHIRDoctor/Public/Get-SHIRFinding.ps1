@@ -25,7 +25,7 @@ function Get-SHIRFinding {
             Percent = $cpu.Min
             Minutes = $cpu.Samples
         } 'Compare with Azure Monitor and check local performance counters.'
-        if ($Report.Nodes.Count -eq 1 -and $null -ne $Report.VM.PeakCPU -and $cpu.Min -gt $Report.VM.PeakCPU) {
+        if ($Report.Nodes.Count -eq 1 -and (Test-SHIRCPUAgreement $Report) -and $null -ne $Report.VM.PeakCPU -and $cpu.Min -gt $Report.VM.PeakCPU) {
             Format-Finding SHIR003 Warning 'Runtime CPU exceeds mapped VM peak' @{
                 Runtime         = $cpu.Min
                 VM              = $Report.VM.PeakCPU
@@ -49,13 +49,13 @@ function Get-SHIRFinding {
             Minutes = $Report.Capacity.SustainedMinutes
         } 'Inspect concurrent work and schedule overlap before resizing.'
     }
-    $versions = @($Report.Nodes.Version | Where-Object { $_ } | Sort-Object -Unique)
-    if ($versions.Count -gt 1) {
+    $version = Get-SHIRVersionSummary $Report.Nodes
+    if ($version.Consistent -eq $false) {
         Format-Finding SHIR006 Advisory 'Different node versions' @{
-            Versions = $versions
+            Versions = $version.Versions
         } 'Check whether a rolling upgrade is in progress.'
     }
-    foreach ($violation in $Report.GuestViolations) {
+    foreach ($violation in Get-SHIRGuestViolation $Report) {
         $code = if ($violation.Signal -eq 'Memory') { 'VM001' } else { 'VM002' }
         Format-Finding $code Warning "$($violation.Signal) below $($violation.ThresholdMB) MB" $violation 'Check the current guest counter and the duration of low headroom.'
     }

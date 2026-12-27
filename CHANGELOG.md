@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.35.7
+
+- Resolve standalone fleet field names consistently across PowerShell and JSON. Reject ambiguous or unknown keys before reading a target.
+- Reconcile copy identity, time bounds, replayed attempts and throughput before crediting deliveries or displaying totals. Preserve independently verified factory outcomes.
+- Check conflicting telemetry, repeated VM measurements, hourly limits, pressure streaks and failover capacity before using saved reports for decisions.
+- Align worker version, VM identity, agent status and guest threshold checks. Keep partial Activity Log coverage visible and display threshold readings without rounding across the limit.
+
+Azure diagnostics remain read-only. Publication is manual.
+
 ## 2.35.6
 
 - Reconcile worker identities, VM power states and repeated metric blocks before assessing health. Keep job snapshot conflicts visible even when the worker list is empty.

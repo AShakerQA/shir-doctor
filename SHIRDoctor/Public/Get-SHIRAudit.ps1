@@ -51,14 +51,20 @@ function Get-SHIRAudit {
     if (!$Report.VMName) { return }
     $vm = "/subscriptions/$sub/resourceGroups/$($Report.VMResourceGroup)/providers/Microsoft.Compute/virtualMachines/$($Report.VMName)"
     try {
-        $size = (Invoke-SHIRRead Get-AzVM @{ResourceGroupName = $Report.VMResourceGroup; Name = $Report.VMName } $Context).HardwareProfile.VmSize
-        Format-AuditRow VMSize $(if ($size) { $true }) $size
+        $model = Invoke-SHIRRead Get-AzVM @{ResourceGroupName = $Report.VMResourceGroup; Name = $Report.VMName } $Context
+        if (!(Test-SHIRVMIdentity $model $Report.VMResourceGroup $Report.VMName $Context)) {
+            Format-AuditRow VMSize $null InvalidVMIdentity
+        }
+        else {
+            $size = $model.HardwareProfile.VmSize
+            if (Test-SHIRAttributionLabel $size) { Format-AuditRow VMSize $true $size }
+            else { Format-AuditRow VMSize $null $null }
+        }
     }
     catch { Format-AuditRow VMSize $null (Get-SHIRFailureCode $_) }
     try {
-        $agents = @(Invoke-SHIRRead Get-AzVMExtension @{ResourceGroupName = $Report.VMResourceGroup; VMName = $Report.VMName } $Context |
-                Where-Object { $_.ExtensionType -in 'AzureMonitorWindowsAgent', 'AzureMonitorLinuxAgent' -and $_.ProvisioningState -eq 'Succeeded' })
-        Format-AuditRow MonitorAgent ($agents.Count -gt 0) $agents.Count
+        $agent = Get-SHIRMonitorAgent $Report.VMResourceGroup $Report.VMName $Context
+        Format-AuditRow MonitorAgent $(if ($agent.State -ne 'Unknown') { $agent.Succeeded -gt 0 }) $agent.Succeeded
     }
     catch { Format-AuditRow MonitorAgent $null (Get-SHIRFailureCode $_) }
     try {

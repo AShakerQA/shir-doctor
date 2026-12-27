@@ -23,7 +23,7 @@ function Test-SHIRPolicy {
         switch ($key) {
             cpuWarningPercent {
                 $vm = $Report.VM
-                if ((Test-SHIRMeasurement $Report.Hours -Whole) -and $Report.Hours -ge 1 -and $Report.Hours -le 168 -and
+                if ((Test-SHIRCPUAgreement $Report) -and (Test-SHIRMeasurement $Report.Hours -Whole) -and $Report.Hours -ge 1 -and $Report.Hours -le 168 -and
                     (Test-SHIRMeasurement $vm.CPUSamples -Whole) -and $vm.CPUSamples -gt 0 -and $vm.CPUSamples -le 60 * $Report.Hours -and
                     (Test-SHIRMeasurement $vm.PeakCPU) -and $vm.PeakCPU -le 100) {
                     $covered = $vm.CPUSamples -ge (Get-SHIRMinimumSampleCount $Report.Hours) -and

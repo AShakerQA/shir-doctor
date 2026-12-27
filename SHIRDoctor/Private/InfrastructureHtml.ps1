@@ -165,17 +165,18 @@ function Format-SHIRPlanningSection($Report, $Detailed) {
     $capacity = $Report.Capacity
     $plan = $Report.Plan
     if (!$capacity -and !$plan) { return }
+    $slots = Get-SHIRSlotSummary $Report
     '<dl class="facts">'
     if ($capacity) {
         $state = $capacity.State -creplace '([a-z])([A-Z])', '$1 $2'
         "<div><dt>Queued pressure</dt><dd>$(Format-SHIRCell $state)</dd></div>"
-        "<div><dt>Online nodes</dt><dd>$(Format-SHIRCell $capacity.OnlineNodes)</dd></div>"
-        "<div><dt>Free slots now</dt><dd>$(Format-SHIRCell $capacity.AvailableSlots)</dd></div>"
+        "<div><dt>Online nodes</dt><dd>$(Format-SHIRCell $slots.OnlineNodes)</dd></div>"
+        "<div><dt>Free slots now</dt><dd>$(Format-SHIRCell $slots.AvailableSlots)</dd></div>"
     }
     if ($plan) {
-        $resilience = $plan.Resilience -creplace '([a-z])([A-Z])', '$1 $2'
+        $resilience = $slots.Resilience -creplace '([a-z])([A-Z])', '$1 $2'
         "<div><dt>Resilience</dt><dd>$(Format-SHIRCell $resilience)</dd></div>"
-        "<div><dt>Slots after largest loss</dt><dd>$(Format-SHIRCell $plan.SlotsAfterLargestLoss)</dd></div>"
+        "<div><dt>Slots after largest loss</dt><dd>$(Format-SHIRCell $slots.SlotsAfterLargestLoss)</dd></div>"
     }
     '</dl>'
     if ($capacity.Pressure -or $plan -or $capacity.Recommendations) {
@@ -186,7 +187,8 @@ function Format-SHIRPlanningSection($Report, $Detailed) {
                 LongestQueuedPressureMinutes = 'Longest streak (minutes)'
             })
         foreach ($tip in $capacity.Recommendations) {
-            if ($tip -like 'Review single-node*' -and $Report.Findings.RuleId -contains 'SHIR004') { continue }
+            if ($tip -like 'Review single-node*' -and ($slots.OnlineNodes -ne 1 -or $Report.Findings.RuleId -contains 'SHIR004')) { continue }
+            if ($tip -like 'All online job slots*' -and $slots.AvailableSlots -ne 0) { continue }
             if ($tip -like 'Review overlapping*' -and $Report.Findings.RuleId -contains 'SHIR005') { continue }
             "<p>$(Format-SHIRCell $tip)</p>"
         }

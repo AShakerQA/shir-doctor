@@ -77,6 +77,14 @@ function ConvertTo-SHIRRedactedSummary {
             if (!(Test-SHIRMeasurement $number -Whole)) { throw 'Invalid summary count.' }
             $summary[$key] = [long]$number
         }
+        # Preserve the useful independent counts while withholding any summary
+        # contradicted by supplied detail. Never include arbitrary source fields.
+        if (!(Test-SHIRWriteTotal $Report.Pipeline)) { $summary.Remove('SuccessfulCopies') }
+        if (!(Test-SHIRFactoryEvidence $Report.Pipeline -ReportEnd $Report.EndUtc) -or
+            $Report.Pipeline.FactoryFailures -gt $Report.Pipeline.FactoryRuns) {
+            $summary.Remove('FactoryRuns')
+            $summary.Remove('FactoryFailures')
+        }
     }
     switch ($Format) {
         Email { ConvertTo-SHIREmail -Summary $summary }

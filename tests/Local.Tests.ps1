@@ -2,6 +2,17 @@ Describe 'Local host diagnostic' {
     It 'does not attempt remote access from another OS' -Skip:$IsWindows {
         { Test-SHIRHost } | Should -Throw '*Windows*'
     }
+    It 'routes the requested window only to the local Windows collector' {
+        Mock Get-SHIRLocalSnapshot -ModuleName SHIRDoctor { @{Hours=$Hours} }
+        if ($IsWindows) {
+            (Test-SHIRHost -Hours 6).Hours | Should -Be 6
+            Should -Invoke Get-SHIRLocalSnapshot -ModuleName SHIRDoctor -Exactly -Times 1 -ParameterFilter { $Hours -eq 6 }
+        }
+        else {
+            { Test-SHIRHost -Hours 6 } | Should -Throw '*Windows*'
+            Should -Invoke Get-SHIRLocalSnapshot -ModuleName SHIRDoctor -Exactly -Times 0
+        }
+    }
     InModuleScope SHIRDoctor {
         It 'keeps unavailable, absent and zero separate' {
             (Read-LocalSignal Probe {throw 'private'}).State | Should -Be Unavailable

@@ -26,6 +26,38 @@ function Get-SHIRGuestThresholdResult {
     @{Gaps = $gaps; Breaches = $breaches; Violations = $violations}
 }
 
+function Get-SHIRGuestViolation($Report) {
+    # A standalone legacy finding may have only the violations. A daily
+    # report must prove each low using its selected floors and counters.
+    if ($null -eq $Report.Schema -and $null -eq $Report.ComparisonProfile -and
+        $null -eq $Report.Requested -and $null -eq $Report.Guest) {
+        foreach ($violation in $Report.GuestViolations) { if ($violation.Signal) { $violation } }
+        return
+    }
+    if (!$Report.Requested.Guest -or !$Report.ComparisonProfile) { return }
+    try { $limits = Get-SHIRGateLimit $Report }
+    catch { return }
+    (Get-SHIRGuestThresholdResult $Report $limits.MemoryMB $limits.DiskMB $limits.GuestVolumes).Violations
+}
+
+function Test-SHIRGuestViolation($Claims, $Observed) {
+    # Historical reports can omit the list or record only the signal.
+    if ($null -eq $Claims) { return $true }
+    if ($Claims -isnot [array] -or $Claims.Count -ne $Observed.Count) { return $false }
+    $expected = @{}
+    foreach ($row in $Observed) { $expected[$row.Signal] = $row }
+    foreach ($claim in $Claims) {
+        if ($claim -is [array] -or $claim.Signal -isnot [string] -or !$expected.ContainsKey($claim.Signal)) { return $false }
+        $row = $expected[$claim.Signal]
+        $expected.Remove($claim.Signal)
+        $fields = @(Get-SHIRFieldName $claim)
+        foreach ($key in 'ThresholdMB','MinimumMB') {
+            if ($fields -contains $key -and (!(Test-SHIRMeasurement $claim.$key) -or $claim.$key -ne $row.$key)) { return $false }
+        }
+    }
+    return $true
+}
+
 function Add-SHIRComponentHealth {
     param($Report, $MemoryMB, $DiskMB, $Volumes)
     $assessment = $Report.Assessment

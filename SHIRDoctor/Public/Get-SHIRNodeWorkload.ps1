@@ -22,8 +22,8 @@ function Get-SHIRNodeWorkload {
         $Nodes = @(Get-SHIRNode $ResourceGroupName $DataFactoryName $IntegrationRuntimeName $Context)
     }
     $mapping = Resolve-SHIRNodeMapping $Nodes $NodeVMMap
-    $endTime = Get-SHIRMinute $End
-    $query = Get-SHIRWindow $endTime $LookbackHours
+    $query = Get-SHIRWindow $End $LookbackHours
+    $endTime = $query.EndTime
     $query.ResourceId = "/subscriptions/$($Context.Subscription.Id)/resourceGroups/$ResourceGroupName/providers/Microsoft.DataFactory/factories/$DataFactoryName"
     $total = Get-SHIRJobTotal $Nodes
     foreach ($node in $Nodes) {

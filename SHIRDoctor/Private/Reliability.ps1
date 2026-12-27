@@ -27,7 +27,7 @@ function Get-SHIRScorecard($Report, $Objectives) {
         DeliverySuccess = @(
             @($delivery | Where-Object Status -EQ Succeeded).Count
             @($delivery | Where-Object Status -EQ Failed).Count
-            (!$pipeline -or $pipeline.Incomplete)
+            (!$pipeline -or $pipeline.Incomplete -or !(Test-SHIRFactoryEvidence $pipeline -CheckCopies -ReportEnd $Report.EndUtc))
         )
         ServiceLevels = @(
             @($Report.ServiceLevels | Where-Object State -EQ Met).Count

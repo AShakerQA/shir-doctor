@@ -123,9 +123,9 @@ function Format-SHIRAttention($Report, $Detailed) {
         foreach ($finding in $Report.Findings) {
             $evidence = $finding.Evidence
             $detail = switch ($finding.RuleId) {
-                'SHIR001' { "Runtime CPU stayed at $(Format-SHIRCell $evidence.Percent)% for $(Format-SHIRCell $evidence.Minutes) minutes" }
+                'SHIR001' { "Runtime CPU stayed at $(Format-SHIRCell $evidence.Percent -Exact)% for $(Format-SHIRCell $evidence.Minutes) minutes" }
                 'SHIR002' { "$(Format-SHIRCell $evidence.Rejected) rejected memory samples" }
-                'SHIR003' { "Runtime $(Format-SHIRCell $evidence.Runtime)% vs VM peak $(Format-SHIRCell $evidence.VM)%" }
+                'SHIR003' { "Runtime $(Format-SHIRCell $evidence.Runtime -Exact)% vs VM peak $(Format-SHIRCell $evidence.VM -Exact)%" }
                 'DATA001' { "Incomplete: $(Format-SHIRCell ($gaps -join ', '))" }
                 default { Format-SHIRCell $finding.Title }
             }

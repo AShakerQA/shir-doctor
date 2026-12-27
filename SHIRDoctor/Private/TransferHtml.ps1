@@ -20,9 +20,9 @@ function Format-SHIRTransferSummary($Pipeline) {
             Bytes     = 'Observed writes'
         })
     $metrics = @(
-        if ($null -ne $Pipeline.WeightedBytesPerSecond) { "Weighted write rate $(Format-SHIRSize $Pipeline.WeightedBytesPerSecond)/s" }
+        if ($null -ne $Pipeline.WeightedBytesPerSecond -and (Test-SHIRWriteRate $Pipeline)) { "Weighted write rate $(Format-SHIRSize $Pipeline.WeightedBytesPerSecond)/s" }
         if (Test-SHIRCopyPercentile $Pipeline Seconds $Pipeline.P95CopySeconds) { "P95 copy $(Format-SHIRCell $Pipeline.P95CopySeconds) s" }
-        if ($null -ne $Pipeline.P95QueueSeconds -and (Test-SHIRQueuePercentile $Pipeline)) { "P95 queue $(Format-SHIRCell $Pipeline.P95QueueSeconds) s" }
+        if ($null -ne $Pipeline.P95QueueSeconds -and (Test-SHIRQueuePercentile $Pipeline)) { "P95 queue $(Format-SHIRCell $Pipeline.P95QueueSeconds -Exact) s" }
     )
     if ($metrics) { "<p class='note'>$($metrics -join ' &middot; ')</p>" }
     if ($rows.Role -contains 'Unclassified') {
@@ -77,10 +77,10 @@ function Format-SHIRCopyDetail($Copy, $Window, $DailyCPUWarning) {
         "<dd class='note'>$exact bytes</dd>"
     }
     '</div>'
-    if ($null -ne $Copy.FilesWritten) { "<div><dt>Files</dt><dd>$(Format-SHIRCell $Copy.FilesWritten)</dd></div>" }
-    if ($null -ne $Copy.Seconds) { "<div><dt>Copy</dt><dd>$(Format-SHIRCell $Copy.Seconds) s</dd></div>" }
-    if ($null -ne $Copy.QueueSeconds) { "<div><dt>Queue</dt><dd>$(Format-SHIRCell $Copy.QueueSeconds) s</dd></div>" }
-    if ($null -ne $Copy.KBps) { "<div><dt>Throughput</dt><dd>$(Format-SHIRCell $Copy.KBps) KB/s</dd></div>" }
+    if (Test-SHIRMeasurement $Copy.FilesWritten -Whole) { "<div><dt>Files</dt><dd>$(Format-SHIRCell $Copy.FilesWritten)</dd></div>" }
+    if (Test-SHIRMeasurement $Copy.Seconds) { "<div><dt>Copy</dt><dd>$(Format-SHIRCell $Copy.Seconds) s</dd></div>" }
+    if (Test-SHIRMeasurement $Copy.QueueSeconds) { "<div><dt>Queue</dt><dd>$(Format-SHIRCell $Copy.QueueSeconds -Exact) s</dd></div>" }
+    if (Test-SHIRMeasurement $Copy.KBps) { "<div><dt>Throughput</dt><dd>$(Format-SHIRCell $Copy.KBps) KB/s</dd></div>" }
     if ($Window) {
         "<div><dt>Paired VM minutes</dt><dd>$(Format-SHIRCell $Window.Matched) / $(Format-SHIRCell $Window.Minutes)</dd></div>"
         # Rounding a reading up to the threshold can contradict its label.

@@ -82,7 +82,7 @@ Use Export-SHIRReport -Format Html for standalone output. Send-SHIRDigest takes 
 
 ## Invoke-SHIRFleetReport
 
-Pass an array of hashtables with Environment, Context, SubscriptionId, ResourceGroupName, DataFactoryName, IntegrationRuntimeName and optional VMName / VMResourceGroup / VMCPUWarning. Each supplied Az context must match its subscription. ThrottleLimit defaults to 1, up to 8. Results include per-environment peak queue depth and status for comparison. Use ConvertTo-Json -Depth 16 on the combined output.
+Pass an array of hashtables with Environment, Context, SubscriptionId, ResourceGroupName, DataFactoryName, IntegrationRuntimeName and optional VMName / VMResourceGroup / VMCPUWarning. Each supplied Az context must match its subscription. Standalone fleet field names accept any ASCII letter case, including when read via `ConvertFrom-Json -AsHashtable`. Unknown or duplicate keys are rejected. Supply a VM name with any VM resource group. Use an integer VM CPU warning from 1 to 100. The daily report’s separate `-FleetTargets` JSON contract retains its exact field names. ThrottleLimit defaults to 1, up to 8. Results include per-environment peak queue depth and status for comparison. Use ConvertTo-Json -Depth 16 on the combined output.
 
 Parallel checks use a separate PowerShell runspace for each concurrent request. If a worker cannot load the module or collect a report, its target remains in the results with `Unknown` health and a null report. Offline tests exercise distinct synthetic contexts and isolated failures. Verify session behaviour with your installed Az versions before increasing the limit. The daily Action collects its fleet targets sequentially.
 
@@ -116,12 +116,12 @@ For a 2.x upgrade, run the new commit in Report mode first. Compare the same UTC
 
 ## Verification and packaging
 
-Run `./verify.ps1` from the repository root with Git, Pester 5.7.1 and PSScriptAnalyzer 1.24.0. CI checks the manifest, changelog, static analysis, 95% command coverage and the public exports of both packaged entry points. The Linux job runs in the America/Los_Angeles time zone to catch UTC conversion regressions. Packaging writes `dist/SHIRDoctor`. Tests use local fixtures.
+Run `./verify.ps1` from the repository root with Git, Pester 5.7.1 and PSScriptAnalyzer 1.24.0. CI checks the manifest, changelog, static analysis, 95% command coverage and the public exports of both packaged entry points. It also checks that every public command and every named function tracked by coverage ran. An offline Action test verifies delivery, policy, gate status and outputs against the staged module for copies before, at and after the cutoff. The Linux job runs in the America/Los_Angeles time zone to catch UTC conversion regressions. Packaging writes `dist/SHIRDoctor`. Tests use local fixtures.
 
 ### Manual Gallery publication
 
-1. Verify the reviewed merge commit on `main` and create its matching tag, such as `v2.35.6`. Lightweight and annotated tags both work.
-2. Dispatch [Publish SHIRDoctor](../.github/workflows/publish.yml) on `main` with `expected_version` set to `2.35.6` for this version. The workflow requires the dispatch commit, checkout and tag commit to agree and checks the manifest version before building.
+1. Verify the reviewed merge commit on `main` and create its matching tag, such as `v2.35.7`. Lightweight and annotated tags both work.
+2. Dispatch [Publish SHIRDoctor](../.github/workflows/publish.yml) on `main` with `expected_version` set to `2.35.7` for this version. The workflow requires the dispatch commit, checkout and tag commit to agree and checks the manifest version before building.
 3. If `main` has moved beyond the tag, stop and prepare a new reviewed version. Keep published tags immutable. The workflow publishes to PowerShell Gallery only. GitHub releases and Marketplace listings remain separate.
 
 For optional browser checks, run `python tests/report_layout.py` and `python tests/email_layout.py` in a development environment with Python Playwright, its Chromium browser and PowerShell installed. These checks cover offline rendering, keyboard controls, print styles, email contrast fallbacks and page widths from 320 to 1280 pixels. The module and action do not depend on Python.

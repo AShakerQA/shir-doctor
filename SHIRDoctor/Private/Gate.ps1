@@ -14,6 +14,7 @@ function Test-SHIRPipelineWindow($Report) {
     # Older summaries can omit both bounds. If supplied, they must describe
     # the same instants as the enclosing report, even after a JSON round trip.
     $pipeline = $Report.Pipeline
+    if (!(Test-SHIRPipelineBasis $pipeline)) { return $false }
     $keys = if ($pipeline -is [Collections.IDictionary]) { $pipeline.psbase.Keys } else { $pipeline.PSObject.Properties.Name }
     if ($keys -notcontains 'WindowStart' -and $keys -notcontains 'WindowEnd') { return $true }
     $start = ConvertTo-SHIRUtcDate $pipeline.WindowStart
@@ -52,6 +53,7 @@ function Test-SHIRGateContract($Report) {
             'Nodes', 'VM', 'Assessment', 'Pipeline', 'Guest', 'Gaps', 'Complete', 'PolicyResults',
             'Capacity', 'Trends', 'NodeWorkload', 'PolicyThresholds'
         )
+        if ($Report.Timeline.Errors -and ($data.Complete -or $data.Gaps -notcontains 'Activity log')) { return $false }
         if ($null -ne $data.Pipeline) {
             $counts = 'FactoryRuns', 'FactoryFailures', 'RunsSelected', 'RunsInspected', 'RunsNotSelected', 'RunsFailedToInspect'
             $outcomes = 'FactorySucceeded', 'FactoryCancelled', 'FactoryInProgress'
@@ -115,6 +117,16 @@ function Test-SHIREvidenceConflict($Issues) {
     return $false
 }
 
+function Test-SHIRReportConflict($Report) {
+    # A caller may gate only Test-SHIRHealth's assessment. Never allow
+    # discarding the full report to turn a contradiction into a partial pass.
+    $assessment = $Report.Assessment
+    return $assessment.VMConflict -or $assessment.Missing -contains 'Node identity' -or
+        $Report.Nodes.JobError -contains 'InvalidNodeIdentity' -or
+        (Test-SHIREvidenceConflict $Report.CollectionErrors) -or (Test-SHIREvidenceConflict $Report.VM.CollectionErrors) -or
+        (Test-SHIREvidenceConflict $assessment.Summary)
+}
+
 function Test-SHIRVMMemory($Memory, $Maximum) {
     # Memory is optional. Supplied samples must fit the same minute window as CPU and I/O.
     if ($null -eq $Memory) { return $true }
@@ -153,20 +165,40 @@ function Test-SHIRVMCPUProfile($VM) {
         (Test-SHIRMeanRange $VM.AverageCPU $low $high))
 }
 
-function Test-SHIRSharedVM($Report, $Mapped) {
+function Test-SHIRSharedVM($Report, $Mapped, [switch]$CPUOnly) {
     $primary = $Report.VM
-    if (![string]::Equals($Mapped.Power, $primary.Power, [StringComparison]::OrdinalIgnoreCase)) { return $false }
+    if (!$CPUOnly -and ![string]::Equals($Mapped.Power, $primary.Power, [StringComparison]::OrdinalIgnoreCase)) { return $false }
     # Starting in 2.35, both sections use the same read, including failed reads.
-    if ([version]$Report.ModuleVersion -lt [version]'2.35') { return $true }
+    if ($null -ne $Report.ModuleVersion) {
+        $version = $null
+        if (![version]::TryParse($Report.ModuleVersion, [ref]$version)) { return $false }
+        if ($version -lt [version]'2.35') { return $true }
+    }
+    if (!$Mapped -or (Test-SHIREvidenceConflict $Mapped.CollectionErrors)) { return $false }
     foreach ($field in 'CPUSamples', 'PeakCPU', 'P95CPU', 'AverageCPU') {
+        if ($null -ne $Mapped.$field -and !(Test-SHIRMeasurement $Mapped.$field)) { return $false }
         if ($Mapped.$field -ne $primary.$field) { return $false }
     }
+    if (($Mapped.CollectionErrors.Metric -contains 'Percentage CPU') -ne
+        ($primary.CollectionErrors.Metric -contains 'Percentage CPU')) { return $false }
+    if ($CPUOnly) { return $true }
     foreach ($field in 'Samples', 'MinBytes', 'MeanBytes') {
         if ($Mapped.AvailableMemory.$field -ne $primary.AvailableMemory.$field) { return $false }
     }
     foreach ($counter in 'Disk Read Bytes', 'Disk Write Bytes', 'Network In Total', 'Network Out Total') {
         if ($Mapped.IO.$counter.Samples -ne $primary.IO.$counter.Samples -or
             $Mapped.IO.$counter.Bytes -ne $primary.IO.$counter.Bytes) { return $false }
+    }
+    return $true
+}
+
+function Test-SHIRCPUAgreement($Report) {
+    # The policy, historical comparisons and current dashboard all use
+    # primary VM CPU. A conflicting copy cannot support that measurement.
+    if ($Report.Assessment.VMConflict -or (Test-SHIREvidenceConflict $Report.VM.CollectionErrors)) { return $false }
+    foreach ($row in $Report.NodeWorkload) {
+        if ($row.VMName -and $row.VMName -eq $Report.VMName -and
+            !(Test-SHIRSharedVM $Report $row.VM -CPUOnly)) { return $false }
     }
     return $true
 }
@@ -311,7 +343,9 @@ function Test-SHIRHostEvidence($Report, $Minimum, $Limits) {
         $result = Get-SHIRGuestThresholdResult $Report $Limits.MemoryMB $Limits.DiskMB $Limits.GuestVolumes
         foreach ($gap in $result.Gaps) { if ($Report.Gaps -cnotcontains $gap) { return $false } }
         if ($Report.Assessment.Health -eq 'Healthy' -and $result.Breaches) { return $false }
+        if (!(Test-SHIRGuestViolation $Report.GuestViolations $result.Violations)) { return $false }
     }
+    elseif ($Report.GuestViolations -and $Report.ComparisonProfile) { return $false }
     return $true
 }
 
@@ -395,6 +429,7 @@ function Test-SHIRPolicyEvidence($Report, $Limits) {
 function Test-SHIRDailyEvidence($Report) {
     if ($Report.Complete -isnot [bool] -or $Report.Gaps -isnot [array]) { return $false }
     if ($Report.Assessment.Summary -isnot [array] -or $Report.Nodes -isnot [array]) { return $false }
+    if (Test-SHIRReportConflict $Report) { return $false }
     if (!(Test-SHIRGateContract $Report)) { return $false }
     foreach ($field in 'Critical', 'Warnings', 'Missing', 'Cautions') {
         $items = $Report.Assessment.$field
@@ -423,9 +458,10 @@ function Test-SHIRDailyEvidence($Report) {
         $minimum = Get-SHIRMinimumSampleCount $Report.Hours
         $limits = Get-SHIRGateLimit $Report
         if (!(Test-SHIRRuntimeEvidence $Report $minimum $limits)) { return $false }
+        if (!(Test-SHIRSlotEvidence $Report)) { return $false }
         if (!(Test-SHIRHourlyEvidence $Report)) { return $false }
         if ($Report.Requested.Capacity -and $Report.ComparisonProfile -and $Report.Capacity.State -ne 'Unknown' -and
-            !(Test-SHIRBriefCapacity $Report $limits.CpuPercentage)) { return $false }
+            !(Test-SHIRPressureEvidence $Report $limits.CpuPercentage)) { return $false }
         if (!(Test-SHIRHostEvidence $Report $minimum $limits)) { return $false }
         return Test-SHIRPolicyEvidence $Report $limits
     }

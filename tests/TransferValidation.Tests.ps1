@@ -168,19 +168,22 @@ Describe 'Shared transfer decisions from collection through export' {
     }
 
     It 'fits both supplied durations inside a compatible interval when timestamps are missing' {
+        $copy.Output.copyDuration = 30
         foreach ($field in 'Seconds','QueueSeconds') {
             $p = Get-SHIRPipelinePerformance @options -ActivityRoles $roles
             $report.Pipeline = $p
             $p.Copies[0].EndUtc = $null
-            $p.Copies[0].Seconds = $p.Copies[0].QueueSeconds = 30
-            $p.P95CopySeconds = 30
             $span = $p.RunBreakdowns[0].Intervals[0]
             $span.EndUtc = $day.AddSeconds(29.5)
             $span.Seconds = 29.5
             (Get-SHIRServiceLevel $p $rule).State | Should -Be Met
             Test-SHIRGate $report -StrictTelemetry | Should -BeTrue
             $p.Copies[0].$field = 31
-            if ($field -eq 'Seconds') { $p.P95CopySeconds = 31 } else { $p.P95QueueSeconds = 31 }
+            if ($field -eq 'Seconds') {
+                $p.P95CopySeconds = 31
+                $p.WeightedBytesPerSecond = $p.Copies[0].Bytes / 31
+            }
+            else { $p.P95QueueSeconds = 31 }
             (Get-SHIRServiceLevel $p $rule).State | Should -Be Unknown
             Test-SHIRGate $report -AllowPartial | Should -BeFalse
         }
