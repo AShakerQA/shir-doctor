@@ -237,8 +237,8 @@ $lines | Add-Content -LiteralPath $env:GITHUB_OUTPUT
         '<details><summary>Collected evidence</summary>'
         ''
     }
-    if (!$report.Nodes -or $report.Assessment.Missing -contains 'Node status') { 'Online node count unavailable.' }
-    else { "Nodes online: $(@($report.Nodes | Where-Object { $_.Status -is [string] -and 'Online'.Equals($_.Status, [StringComparison]::OrdinalIgnoreCase) }).Count) / $($report.Nodes.Count)" }
+    if ($null -eq $report.Components.OnlineNodes) { 'Online node count unavailable.' }
+    else { "Nodes online: $(Format-ActionNumber $report.Components.OnlineNodes) / $($report.Nodes.Count)" }
     if (!$redact) {
         if ($report.VM) { "Peak VM CPU (%): $($report.VM.PeakCPU)" }
         if ($report.Pipeline) { "Factory failures: $($report.Pipeline.FactoryFailures) / $($report.Pipeline.FactoryRuns)" }

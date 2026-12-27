@@ -39,9 +39,7 @@ function Get-SHIRCopyWindow {
                     if ($null -eq $minMB -or $mb -lt $minMB) { $minMB = $mb }
                 }
                 if ($matched -eq $minutes) {
-                    $signal = if ($peak -ge $CPUWarning -and $minMB -lt $MemoryFloorMB) { 'CPUAndMemory' }
-                    elseif ($peak -ge $CPUWarning) { 'HighCPU' }
-                    elseif ($minMB -lt $MemoryFloorMB) { 'LowMemory' } else { 'NoThresholdCrossed' }
+                    $signal = Get-SHIRCopySignal $peak $minMB $CPUWarning $MemoryFloorMB
                 }
             }
         }

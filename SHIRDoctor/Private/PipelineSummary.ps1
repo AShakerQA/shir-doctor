@@ -14,6 +14,17 @@ function Get-SHIRActivityKey($RunId, $Activity) {
     "$RunId/$id/$([int]$attempt)"
 }
 
+function Test-SHIRCopyInterval($Start, $Finish, $ParentStart, $ParentEnd) {
+    # Inclusive parent bounds, independent of the factory's LastUpdated window.
+    # Check a lone endpoint too. Older summaries can omit either or both times.
+    if ($Start -and $Finish -and $Finish -lt $Start) { return $false }
+    foreach ($stamp in $Start, $Finish) {
+        if ($stamp -and (($ParentStart -and $stamp -lt $ParentStart) -or
+            ($ParentEnd -and $stamp -gt $ParentEnd))) { return $false }
+    }
+    return $true
+}
+
 function Test-SHIRCopyEvidence($Copy, $Parent, $Seen, [switch]$WithoutParent) {
     # Copy intervals may extend beyond the factory update window.
     $start = $Copy.StartUtc
@@ -26,7 +37,17 @@ function Test-SHIRCopyEvidence($Copy, $Parent, $Seen, [switch]$WithoutParent) {
         $finish = ConvertTo-SHIRUtcDate $finish
         if (!$finish) { return $false }
     }
-    if ($start -and $finish -and $finish -lt $start) { return $false }
+    $begin = $Parent.Start
+    $end = $Parent.End
+    if ($null -ne $begin -and ($begin -isnot [datetime] -or $begin.Kind -eq 'Local')) {
+        $begin = ConvertTo-SHIRUtcDate $begin
+        if (!$begin) { return $false }
+    }
+    if ($null -ne $end -and ($end -isnot [datetime] -or $end.Kind -eq 'Local')) {
+        $end = ConvertTo-SHIRUtcDate $end
+        if (!$end) { return $false }
+    }
+    if (!(Test-SHIRCopyInterval $start $finish $begin $end)) { return $false }
     if ($WithoutParent) { return $true }
     if (!$Parent -or ($null -ne $Copy.RunStatus -and ![object]::Equals($Parent.Status, $Copy.RunStatus)) -or
         ($null -ne $Copy.Pipeline -and ![object]::Equals($Parent.Pipeline, $Copy.Pipeline))) { return $false }
@@ -51,7 +72,46 @@ function Test-SHIRRunCount($Pipeline, $Counts, [switch]$AllowMissing) {
     return $true
 }
 
-function Test-SHIRFactoryEvidence($Pipeline, [switch]$CheckCopies, $ReportEnd) {
+function Test-SHIRInspectionEvidence($Pipeline, [switch]$RequireCounts) {
+    if (!$Pipeline -or $Pipeline.InspectionErrors.InvalidCopyTime -or $Pipeline.InspectionErrors.InvalidActivityType) { return $false }
+    $keys = if ($Pipeline -is [Collections.IDictionary]) { $Pipeline.psbase.Keys } else { $Pipeline.PSObject.Properties.Name }
+    if (($RequireCounts -or $keys -contains 'Incomplete') -and $Pipeline.Incomplete -isnot [bool]) { return $false }
+    if (!$Pipeline.Incomplete -and $null -ne $Pipeline.InspectionErrors) {
+        $errors = $Pipeline.InspectionErrors
+        $reasons = if ($errors -is [Collections.IDictionary]) { $errors.psbase.Keys } else { $errors.PSObject.Properties.Name }
+        foreach ($reason in $reasons) {
+            if (!(Test-SHIRMeasurement $errors.$reason -Whole) -or $errors.$reason -ne 0) { return $false }
+        }
+    }
+    # Older standalone summaries may have no inspection counters. Once reported,
+    # reconcile the whole set before accepting a claim of complete coverage.
+    $inspection = 'RunsSelected', 'RunsInspected', 'RunsNotSelected', 'RunsFailedToInspect'
+    $hasCounts = $RequireCounts
+    foreach ($key in $inspection) {
+        if ($keys -contains $key) { $hasCounts = $true; break }
+    }
+    if (!$hasCounts) { return $true }
+    foreach ($key in $inspection + 'FactoryRuns') {
+        if (!(Test-SHIRMeasurement $Pipeline.$key -Whole)) { return $false }
+    }
+    # The evidence budget can stop collection early, never above the requested cap.
+    if ($keys -contains 'MaxRuns' -and (!(Test-SHIRMeasurement $Pipeline.MaxRuns -Whole) -or
+        $Pipeline.MaxRuns -lt 1 -or $Pipeline.MaxRuns -gt 5000 -or $Pipeline.RunsSelected -gt $Pipeline.MaxRuns)) { return $false }
+    $classified = 0
+    foreach ($key in 'FactoryFailures', 'FactorySucceeded', 'FactoryInProgress', 'FactoryCancelled') {
+        if ($keys -notcontains $key -and !($RequireCounts -and $key -eq 'FactoryFailures')) { continue }
+        if (!(Test-SHIRMeasurement $Pipeline.$key -Whole)) { return $false }
+        $classified += $Pipeline.$key
+    }
+    if ($classified -gt $Pipeline.FactoryRuns -or
+        $Pipeline.RunsSelected + $Pipeline.RunsNotSelected -ne $Pipeline.FactoryRuns -or
+        $Pipeline.RunsInspected + $Pipeline.RunsFailedToInspect -ne $Pipeline.RunsSelected -or
+        ($Pipeline.Copies.Count -and !$Pipeline.RunsInspected)) { return $false }
+    if (!$Pipeline.Incomplete -and ($Pipeline.RunsNotSelected -or $Pipeline.RunsFailedToInspect)) { return $false }
+    return $true
+}
+
+function Test-SHIRFactoryEvidence($Pipeline, [switch]$CheckCopies, $ReportEnd, [switch]$RequireCounts) {
     if (!$Pipeline -or $Pipeline.InspectionErrors.InvalidRunStatus) { return $false }
     $runs = $Pipeline.ObservedRuns
     $byId = @{}
@@ -77,25 +137,61 @@ function Test-SHIRFactoryEvidence($Pipeline, [switch]$CheckCopies, $ReportEnd) {
         if (!(Test-SHIRRunCount $Pipeline $counts)) { return $false }
     }
     if (!$CheckCopies) { return $true }
+    return Test-SHIRCopySet $Pipeline $byId -RequireCounts:$RequireCounts
+}
+
+function Test-SHIRCopySet($Pipeline, $ById, $Deliveries, [switch]$RequireCounts) {
+    if (!(Test-SHIRInspectionEvidence $Pipeline -RequireCounts:$RequireCounts)) { return $false }
     # Legacy summaries may omit runs or include only queue measurements.
+    $hasRuns = $null -ne $Pipeline.ObservedRuns
+    $keys = if ($Pipeline -is [Collections.IDictionary]) { $Pipeline.psbase.Keys } else { $Pipeline.PSObject.Properties.Name }
+    # A historical aggregate with no copy list has no rows to reconcile.
+    if (!$RequireCounts -and $null -eq $Deliveries -and $keys -notcontains 'Copies') { return $true }
+    $hasTotals = $keys -contains 'SuccessfulCopies' -or $keys -contains 'FailedCopies'
+    $totals = $Pipeline.TransferTotals
+    $files = $totals.FilesWritten
+    if ($null -ne $totals -and $null -eq $files) {
+        $fields = if ($totals -is [Collections.IDictionary]) { $totals.psbase.Keys } else { $totals.PSObject.Properties.Name }
+        if ($fields -contains 'FilesWritten') { return $false }
+    }
     $counts = @{}
     $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    $hasTotals = $null -ne $Pipeline.SuccessfulCopies -or $null -ne $Pipeline.FailedCopies
+    $observed = 0
+    $total = 0.0
     foreach ($copy in $Pipeline.Copies) {
-        if ($null -eq $runs -and ($null -ne $copy.StartUtc -or $null -ne $copy.EndUtc) -and
+        if (!$hasRuns -and ($null -ne $copy.StartUtc -or $null -ne $copy.EndUtc) -and
             !(Test-SHIRCopyEvidence $copy -WithoutParent)) { return $false }
-        if ($null -eq $runs -and !$hasTotals -and $null -eq $copy.Status) { continue }
+        if (!$hasRuns -and !$hasTotals -and $null -eq $files -and $null -eq $copy.Status) { continue }
         if ($copy.Status -isnot [string] -or [array]::IndexOf($script:shirCopyStates, $copy.Status) -lt 0) { return $false }
         $counts[$copy.Status]++
-        if ($null -eq $runs) { continue }
-        if ($copy.RunId -isnot [string] -and $copy.RunId -isnot [guid]) { return $false }
-        $parent = $byId[[string]$copy.RunId]
-        if (!(Test-SHIRCopyEvidence $copy $parent $seen)) { return $false }
+        if ($hasRuns) {
+            # Standalone schedules also support integer run IDs.
+            if ($copy.RunId -isnot [string] -and $copy.RunId -isnot [guid] -and
+                !($null -ne $Deliveries -and ($copy.RunId -is [int] -or $copy.RunId -is [long]))) { return $false }
+            $id = [string]$copy.RunId
+            if (!(Test-SHIRCopyEvidence $copy $ById[$id] $seen)) { return $false }
+        }
+        if ($copy.Status -ne 'Succeeded') { continue }
+        # TransferTotals spans every successful attributed copy, including archives.
+        if ($null -ne $files -and $null -ne $copy.FilesWritten) {
+            if (![SHIRMeasurement]::IsValid($copy.FilesWritten, $true)) { return $false }
+            $observed++
+            $total += $copy.FilesWritten
+        }
+        if ($null -ne $Deliveries -and $hasRuns -and 'Delivery'.Equals($copy.Role)) {
+            if (!$Deliveries.ContainsKey($id)) { $Deliveries[$id] = [Collections.Generic.List[object]]::new() }
+            $Deliveries[$id].Add($copy)
+        }
     }
     foreach ($key in 'SuccessfulCopies','FailedCopies') {
-        if ($null -eq $Pipeline.$key) { continue }
+        if ($keys -notcontains $key) { continue }
         $status = if ($key -eq 'SuccessfulCopies') { 'Succeeded' } else { 'Failed' }
         if (!(Test-SHIRMeasurement $Pipeline.$key -Whole) -or $Pipeline.$key -ne [int]$counts[$status]) { return $false }
+    }
+    if ($null -ne $files) {
+        if (!(Test-SHIRMeasurement $files.Observed -Whole) -or $files.Observed -ne $observed) { return $false }
+        if (!$observed) { return $null -eq $files.Total }
+        if (!(Test-SHIRMeasurement $files.Total -Whole) -or $files.Total -ne $total) { return $false }
     }
     return $true
 }
@@ -127,8 +223,10 @@ function ConvertTo-SHIRCopyObservation {
     if ($invalid) { $status = $null }
     $startUtc = ConvertTo-SHIRUtcDate $activity.ActivityRunStart
     $endUtc = ConvertTo-SHIRUtcDate $activity.ActivityRunEnd
-    if (($null -ne $activity.ActivityRunStart -and !$startUtc) -or ($null -ne $activity.ActivityRunEnd -and !$endUtc) -or
-        ($startUtc -and $endUtc -and $endUtc -lt $startUtc)) { $invalid = $true }
+    $invalidTime = ($null -ne $activity.ActivityRunStart -and !$startUtc) -or ($null -ne $activity.ActivityRunEnd -and !$endUtc)
+    if (!(Test-SHIRCopyInterval $startUtc $endUtc $Run.RunStart $Run.RunEnd) -or ($invalidTime -and $status -eq 'Succeeded')) {
+        return @{Incomplete = $true; InvalidTime = $true; Copy = $null}
+    }
     $values = @{
         BytesRead    = $details.dataRead
         FilesRead    = $details.filesRead
@@ -164,7 +262,7 @@ function ConvertTo-SHIRCopyObservation {
             Status       = $status
             FailureType  = $failureType
         })
-    @{Incomplete = $invalid; Copy = $copy}
+    @{Incomplete = ($invalid -or $invalidTime); InvalidTime = $invalidTime; Copy = $copy}
 }
 
 function Test-SHIRActivityReplay($First, $Next) {
@@ -247,7 +345,10 @@ function Get-SHIRPipelineSummary {
     $incomplete = $runs.Count -gt $MaxRuns -or $codes.Count -gt 0
     $selected = 0
     $remaining = 20000
-    $copies = @(foreach ($run in $runs | Sort-Object LastUpdated -Descending | Select-Object -First $MaxRuns) {
+    # A stable time sort preserves ordinal run ID order for ties (including nulls).
+    [string[]]$ids = @($byId.Keys)
+    [array]::Sort($ids, [StringComparer]::Ordinal)
+    $copies = @(foreach ($run in $byId[$ids] | Sort-Object LastUpdated -Descending -Stable | Select-Object -First $MaxRuns) {
             if (!$remaining) {
                 $codes['EvidenceLimit']++
                 $incomplete = $true
@@ -280,7 +381,12 @@ function Get-SHIRPipelineSummary {
                     ($null -ne $activity.PipelineName -and ![object]::Equals($activity.PipelineName, $run.PipelineName))) {
                     throw [IO.InvalidDataException]::new('Conflicting activity parent.')
                 }
-                $observation = if ($activity.ActivityType -eq 'Copy') {
+                $type = $activity.ActivityType
+                $observation = if ($type -isnot [string] -or !$type.Trim() -or $type -match '[\p{Cc}\p{Cf}]') {
+                    $codes['InvalidActivityType']++
+                    $incomplete = $true
+                }
+                elseif ($type.Equals('Copy', [StringComparison]::OrdinalIgnoreCase)) {
                     ConvertTo-SHIRCopyObservation $activity $run $IntegrationRuntimeName $ActivityRoles
                 }
                 if ($null -ne $activity.ActivityRunId) {
@@ -289,6 +395,11 @@ function Get-SHIRPipelineSummary {
                     if ($seen.ContainsKey($key)) {
                         if (!(Test-SHIRActivityReplay $seen[$key] $entry)) {
                             throw [IO.InvalidDataException]::new('Conflicting activity observations.')
+                        }
+                        # The same key covers an absent attempt and explicit zero.
+                        # Preserve the observed zero in either order, never invent one.
+                        if ($null -ne $observation.Copy.RetryAttempt) {
+                            $seen[$key].Result.Copy.RetryAttempt = $observation.Copy.RetryAttempt
                         }
                         continue
                     }
@@ -304,6 +415,7 @@ function Get-SHIRPipelineSummary {
                             NextCheck = $hint.NextCheck
                         })
                 }
+                if ($observation.InvalidTime) { $codes['InvalidCopyTime']++ }
                 if ($observation.Incomplete) { $incomplete = $true }
                 if ($observation.Copy) { $observation.Copy }
             }

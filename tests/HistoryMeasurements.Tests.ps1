@@ -80,6 +80,76 @@ Describe 'Daily history measurement integrity' {
             $queue.Days | Should -Be 6
         }
 
+        It 'requires the observed low and high to fit in the sample count' {
+            $row = @{Name='QueueLength'; Samples=1; Min=1; Mean=1; Max=1}
+            Test-SHIRMetricRange $row 60 | Should -BeTrue
+            $row.Max = 2
+            Test-SHIRMetricRange $row 60 | Should -BeFalse
+            $row.Samples = 2
+            $row.Mean = 1.5
+            Test-SHIRMetricRange $row 60 | Should -BeTrue
+            $row.Mean = 1.49
+            Test-SHIRMetricRange $row 60 | Should -BeFalse
+            $row.Samples = 1440
+            $row.Min = $row.Max = 0.1
+            $row.Mean = (1..1440 | ForEach-Object { 0.1 } | Measure-Object -Average).Average
+            Test-SHIRMetricRange $row 1440 | Should -BeTrue
+            $vm = @{PeakCPU=2; P95CPU=2; AverageCPU=2; CPUSamples=1}
+            Test-SHIRVMCPUProfile $vm | Should -BeTrue
+            $vm.AverageCPU = 1.99
+            Test-SHIRVMCPUProfile $vm | Should -BeFalse
+            $vm.AverageCPU = $null
+            $vm.P95CPU = 1.99
+            Test-SHIRVMCPUProfile $vm | Should -BeFalse
+        }
+
+        It 'omits impossible queue means from comparisons and forecasting without affecting CPU' {
+            $q = $prior[0].Assessment.Summary[3]
+            $q.Min = 1
+            $q.Max = 100
+            foreach ($mean in (1539/1440), (143901/1440)) {
+                $q.Mean = $mean
+                (Get-SHIROutlook $today $prior 85 10)[1].Days | Should -Be 8
+            }
+            foreach ($mean in 1, 100) {
+                $q.Mean = $mean
+                $forecast = (Get-SHIROutlook $today $prior 85 10)[1]
+                $forecast.Days | Should -Be 7
+                $forecast.Next | Should -BeNullOrEmpty
+                $trend = Get-SHIRTrend $today $prior
+                ($trend | Where-Object Name -EQ QueueLength).Days | Should -Be 6
+                ($trend | Where-Object Name -EQ CpuPercentage).State | Should -Be Stable
+                $prior[0].Schema = 1
+                (Compare-SHIRBaseline $today $prior | Where-Object Name -EQ QueueLength).Days | Should -Be 6
+                $prior[0].Schema = 2
+            }
+        }
+
+        It 'reconciles observed availability with sparse, mixed and zero-node minutes' {
+            $row = $prior[0].Assessment.Summary[2]
+            $row.Min = 0
+            $row.Max = 1
+            $row.Mean = 1439/1440
+            $board = Get-SHIRDashboard $today $prior 7
+            $board.Rows[-2].Availability | Should -BeNullOrEmpty
+            $board.Changes[1].Day | Should -BeNullOrEmpty
+            $board.Changes[1].Week | Should -Be 0
+            $a = $prior[0].Availability
+            $a.ZeroMinutes = 1
+            $a.OnlineMinutes = 1439
+            $a.ObservedPercent = 99.9306
+            (Get-SHIRDashboard $today $prior 7).Rows[-2].Availability | Should -Be 99.9306
+            $row.Mean = 1438/1440
+            Get-SHIRDailyAvailability $prior[0] | Should -BeNullOrEmpty
+            $a.MixedMinutes = $a.UnobservedMinutes = 1
+            $a.OnlineMinutes = 1437
+            $a.ObservedPercent = [math]::Round(100.0*1437/1438, 4)
+            Get-SHIRDailyAvailability $prior[0] | Should -BeNullOrEmpty
+            $row.Samples = 1439
+            $row.Mean = 1437.5/1439
+            Get-SHIRDailyAvailability $prior[0] | Should -Be $a.ObservedPercent
+        }
+
         It 'withholds inconsistent VM CPU readings independently of the runtime' {
             foreach ($day in $days) {
                 $day.Requested.VM = $true

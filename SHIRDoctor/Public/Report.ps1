@@ -67,16 +67,24 @@ function Test-SHIRHealth {
         if (!(Test-SHIRJobSnapshot $node)) { $missing += 'Job snapshot' }
     }
     if ($VM) {
+        $maximum = [long]::MaxValue
+        if ($WindowStart -and $WindowEnd) {
+            # The collector keeps minute starts in [WindowStart, WindowEnd).
+            # A partial first minute is outside that interval.
+            $startMinute = Get-SHIRMinute $WindowStart
+            $maximum = [math]::Ceiling(($WindowEnd - $startMinute).TotalMinutes)
+            if ($WindowStart -gt $startMinute) { $maximum-- }
+        }
         foreach ($errorItem in $VM.CollectionErrors) { if ($errorItem.Metric -ne 'Available Memory Bytes') { $missing += $errorItem.Metric } }
         foreach ($key in 'Disk Read Bytes', 'Disk Write Bytes', 'Network In Total', 'Network Out Total') {
             # Member access works for both live dictionaries and JSON objects.
             $io = $VM.IO.$key
-            if (!(Test-SHIRMeasurement $io.Samples -Whole) -or $io.Samples -lt $ExpectedSamples -or
-                !(Test-SHIRMeasurement $io.Bytes)) { $missing += $key }
+            if (!(Test-SHIRVMMeasurement $io.Samples $io.Bytes $maximum) -or $io.Samples -lt $ExpectedSamples) { $missing += $key }
         }
         $validPeak = (Test-SHIRMeasurement $VM.PeakCPU) -and $VM.PeakCPU -le 100
         if (!$VM.Power -or !$validPeak -or !(Test-SHIRVMCPUProfile $VM)) { $missing += 'VM' }
-        if (!(Test-SHIRMeasurement $VM.CPUSamples -Whole) -or $VM.CPUSamples -lt $ExpectedSamples) { $missing += 'VM CPU' }
+        if (!(Test-SHIRMeasurement $VM.CPUSamples -Whole) -or $VM.CPUSamples -lt $ExpectedSamples -or
+            $VM.CPUSamples -gt $maximum) { $missing += 'VM CPU' }
         if ($validPeak -and $VM.PeakCPU -ge $VMCPUWarning) { $warnings += 'VM CPU threshold reached' }
         if ($VM.Power -and !(Test-SHIRRunningPower $VM.Power)) { $critical += 'VM not running' }
     }

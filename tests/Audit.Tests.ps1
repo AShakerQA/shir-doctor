@@ -37,3 +37,53 @@ Describe 'Monitoring evidence' {
         Get-Content "$TestDrive/a.html" -Raw | Should -Match 'Monitoring audit'
     }
 }
+
+Describe 'Metric alert enablement and routing' {
+    InModuleScope SHIRDoctor {
+        BeforeEach {
+            $ctx = @{Subscription=@{Id='s'}}
+            $report = @{Target='s/rg/f'}
+            $alert = @{
+                Enabled=$true
+                Scopes=@('unrelated','/subscriptions/s/resourceGroups/RG/providers/Microsoft.DataFactory/factories/f')
+                Criteria=@{MetricName='IntegrationRuntimeQueueLength'}
+                Actions=@(@{ActionGroupId='private-group'})
+            }
+            Mock Invoke-SHIRRead {
+                if ($Command -eq 'Get-AzMetricAlertRuleV2') { $alert }
+            }
+        }
+
+        It 'requires a boolean true for both discovery and audit' {
+            (Test-SHIRConfiguration rg f ir -Context $ctx).AlertRules.QueueLength | Should -Be Candidate
+            foreach ($disabled in $false, 'false', 'true', 1, @($true), $null) {
+                $alert.Enabled = $disabled
+                (Test-SHIRConfiguration rg f ir -Context $ctx).AlertRules.QueueLength | Should -Be NoDirectMatch
+                $row = Get-SHIRAudit $report $ctx | Where-Object Check -EQ 'Alert/QueueLength'
+                $row.State | Should -Be Review
+                $row.Detail | Should -Be '0 with action group / 0 candidates'
+            }
+        }
+
+        It 'keeps valid group references across action shapes and counts each rule once' {
+            $alert.Actions = @(@{ActionGroupId=' '},@{ActionGroupId='private-group'},@{ActionGroupId='second'})
+            foreach ($form in 'Actions','Action','ActionGroupId') {
+                $row = Get-SHIRAudit $report $ctx | Where-Object Check -EQ 'Alert/QueueLength'
+                $row.State | Should -Be Observed
+                $row.Detail | Should -Be '1 with action group / 1 candidates'
+                $alert.Remove($form)
+                if ($form -eq 'Actions') { $alert.Action = @{ActionGroupId='private-group'} }
+                if ($form -eq 'Action') { $alert.ActionGroupId = 'private-group' }
+            }
+        }
+
+        It 'does not report a candidate as routed when all its references are unusable' {
+            foreach ($invalid in $null, '', '  ', "$([char]0x200b)", $true, @('private-group'), @{}) {
+                $alert.Actions = @(@{ActionGroupId=$invalid},@{ActionGroupId=' '})
+                $row = Get-SHIRAudit $report $ctx | Where-Object Check -EQ 'Alert/QueueLength'
+                $row.State | Should -Be Review
+                $row.Detail | Should -Be '0 with action group / 1 candidates'
+            }
+        }
+    }
+}

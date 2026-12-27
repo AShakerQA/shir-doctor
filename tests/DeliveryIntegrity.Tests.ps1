@@ -29,6 +29,8 @@ Describe 'Activity identity and update window' {
     It 'checks the supplied update time before inspection, including offset boundaries and overnight runs' {
         $run.RunStart=$day.AddHours(-1)
         $run.RunEnd=$day
+        $copy.ActivityRunStart=$other.ActivityRunStart=$run.RunStart
+        $copy.ActivityRunEnd=$other.ActivityRunEnd=$run.RunEnd
         foreach ($bad in '2026-01-15T01:59:59+02:00','2026-01-16T02:00:00+02:00','invalid',42) {
             $run.LastUpdated=$bad
             { Get-SHIRPipelinePerformance @target -End $day.AddDays(1) } | Should -Throw '*Pipeline aggregation failed*'
@@ -36,7 +38,10 @@ Describe 'Activity identity and update window' {
         Should -Invoke Invoke-SHIRRead -ModuleName SHIRDoctor -ParameterFilter { $Command -like '*ActivityRun' } -Times 0 -Exactly
         foreach ($valid in '2026-01-15T02:00:00+02:00','2026-01-15T23:59:59',$null) {
             $run.LastUpdated=$valid
-            (Get-SHIRPipelinePerformance @target -End $day.AddDays(1)).FactorySucceeded | Should -Be 1
+            $result=Get-SHIRPipelinePerformance @target -End $day.AddDays(1)
+            $result.FactorySucceeded | Should -Be 1
+            $result.SuccessfulCopies | Should -Be 1
+            $result.Incomplete | Should -BeFalse
         }
     }
 

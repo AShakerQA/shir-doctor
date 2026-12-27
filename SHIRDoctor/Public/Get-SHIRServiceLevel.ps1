@@ -38,19 +38,7 @@ function Get-SHIRServiceLevel {
     $deliveries = @{}
     $invalidCopies = $false
     if ($Schedule.minimumFilesWritten) {
-        $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-        foreach ($copy in $Pipeline.Copies) {
-            $id = [string]$copy.RunId
-            if ($null -eq $copy.RunId -or $copy.RunId.GetType() -notin $idTypes -or
-                !(Test-SHIRCopyEvidence $copy $byId[$id] $seen)) {
-                $invalidCopies = $true
-                continue
-            }
-            if ('Succeeded'.Equals($copy.Status) -and 'Delivery'.Equals($copy.Role)) {
-                if (!$deliveries.ContainsKey($id)) { $deliveries[$id] = [Collections.Generic.List[object]]::new() }
-                $deliveries[$id].Add($copy)
-            }
-        }
+        $invalidCopies = !(Test-SHIRCopySet $Pipeline $byId $deliveries)
     }
     foreach ($item in $Schedule) {
         $runs = $byPipeline[$item.name]

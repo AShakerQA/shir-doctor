@@ -48,8 +48,10 @@ function Add-SHIRComponentHealth {
         }
     }
     $Report | Add-Member -NotePropertyName GuestViolations -NotePropertyValue $violations
-    $nodes = if (!$Report.Nodes) { 'Unknown' }
-    elseif (@($Report.Nodes | Where-Object { !(Test-SHIROnlineStatus $_.Status) }).Count) { 'Review' }
+    $inventory = Get-SHIRNodeInventory $Report
+    $nodes = if (!$inventory -or !$Report.Nodes) { 'Unknown' }
+    elseif ($inventory.Maximum -lt $Report.Nodes.Count) { 'Review' }
+    elseif ($null -eq $inventory.Exact) { 'Unknown' }
     else { 'Online' }
 
     $factory = if (!$Report.Requested.Pipeline) { 'Skipped' }
@@ -58,11 +60,12 @@ function Add-SHIRComponentHealth {
     else { 'NoFailuresRecorded' }
 
     $components = [ordered]@{
-        Nodes     = $nodes
-        VM        = $(if (!$Report.Requested.VM) { 'Skipped' } elseif (!$Report.VM.Power) { 'Unknown' } else { $Report.VM.Power })
-        Telemetry = $telemetry
-        Guest     = $guest
-        Factory   = $factory
+        Nodes       = $nodes
+        OnlineNodes = $inventory.Exact
+        VM          = $(if (!$Report.Requested.VM) { 'Skipped' } elseif (!$Report.VM.Power) { 'Unknown' } else { $Report.VM.Power })
+        Telemetry   = $telemetry
+        Guest       = $guest
+        Factory     = $factory
     }
     $Report | Add-Member -NotePropertyName Components -NotePropertyValue $components
 }

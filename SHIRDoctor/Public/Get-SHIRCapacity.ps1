@@ -14,11 +14,10 @@ function Get-SHIRCapacity {
     )
     $end = Get-SHIRMinute $Report.EndUtc
     $start = $end.AddHours(-$Report.Hours)
-    $inventory = Test-SHIRNodeInventory $Report
-    $online = @(if ($inventory) { $Report.Nodes | Where-Object { Test-SHIROnlineStatus $_.Status } })
+    $inventory = Get-SHIRNodeInventory $Report
     $slots = 0
-    $known = $online.Count -gt 0
-    foreach ($node in $online) {
+    $known = $inventory.Exact -gt 0
+    foreach ($node in $inventory.Online) {
         if (!(Test-SHIRJobSnapshot $node) -or $node.Jobs -gt $node.Limit) { $known = $false }
         else { $slots += $node.Limit - $node.Jobs }
     }
@@ -33,7 +32,7 @@ function Get-SHIRCapacity {
     $cpu = $signals.CpuPercentage.Values | Measure-Object -Minimum -Maximum
     if ($cpu.Count -ge 60 -and $cpu.Minimum -eq $cpu.Maximum) { $trusted = $false }
     $recommendations = @()
-    if ($online.Count -eq 1) { $recommendations += 'Review single-node dependency and failover requirements.' }
+    if ($inventory.Exact -eq 1) { $recommendations += 'Review single-node dependency and failover requirements.' }
     if ($known -and $slots -eq 0) { $recommendations += 'All online job slots are occupied at collection time.' }
     $pressure = foreach ($key in 'CpuPercentage', 'AvailableMemory') {
         $run = 0
@@ -70,7 +69,7 @@ function Get-SHIRCapacity {
     else { 'NoSustainedPressure' }
     [pscustomobject]@{
         State            = $state
-        OnlineNodes      = $(if ($inventory) { $online.Count })
+        OnlineNodes      = $inventory.Exact
         AvailableSlots   = $(if ($known) { $slots })
         SustainedMinutes = $SustainedMinutes
         Pressure         = $pressure

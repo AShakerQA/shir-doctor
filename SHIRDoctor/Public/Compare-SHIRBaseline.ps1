@@ -25,6 +25,7 @@ function Compare-SHIRBaseline {
     $end = ConvertTo-SHIRUtcDate $Report.EndUtc
     foreach ($old in $History) {
         if ($old.Runtime -ne $Report.Runtime -or $old.Hours -ne 24 -or $old.Target -ne $Report.Target) { continue }
+        if (!(Test-SHIRComparisonProfile $old.ComparisonProfile $Report.ComparisonProfile)) { continue }
         $cutoff = ConvertTo-SHIRUtcDate $old.EndUtc
         if (!$end -or !$cutoff -or $cutoff.TimeOfDay -ne $end.TimeOfDay) { continue }
         $age = ($end - $cutoff).Days

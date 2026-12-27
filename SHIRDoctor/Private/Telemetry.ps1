@@ -94,3 +94,12 @@ function Get-SHIRMedian {
     if ($sorted.Count % 2) { return $sorted[$mid] }
     ($sorted[$mid - 1] + $sorted[$mid]) / 2
 }
+
+function Get-SHIRCopySignal($PeakCPU, $MinimumMB, $CPUWarning, $MemoryFloorMB = 1024) {
+    if ($PeakCPU -ge $CPUWarning) {
+        if ($MinimumMB -lt $MemoryFloorMB) { return 'CPUAndMemory' }
+        return 'HighCPU'
+    }
+    if ($MinimumMB -lt $MemoryFloorMB) { return 'LowMemory' }
+    'NoThresholdCrossed'
+}

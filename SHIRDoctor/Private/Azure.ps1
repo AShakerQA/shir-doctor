@@ -109,8 +109,26 @@ function Get-SHIRFactoryAlert {
     param($FactoryId, $Scope, $Context)
 
     # A rule can live in another group. Always check its target resource ID.
-    Invoke-SHIRRead Get-AzMetricAlertRuleV2 $Scope $Context |
-        Where-Object { $_.Enabled -and $FactoryId -in $_.Scopes }
+    foreach ($rule in Invoke-SHIRRead Get-AzMetricAlertRuleV2 $Scope $Context) {
+        if ($rule.Enabled -isnot [bool] -or !$rule.Enabled) { continue }
+        foreach ($target in $rule.Scopes) {
+            if ($target -is [string] -and $FactoryId.Equals($target, [StringComparison]::OrdinalIgnoreCase)) {
+                $rule
+                break
+            }
+        }
+    }
+}
+
+function Test-SHIRAlertReference($Rule) {
+    # Inspect each action separately. An array of empty references is truthy.
+    foreach ($actions in $Rule.Actions, $Rule.Action, $Rule) {
+        foreach ($action in $actions) {
+            $id = $action.ActionGroupId
+            if ($id -is [string] -and $id -match '[^\s\p{Cc}\p{Cf}]') { return $true }
+        }
+    }
+    return $false
 }
 
 function Assert-SHIRResourceName {

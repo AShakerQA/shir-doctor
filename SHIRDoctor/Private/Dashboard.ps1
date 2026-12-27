@@ -3,7 +3,7 @@ function Get-SHIRDailyCPU($Day, $Report, [switch]$Peak) {
     if (!$vm -or $Day.VMName -ne $Report.VMName -or $Day.VMResourceGroup -ne $Report.VMResourceGroup -or
         !(Test-SHIRMeasurement $vm.CPUSamples -Whole) -or $vm.CPUSamples -lt (Get-SHIRMinimumSampleCount 24) -or
         $vm.CPUSamples -gt 1440 -or $vm.CollectionErrors.Metric -contains 'Percentage CPU') { return }
-    if ($Day.Schema -eq 2 -and (!(Test-SHIRMeasurement $vm.PeakCPU) -or $vm.PeakCPU -gt 100 -or
+    if (($Day.Schema -eq 2 -or $null -ne $vm.PeakCPU) -and (!(Test-SHIRMeasurement $vm.PeakCPU) -or $vm.PeakCPU -gt 100 -or
         !(Test-SHIRVMCPUProfile $vm))) { return }
     $field = if ($Peak) { 'PeakCPU' } else { 'AverageCPU' }
     $value = $vm.$field
@@ -61,16 +61,50 @@ function Get-SHIRDailySuccess($Pipeline) {
     $percent
 }
 
+function Test-SHIRAvailabilityRange($Row, $Availability) {
+    if (!(Test-SHIRMetricRange $Row 1440)) { return $false }
+    $online = $Availability.OnlineMinutes
+    $mixed = $Availability.MixedMinutes
+    $zero = $Availability.ZeroMinutes
+    if ($Row.Samples -ne $online + $mixed + $zero) { return $false }
+
+    # Zero, mixed (0 < value < 1) and online minutes occupy disjoint
+    # ranges. Both observed endpoints must be in the right categories.
+    $min = [double]$Row.Min
+    $max = [double]$Row.Max
+    if (($min -eq 0) -ne ($zero -gt 0) -or ($min -lt 1) -ne ($zero + $mixed -gt 0) -or
+        ($max -ge 1) -ne ($online -gt 0) -or ($max -gt 0) -ne ($online + $mixed -gt 0)) { return $false }
+
+    # Bound each category separately and reserve one reading for each
+    # extremum. Zero minutes contribute nothing to either sum.
+    $onlineFloor = [math]::Max(1.0, $min)
+    $mixedCeiling = [math]::Min(1.0, $max)
+    $low = $onlineFloor * $online + $min * $mixed
+    $high = $max * $online + $mixedCeiling * $mixed
+    if ($online) { $low += $max - $onlineFloor }
+    elseif ($mixed) { $low += $max - $min }
+    if (!$zero) {
+        if ($mixed) { $high -= $mixedCeiling - $min }
+        else { $high -= $max - $min }
+    }
+    return Test-SHIRMeanRange $Row.Mean ($low / $Row.Samples) ($high / $Row.Samples)
+}
+
 function Get-SHIRDailyAvailability($Day) {
     $a = $Day.Availability
     if (!(Test-SHIRMeasurement $a.ObservedPercent) -or $a.ObservedPercent -gt 100) { return }
-    if ($Day.Schema -eq 2) {
+    if ($Day.Schema -eq 2 -or ($null -ne $a.OnlineMinutes -and $null -ne $a.ZeroMinutes -and
+        $null -ne $a.MixedMinutes -and $null -ne $a.UnobservedMinutes)) {
         foreach ($key in 'OnlineMinutes','ZeroMinutes','MixedMinutes','UnobservedMinutes') {
             if (!(Test-SHIRMeasurement $a.$key -Whole)) { return }
         }
         $known = $a.OnlineMinutes + $a.ZeroMinutes
         if (!$known -or $known + $a.MixedMinutes + $a.UnobservedMinutes -ne 1440 -or
             [math]::Round(100.0 * $a.OnlineMinutes / $known, 4) -ne $a.ObservedPercent) { return }
+        $rows = @($Day.Assessment.Summary | Where-Object Name -EQ AvailableNodeNumber)
+        if ($rows.Count -gt 1) { return }
+        if ($rows.Count -and ($Day.Schema -eq 2 -or ($null -ne $rows[0].Min -and $null -ne $rows[0].Mean -and
+            $null -ne $rows[0].Max)) -and !(Test-SHIRAvailabilityRange $rows[0] $a)) { return }
     }
     $a.ObservedPercent
 }
@@ -115,7 +149,9 @@ function Get-SHIRDashboard($Report, $History, $Days) {
             $day = $index[$stamp]
             $p = Get-SHIRHistoryPipeline $day
             $rate = Get-SHIRDailyRate $p
-            $codes = @($day.Findings.RuleId | Where-Object { $_ -and ($p -or $_ -notin 'ADF001','ADF002') } | Sort-Object -Unique)
+            $codes = @($day.Findings.RuleId | Where-Object {
+                    $_ -and ($_ -ne 'ADF001' -or $p) -and ($_ -ne 'ADF002' -or ($p -and !$p.Incomplete))
+                } | Sort-Object -Unique)
             [pscustomobject]@{
                 StartUtc     = $stamp.AddDays(-1)
                 Available    = [bool]$day

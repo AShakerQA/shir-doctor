@@ -38,9 +38,11 @@ Describe 'Daily comparisons with incomplete or changing evidence' {
         It 'does not lose an exact 20 percent change to binary averaging error' {
             foreach ($old in $history) {
                 $old.VM.AverageCPU = 78.1
+                $old.VM.PeakCPU = 80
                 $old.Pipeline.WeightedBytesPerSecond = 32.7
             }
             $today.VM.AverageCPU = 93.72
+            $today.VM.PeakCPU = 95
             $today.Pipeline.WeightedBytesPerSecond = 26.16
             $trend = Get-SHIRTrend $today $history
             ($trend | Where-Object Name -EQ VMMeanCPU).State | Should -Be Regression
@@ -54,6 +56,7 @@ Describe 'Daily comparisons with incomplete or changing evidence' {
 
         It 'rejects invalid VM readings per signal across dashboard, forecast and trend' {
             $today.VM.AverageCPU = 50
+            $today.VM.PeakCPU = 60
             $history[0].VM.CPUSamples = 1439
             $history[0].VM.CollectionErrors = @(@{Metric = 'Percentage CPU'; Code = 'InvalidSamples'})
             $history[0].Complete = $false

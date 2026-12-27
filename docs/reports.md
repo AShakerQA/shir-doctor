@@ -50,6 +50,10 @@ When the provider supplies an activity run ID, SHIRDoctor reconciles it within i
 
 Factory totals include active and cancelled runs. A run may start or finish before the window if it was updated within it. A supplied start or completion at or beyond the exclusive cutoff contradicts that window and makes the factory evidence unavailable. An identical repeated run ID counts once, before applying the inspection limit. Conflicting observations for one ID make the pipeline evidence unavailable. Unknown statuses cannot establish a success objective. The standalone service-level command expects a completed UTC day for deadlines and withholds verdicts on rolling windows. SuccessPercent is succeeded divided by succeeded plus failed. Cancelled and active runs are listed separately. SuccessfulCopyBytes sums only reported writes attributed to the selected runtime. WeightedBytesPerSecond divides reported bytes by summed positive copy durations for the same successful activities. Overlapping jobs can run concurrently, so this is not link utilisation. Missing measurements remain null. The five longest runs and slowest attributed copies are included.
 
+When updates tie, the inspection limit selects runs by ascending ordinal run ID. A missing retry number and explicit zero identify the same first attempt. Each supplied copy endpoint must fit the known parent bounds, including the endpoints. A contradictory time produces an inspection error and cannot earn delivery credit. Reports still export for investigation.
+
+The gate, queue policy and transfer history check supplied inspection counts even when the saved report says detail was complete. File targets also check reported totals against attributed copies. Incomplete detail cannot establish a queue pass or a transfer baseline. An observed queue breach and independently verified factory totals remain useful.
+
 ## Evidence coverage
 
 The coverage table explains which questions the requested signals can answer. Skipped means optional collection was off. Missing includes no observations, including a quiet day without activities. Partial indicates limited coverage. Unreliable includes invalid or flat telemetry. These rows describe visibility and do not assert a root cause or override gate policy.
@@ -101,7 +105,7 @@ For one delivery and one archive per run, map both activity names to Delivery an
 
 ## Recovery evidence
 
-Pipeline collection groups explicitly correlated factory reruns only when group IDs are exposed. Recovered requires an earlier observed failure followed by an explicitly latest successful run. Contradictory latest flags, incomplete or reversed intervals and overlapping attempts leave recovery unknown. The span includes waiting between observed runs. Attributed copies use retry numbers only if exposed by the provider. Missing metadata is counted separately. Identical names, output sizes or runs on different schedules never establish retries. Zero observed retries does not establish first-attempt success.
+Pipeline collection groups explicitly correlated factory reruns only when usable group IDs are exposed. Blank IDs and IDs containing control or formatting characters cannot establish recovery. Recovered requires an earlier observed failure followed by an explicitly latest successful run. Contradictory latest flags, incomplete or reversed intervals and overlapping attempts leave recovery unknown. The span includes waiting between observed runs. Attributed copies use retry numbers only if exposed by the provider. Missing metadata is counted separately. Identical names, output sizes or runs on different schedules never establish retries. Zero observed retries does not establish first-attempt success.
 
 ## Concurrent activity
 
@@ -113,7 +117,7 @@ The daily scorecard shows observed good and total counts. Optional action input 
 
 ## VM pressure during copies
 
-Request pipelines and a primary VM to populate CopyWindows. The activity interval includes queue time. Each overlapping minute uses paired VM CPU and available memory averages. Missing pairs or times leave Signal unknown. The report uses VMCPUWarning and a 1024 MiB memory floor. For custom comparisons pass an empty hashtable to Get-SHIRVMHealth -MinuteCache and reuse it with Get-SHIRCopyWindow -MemoryFloorMB. The cache stays out of exports. Shared VM load, overlapping work and sub-minute transfers limit attribution. Compare the daily throughput trend and inspect endpoints before drawing conclusions.
+Request pipelines and a primary VM to populate CopyWindows. The activity interval includes queue time. Each overlapping minute uses paired VM CPU and available memory averages. Missing pairs or times leave Signal unknown. The report uses VMCPUWarning and a 1024 MiB memory floor. In daily HTML a saved VM signal that conflicts with the recorded thresholds and measurements appears as Unknown. For custom comparisons pass an empty hashtable to Get-SHIRVMHealth -MinuteCache and reuse it with Get-SHIRCopyWindow -MemoryFloorMB. The cache stays out of exports. Shared VM load, overlapping work and sub-minute transfers limit attribution. Compare the daily throughput trend and inspect endpoints before drawing conclusions.
 
 ## Incident timeline
 
@@ -126,6 +130,8 @@ History enables Drift.Changes against the previous matching UTC cutoff, includin
 ## Historical trends
 
 Pass previously saved daily JSON reports (deserialised objects) via -History and optionally -BaselineDays 30 to Invoke-SHIRDailyReport. Alternatively use `Get-SHIRTrend $today $history -Days 7`. Supply 24-hour reports with matching UTC end times, factory and runtime. Set -EndUtc explicitly to prevent schedule jitter. VM CPU comparisons additionally require the same VM and group. Incomplete pipeline results cannot form a transfer baseline. Changes are relative to the arithmetic mean of prior daily values. No historical data is uploaded or retained automatically.
+
+Compare-SHIRBaseline and Get-SHIRTrend require compatible comparison profiles. Worker name casing alone does not change the profile. Measurement checks use the stated window length and reject incompatible values, such as a mean below the contribution of a single observed peak.
 
 ## Capacity
 
@@ -148,5 +154,5 @@ Enable history and include-capacity. Each signal requires eight consecutive matc
 ## Capacity planning
 
 - IncludeCapacityAnalysis produces Plan for today and 7 or 30 matching previous daily windows. Use the same thresholds and topology throughout. RecurringPressure means pressure in two or more windows. Absence of pressure is not evidence that downsizing is safe.
-- SlotsAfterLargestLoss subtracts all current jobs from online limits after removing the largest online limit. This arithmetic does not verify connectivity, job migration or actual failover.
+- SlotsAfterLargestLoss subtracts all current jobs, including work on workers outside the online pool, from online limits after removing the largest online limit. This arithmetic does not verify connectivity, job migration or actual failover.
 - Optional `-CostScenario @{CurrentHourlyRate=0.4;AlternativeHourlyRate=0.32;Currency='GBP';MonthlyHours=730}` or action cost-scenario JSON models supplied whole-deployment hourly rates only. These are fictional inputs. No price lookup, SKU recommendation, billing access or infrastructure changes occur. Include all relevant charges in both rates before comparing.

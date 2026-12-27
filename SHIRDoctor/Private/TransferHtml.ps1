@@ -58,7 +58,7 @@ function Get-SHIRTransferRun($Pipeline) {
     $runs.Values
 }
 
-function Format-SHIRCopyDetail($Copy, $Window) {
+function Format-SHIRCopyDetail($Copy, $Window, $DailyCPUWarning) {
     $labels = @(
         if ($Copy.Activity) { $Copy.Activity } else { 'Copy activity' }
         if ($Copy.Role) { $Copy.Role }
@@ -82,7 +82,19 @@ function Format-SHIRCopyDetail($Copy, $Window) {
         "<div><dt>Paired VM minutes</dt><dd>$(Format-SHIRCell $Window.Matched) / $(Format-SHIRCell $Window.Minutes)</dd></div>"
         if ($null -ne $Window.PeakCPU) { "<div><dt>Peak VM CPU</dt><dd>$(Format-SHIRCell $Window.PeakCPU)%</dd></div>" }
         if ($null -ne $Window.MinimumMB) { "<div><dt>Min VM memory</dt><dd>$(Format-SHIRCell $Window.MinimumMB) MiB</dd></div>" }
-        $signal = switch ($Window.Signal) {
+        # Custom standalone windows may use other thresholds. Only recheck labels
+        # against the daily rule when the report declares its comparison profile.
+        $label = $Window.Signal
+        if ($label -isnot [string]) { $label = 'Unknown' }
+        if ($null -ne $DailyCPUWarning) {
+            if (!$DailyCPUWarning -or !$Window.Minutes -or $Window.Matched -ne $Window.Minutes -or
+                !(Test-SHIRMeasurement $Window.PeakCPU) -or $Window.PeakCPU -gt 100 -or
+                !(Test-SHIRMeasurement $Window.MinimumMB) -or
+                !$label.Equals((Get-SHIRCopySignal $Window.PeakCPU $Window.MinimumMB $DailyCPUWarning))) {
+                $label = 'Unknown'
+            }
+        }
+        $signal = switch ($label) {
             'CPUAndMemory' { 'High CPU and low memory' }
             'HighCPU' { 'High CPU' }
             'LowMemory' { 'Low memory' }
@@ -140,7 +152,7 @@ function Get-SHIRWindowForCopy($Copies, $Windows, $Index, [switch]$RequireBounds
     $window
 }
 
-function Format-SHIRRunDetail($Pipeline, $Windows, $Detailed) {
+function Format-SHIRRunDetail($Pipeline, $Windows, $Detailed, $DailyCPUWarning) {
     $runs = @(Get-SHIRTransferRun $Pipeline)
     if (!$runs) { return }
     if ($runs.Count -gt 5) { Format-SHIRDisclosure "Inspected runs ($($runs.Count))" $Detailed }
@@ -166,7 +178,7 @@ function Format-SHIRRunDetail($Pipeline, $Windows, $Detailed) {
             if ($Windows -and !$window) {
                 '<p class="note">VM observations could not be matched to this copy.</p>'
             }
-            Format-SHIRCopyDetail $copy $window
+            Format-SHIRCopyDetail $copy $window $DailyCPUWarning
         }
         Format-SHIRRunTiming $run.RunBreakdowns $number
         '</details>'
@@ -190,8 +202,10 @@ function Format-SHIRTransferSection($Report, $Detailed) {
     if ($pipeline.Incomplete) {
         "<p class='warn'>Partial activity data. Inspected $(Format-SHIRCell $pipeline.RunsInspected) runs, $(Format-SHIRCell $pipeline.RunsFailedToInspect) inaccessible, $(Format-SHIRCell $pipeline.RunsNotSelected) outside the limit.</p>"
     }
-    foreach ($reason in $pipeline.InspectionErrors.Keys) {
-        "<p>$(Format-SHIRCell $reason) &middot; $(Format-SHIRCell $pipeline.InspectionErrors[$reason])</p>"
+    $issues = $pipeline.InspectionErrors
+    $reasons = if ($issues -is [Collections.IDictionary]) { $issues.psbase.Keys } else { $issues.PSObject.Properties.Name }
+    foreach ($reason in $reasons) {
+        "<p>$(Format-SHIRCell $reason) &middot; $(Format-SHIRCell $issues.$reason)</p>"
     }
     if ($pipeline.FailureDiagnostics) {
         Format-SHIRTable 'Failed factory activities (possible causes)' $pipeline.FailureDiagnostics ([ordered]@{
@@ -205,7 +219,12 @@ function Format-SHIRTransferSection($Report, $Detailed) {
     }
     Format-SHIRTransferSummary $pipeline
     Format-SHIRCopyTimeline $pipeline $Report.CopyWindows $Detailed
-    Format-SHIRRunDetail $pipeline $Report.CopyWindows $Detailed
+    $dailyCPUWarning = $null
+    if ($Report.CopyWindows -and $null -ne $Report.ComparisonProfile) {
+        try { $dailyCPUWarning = (Get-SHIRGateLimit $Report).VM }
+        catch { $dailyCPUWarning = 0 } # Invalid profile. Render the figures without a verdict.
+    }
+    Format-SHIRRunDetail $pipeline $Report.CopyWindows $Detailed $dailyCPUWarning
     $recovery = $Report.Recovery
     if ($recovery.Groups -or $recovery.RetryObservations -or $recovery.RunsWithoutGroup -or $recovery.CopiesWithoutAttempt) {
         Format-SHIRDisclosure 'Retry and recovery evidence' $Detailed
