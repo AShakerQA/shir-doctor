@@ -2,6 +2,10 @@ function Test-SHIRGate {
     <#
     .SYNOPSIS
     Return whether a health report satisfies the requested CI policy.
+    .PARAMETER AllowPartial
+    Permit declared gaps when the other gate checks pass. A policy may remain
+    Unknown, but a confirmed breach, Critical or Unknown health, and conflicting
+    evidence still block approval. This switch does not affect report generation.
     .EXAMPLE
     Test-SHIRGate $report -FailOn Warning
     #>

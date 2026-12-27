@@ -30,6 +30,25 @@ Describe 'Minimum online workers with missing status' {
         $result.Observed | Should -Be 0
     }
 
+    It 'intentionally permits an unknown rule on a declared inventory failure only in partial mode' {
+        Mock Invoke-SHIRRead -ModuleName SHIRDoctor {
+            if ($Command -ne 'Get-AzMetric') { throw 'inventory unavailable' }
+            @{Data=@(foreach ($i in 0..59) {
+                @{TimeStamp=$Arguments.StartTime.AddMinutes($i); Average=1+$i%2}
+            })}
+        }
+        $r = Invoke-SHIRDailyReport rg f ir -Context @{Subscription=@{Id='s'}} -LookbackHours 1 -QueueWarning 1 -Policy $policy
+        $r.Assessment.Health | Should -Be Warning
+        $r.Complete | Should -BeFalse
+        $r.Gaps | Should -Contain 'Nodes'
+        $r.PolicyResults[0].State | Should -Be Unknown
+        Test-SHIRGate $r | Should -BeFalse
+        Test-SHIRGate $r -AllowPartial | Should -BeTrue
+        Test-SHIRGate $r -AllowPartial -FailOn Warning | Should -BeFalse
+        Test-SHIRGate $r -AllowPartial -StrictTelemetry | Should -BeFalse
+        $r.PolicyResults[0].State | Should -Be Unknown
+    }
+
     It 'keeps an impossible two-worker minimum blocking through partial collection and export' {
         Mock Invoke-SHIRRead -ModuleName SHIRDoctor {
             if ($Command -eq 'Get-AzMetric') {
