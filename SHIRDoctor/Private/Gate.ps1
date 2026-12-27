@@ -110,7 +110,7 @@ function Test-SHIRVMMeasurement($Samples, $Value, $Maximum) {
 
 function Test-SHIREvidenceConflict($Issues) {
     foreach ($issue in $Issues) {
-        if ($issue.Conflicts -or $issue.Code -in 'InvalidNodeIdentity','InvalidMetricIdentity','InvalidVMIdentity','ConflictingPower') {
+        if (!(Test-SHIRFieldSpelling $issue $script:shirEvidenceFields) -or $issue.Conflicts -or $issue.Code -in 'InvalidNodeIdentity','InvalidMetricIdentity','InvalidVMIdentity','ConflictingPower') {
             return $true
         }
     }
@@ -130,7 +130,7 @@ function Test-SHIRReportConflict($Report) {
 function Test-SHIRVMMemory($Memory, $Maximum) {
     # Memory is optional. Supplied samples must fit the same minute window as CPU and I/O.
     if ($null -eq $Memory) { return $true }
-    if ($Memory -is [array] -or !(Test-SHIRVMMeasurement $Memory.Samples $Memory.MinBytes $Maximum)) { return $false }
+    if (!(Test-SHIRFieldSpelling $Memory $script:shirEvidenceFields) -or $Memory -is [array] -or !(Test-SHIRVMMeasurement $Memory.Samples $Memory.MinBytes $Maximum)) { return $false }
     if (!$Memory.Samples) { return $null -eq $Memory.MeanBytes }
     if (!(Test-SHIRMeasurement $Memory.MeanBytes)) { return $false }
     if ($Memory.Samples -eq 1) { return Test-SHIRMeanRange $Memory.MeanBytes $Memory.MinBytes $Memory.MinBytes }
@@ -195,7 +195,10 @@ function Test-SHIRSharedVM($Report, $Mapped, [switch]$CPUOnly) {
 function Test-SHIRCPUAgreement($Report) {
     # The policy, historical comparisons and current dashboard all use
     # primary VM CPU. A conflicting copy cannot support that measurement.
-    if ($Report.Assessment.VMConflict -or (Test-SHIREvidenceConflict $Report.VM.CollectionErrors)) { return $false }
+    if (!(Test-SHIRFieldSpelling $Report $script:shirEvidenceFields) -or
+        !(Test-SHIRFieldSpelling $Report.Assessment $script:shirEvidenceFields) -or
+        !(Test-SHIRFieldSpelling $Report.VM $script:shirEvidenceFields) -or
+        $Report.Assessment.VMConflict -or (Test-SHIREvidenceConflict $Report.VM.CollectionErrors)) { return $false }
     foreach ($row in $Report.NodeWorkload) {
         if ($row.VMName -and $row.VMName -eq $Report.VMName -and
             !(Test-SHIRSharedVM $Report $row.VM -CPUOnly)) { return $false }

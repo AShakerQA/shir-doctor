@@ -52,6 +52,12 @@ Describe 'Daily history measurement integrity' {
         It 'withholds contradictory availability in the gate, summary, fleet, dashboard and objective' {
             $today | Add-Member -NotePropertyName Reliability -NotePropertyValue @(Get-SHIRScorecard $today @{NodeAvailability=99})
             Test-SHIRGate $today -StrictTelemetry | Should -BeTrue
+            $today.Reliability[0].Percent=1
+            Test-SHIRGate $today -StrictTelemetry | Should -BeFalse
+            $today.Reliability[0].Percent=100
+            $today.Reliability[0].Total=1441
+            Test-SHIRGate $today -StrictTelemetry | Should -BeFalse
+            $today.Reliability[0].Total=1440
             $today.Reliability[0].Good=0
             Test-SHIRGate $today -StrictTelemetry | Should -BeFalse
             Get-SHIRDailyAvailability $today | Should -BeNullOrEmpty
@@ -61,6 +67,12 @@ Describe 'Daily history measurement integrity' {
         }
 
         It 'applies uniqueness and collection errors to current and prior trends independently per signal' {
+            $today | Add-Member -NotePropertyName CollectionErrors -NotePropertyValue @(@{Metric='QueueLength';Code='InvalidMetricIdentity'})
+            $text=($today | ConvertTo-Json -Depth 16).Replace('"CollectionErrors":','"collectionerrors":')
+            $ambiguous=$text | ConvertFrom-Json -AsHashtable
+            (Get-SHIRTrend $ambiguous $prior | Where-Object Name -EQ QueueLength).State | Should -Be Unknown
+            (Compare-SHIRBaseline $ambiguous $prior | Where-Object Name -EQ QueueLength).State | Should -Be Unknown
+            $today.PSObject.Properties.Remove('CollectionErrors')
             foreach ($day in $today,$prior[0]) {
                 $other=$day.Assessment.Summary[4].PSObject.Copy()
                 $other.Min=$other.Max=$other.Mean=100

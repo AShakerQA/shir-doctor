@@ -31,7 +31,10 @@ function Get-SHIRTrend {
             }
         }
         [pscustomobject]@{
+            # Preserve ambiguity before projecting a case-sensitive dictionary.
             CollectionErrors = $day.CollectionErrors
+            InvalidSignalEnvelope = !(Test-SHIRFieldSpelling $day $script:shirEvidenceFields) -or
+                !(Test-SHIRFieldSpelling $day.Assessment $script:shirEvidenceFields)
             Schema     = $day.Schema
             EndUtc     = $day.EndUtc
             Hourly     = $day.Hourly

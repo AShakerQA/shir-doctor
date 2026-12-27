@@ -58,9 +58,10 @@ function Test-SHIRAvailabilityBreakdown($Day) {
     if (!(Test-SHIRFieldSpelling $a $script:shirEvidenceFields) -or
         !(Test-SHIRSignalIdentity $Day AvailableNodeNumber)) { return $false }
     $zero = $a.ZeroMinutes
-    if ($null -ne $a.ObservedPercent -and ($null -ne $a.OnlineMinutes -and $null -ne $zero)) {
-        if (!(Test-SHIRMeasurement $a.OnlineMinutes -Whole) -or !(Test-SHIRMeasurement $zero -Whole) -or
-            !(Test-SHIRMeasurement $a.ObservedPercent) -or !($a.OnlineMinutes + $zero) -or
+    if ($null -ne $a.OnlineMinutes -and !(Test-SHIRMeasurement $a.OnlineMinutes -Whole)) { return $false }
+    if ($null -ne $zero -and !(Test-SHIRMeasurement $zero -Whole)) { return $false }
+    if ($null -ne $a.ObservedPercent -and $null -ne $a.OnlineMinutes -and $null -ne $zero) {
+        if (!(Test-SHIRMeasurement $a.ObservedPercent) -or !($a.OnlineMinutes + $zero) -or
             $a.ObservedPercent -ne [math]::Round(100.0 * $a.OnlineMinutes / ($a.OnlineMinutes + $zero), 4)) { return $false }
     }
     foreach ($key in 'Interruptions', 'LongestZeroMinutes') {
@@ -85,6 +86,10 @@ function Test-SHIRAvailabilityBreakdown($Day) {
         if ($score.Signal -ne 'NodeAvailability') { continue }
         if ($seen) { return $false }
         $seen = $true
+        if ($null -ne $score.Percent -and $null -ne $a.OnlineMinutes -and $null -ne $zero) {
+            if (!($a.OnlineMinutes + $zero) -or !(Test-SHIRMeasurement $score.Percent) -or
+                [math]::Abs($score.Percent - 100.0 * $a.OnlineMinutes / ($a.OnlineMinutes + $zero)) -gt 1e-10) { return $false }
+        }
         if ($null -ne $score.Good -and (!(Test-SHIRMeasurement $score.Good -Whole) -or $score.Good -ne $a.OnlineMinutes)) { return $false }
         if ($null -ne $score.Total -and (!(Test-SHIRMeasurement $score.Total -Whole) -or $score.Total -ne $a.OnlineMinutes + $zero)) { return $false }
     }

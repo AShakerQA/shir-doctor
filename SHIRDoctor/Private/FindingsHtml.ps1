@@ -74,7 +74,9 @@ function Get-SHIRReviewItem($Report, $Gaps) {
     if ($Report.ServiceLevels | Where-Object { $_.State -notin 'Met', 'Unknown' }) {
         Add-ReviewItem Warning 'Daily service level missed' 'Check the schedule and observed pipeline runs in ADF Studio.'
     }
-    if ($Report.Reliability.State -contains 'Missed') {
+    if ($Report.Reliability | Where-Object {
+            $_.State -eq 'Missed' -and ($_.Signal -ne 'NodeAvailability' -or (Test-SHIRAvailabilityBreakdown $Report))
+        }) {
         Add-ReviewItem Warning 'Reliability target missed' 'Compare observed success and availability with the configured objectives.'
     }
     if ($Report.TransferAnomalies) {

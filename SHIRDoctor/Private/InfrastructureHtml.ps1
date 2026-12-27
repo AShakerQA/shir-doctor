@@ -76,7 +76,9 @@ function Format-SHIRHostSection($Report, $Detailed) {
                     Verified          = 'Verified'
                 })
         }
-        if ($Report.Availability) {
+        $validAvailability = Test-SHIRAvailabilityBreakdown $Report
+        if ($Report.Availability -and !$validAvailability) { '<p class="note">Inconsistent availability evidence.</p>' }
+        if ($Report.Availability -and $validAvailability) {
             Format-SHIRTable 'Observed node availability' @($Report.Availability) ([ordered]@{
                     ObservedPercent    = 'Observed %'
                     OnlineMinutes      = 'Online min'
@@ -95,7 +97,6 @@ function Format-SHIRHostSection($Report, $Detailed) {
             }
         }
         if ($Report.Reliability) {
-            $validAvailability = Test-SHIRAvailabilityBreakdown $Report
             $scores = @($Report.Reliability | Where-Object { $validAvailability -or $_.Signal -ne 'NodeAvailability' })
             Format-SHIRTable 'Reliability in this window' $scores ([ordered]@{
                     Signal     = 'Objective'
