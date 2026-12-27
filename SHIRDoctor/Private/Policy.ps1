@@ -26,3 +26,28 @@ function Get-SHIRPolicyState($Rule, $Observed, $Limit) {
     elseif ($Observed -gt $Limit) { return 'Breach' }
     return 'Pass'
 }
+
+function Get-SHIRGuestPolicyEvidence($Counters, $Signal, $Volumes) {
+    # A sparse counter can establish a low minimum. A pass needs coverage
+    # for each selected drive (or for memory) and valid numeric readings.
+    $covered = @{}
+    if ($Signal -eq 'Memory') { $covered['Memory'] = $false }
+    else { foreach ($drive in $Volumes) { $covered[$drive] = $false } }
+    $minimum = $null
+    $invalid = $false
+    foreach ($row in $Counters) {
+        if ($row.Signal -isnot [string] -or !$Signal.Equals($row.Signal, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $key = if ($Signal -eq 'Memory') { 'Memory' } else { $row.Volume }
+        if ($key -isnot [string] -or !$covered.ContainsKey($key)) { continue }
+        if ($row.Sufficient -isnot [bool] -or !(Test-SHIRMeasurement $row.MinimumMB)) {
+            $invalid = $true
+            continue
+        }
+        if ($row.Sufficient) { $covered[$key] = $true }
+        if ($null -eq $minimum -or $row.MinimumMB -lt $minimum) { $minimum = $row.MinimumMB }
+    }
+    @{
+        MinimumMB = $minimum
+        Complete = !$invalid -and $covered.Count -gt 0 -and $covered.Values -notcontains $false
+    }
+}

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.35.3
+
+- Keep measured CPU, memory and disk policy breaches visible during partial collection. Check numeric inputs, selected drive coverage and copy attribution before reporting a pass.
+- Record requested policy thresholds in full daily reports. Check for missing or changed rules on import, validate VM identity and reconcile counters from a shared VM read.
+- Reject run times at or beyond the reporting cutoff. Keep earlier work updated within the window. Reject ambiguous runtime labels during copy attribution.
+- Exclude invalid historical readings from trends, forecasts and transfer comparisons. Verify pressure durations before counting planning windows.
+
+The 34 public commands, Action inputs and outputs, read-only Azure calls and manual publication process are unchanged.
+
 ## 2.35.2
 
 - Keep standalone health windows in UTC across runner time zones. Count online workers using ordinal, case-insensitive status labels.

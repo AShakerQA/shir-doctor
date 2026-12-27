@@ -4,7 +4,7 @@ Describe 'Recovery evidence' {
             if ($Command -like '*PipelineRun') {
                 foreach ($n in 1,2) {
                     [pscustomobject]@{RunGroupId='g';PipelineName='p';RunId="r$n";IsLatest=($n -eq 2)
-                        RunStart=[datetime]::UtcNow.Date.AddMinutes($n);RunEnd=[datetime]::UtcNow.Date.AddMinutes($n+1)
+                        RunStart=$Arguments.LastUpdatedAfter.AddMinutes($n);RunEnd=$Arguments.LastUpdatedAfter.AddMinutes($n+1)
                         Status=$(if ($n -eq 1) {'Failed'} else {'Succeeded'})}
                 }
             } elseif ($Command -like '*ActivityRun') {
@@ -13,7 +13,7 @@ Describe 'Recovery evidence' {
                 }
             } else { throw 'offline' }
         }
-        $r=Invoke-SHIRDailyReport rg f ir -Context @{Subscription=@{Id='s'}} -IncludePipeline
+        $r=Invoke-SHIRDailyReport rg f ir -Context @{Subscription=@{Id='s'}} -IncludePipeline -EndUtc '2026-01-16T00:00:00Z'
         $r.Recovery.Recovered | Should -Be 1
         $r.Recovery.Groups[0].SpanSeconds | Should -Be 120
         $r.Recovery.CopiesWithoutAttempt | Should -Be 2

@@ -73,7 +73,7 @@ function Test-SHIRHealth {
         if (!$VM.Power -or $null -eq $VM.PeakCPU) { $missing += 'VM' }
         if ($null -eq $VM.CPUSamples -or $VM.CPUSamples -lt $ExpectedSamples) { $missing += 'VM CPU' }
         if ($null -ne $VM.PeakCPU -and $VM.PeakCPU -ge $VMCPUWarning) { $warnings += 'VM CPU threshold reached' }
-        if ($VM.Power -and $VM.Power -ne 'PowerState/running') { $critical += 'VM not running' }
+        if ($VM.Power -and !(Test-SHIRRunningPower $VM.Power)) { $critical += 'VM not running' }
     }
     $state = if ($critical) { 'Critical' } elseif ($warnings) { 'Warning' } elseif ($missing) { 'Unknown' } else { 'Healthy' }
     [pscustomobject]@{

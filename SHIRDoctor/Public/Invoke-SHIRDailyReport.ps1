@@ -84,6 +84,11 @@ function Invoke-SHIRDailyReport {
         }
     }
 
+    if ($null -ne $Policy) {
+        # Retain only the validated integer limits, independently of the result rows.
+        $report.Requested.Policy = $true
+        $report | Add-Member -NotePropertyName PolicyThresholds -NotePropertyValue $Policy.thresholds.Clone()
+    }
     Add-SHIRSourceEvidence $report $target $ActivityRoles $MaxRuns $WorkspaceId
     Add-SHIRDailyCheck $report $target $PSBoundParameters $cache $VMCPUWarning $NodeVMMap
 

@@ -39,6 +39,17 @@
     "Findings": {"type":"array","items":{"type":"object","required":["RuleId","Severity","Recommendation","Evidence"]}},
     "Availability": {"type":"object","required":["OnlineMinutes","ZeroMinutes","MixedMinutes","UnobservedMinutes","Periods"]},
     "ServiceLevels": {"type":"array","items":{"type":"object","required":["Pipeline","State","Expected","Observed"]}},
+    "PolicyThresholds": {
+      "type":"object","minProperties":1,"additionalProperties":false,
+      "properties":{
+        "cpuWarningPercent":{"type":"integer","minimum":0,"maximum":100},
+        "minimumMemoryMB":{"type":"integer","minimum":1,"maximum":2147483647},
+        "minimumDiskFreeGB":{"type":"integer","minimum":1,"maximum":1048576},
+        "maximumQueueSeconds":{"type":"integer","minimum":0,"maximum":2147483647},
+        "minimumOnlineNodes":{"type":"integer","minimum":1,"maximum":10000},
+        "maximumFailurePercent":{"type":"integer","minimum":0,"maximum":100}
+      }
+    },
     "PolicyResults": {"type":"array","items":{"type":"object","required":["Rule","State","Observed","Limit"]}},
     "Audit": {"type":"array","items":{"type":"object","required":["Check","State","Detail"]}},
     "Brief": {
@@ -70,6 +81,11 @@
     "Gaps": {"type":"array","items":{"type":"string"}},
     "Complete": {"type":"boolean"}
   },
+  "allOf":[{
+    "if":{"properties":{"Requested":{"required":["Policy"],"properties":{"Policy":{"const":true}}}}},
+    "then":{"required":["PolicyThresholds","PolicyResults"]},
+    "else":{"not":{"required":["PolicyThresholds"]}}
+  }],
   "if":{"properties":{"Complete":{"const":true}}},
   "then":{"properties":{"Gaps":{"maxItems":0}}},
   "else":{"properties":{"Gaps":{"minItems":1}}}

@@ -28,11 +28,20 @@ function Test-SHIRFactoryEvidence($Pipeline, [switch]$CheckCopies) {
     $byId = @{}
     if ($null -ne $runs) {
         if ($runs -isnot [array] -or $runs.Count -gt 50000 -or $runs.Count -ne $Pipeline.FactoryRuns) { return $false }
+        $cutoff = ConvertTo-SHIRUtcDate $Pipeline.WindowEnd
         $counts = @{}
         foreach ($run in $runs) {
             if (($run.RunId -isnot [string] -and $run.RunId -isnot [guid]) -or
                 [string]$run.RunId -cnotmatch '\A[A-Za-z0-9_-]{1,128}\z' -or $byId.ContainsKey([string]$run.RunId) -or
                 $run.Status -isnot [string] -or [array]::IndexOf($script:shirRunStates, $run.Status) -lt 0) { return $false }
+            if ($cutoff) {
+                foreach ($stamp in $run.Start, $run.End) {
+                    if ($null -eq $stamp) { continue }
+                    # Collected timestamps are already UTC. Imported JSON may carry an offset.
+                    if ($stamp -isnot [datetime] -or $stamp.Kind -eq 'Local') { $stamp = ConvertTo-SHIRUtcDate $stamp }
+                    if (!$stamp -or $stamp -ge $cutoff) { return $false }
+                }
+            }
             $byId[[string]$run.RunId] = $run
             $counts[$run.Status]++
         }
@@ -77,7 +86,9 @@ function ConvertTo-SHIRCopyObservation {
         [string]::IsNullOrWhiteSpace($details.effectiveIntegrationRuntime)) {
         return @{Incomplete = $true; Copy = $null}
     }
-    if (($details.effectiveIntegrationRuntime -split ' \(')[0] -ne $IntegrationRuntimeName) {
+    $runtime = ($details.effectiveIntegrationRuntime -split ' \(')[0]
+    if ($runtime -match '[\p{Cc}\p{Cf}]') { return @{Incomplete = $true; Copy = $null} }
+    if (!$runtime.Equals($IntegrationRuntimeName, [StringComparison]::OrdinalIgnoreCase)) {
         return @{Incomplete = $false; Copy = $null}
     }
     $status = $activity.Status
@@ -168,10 +179,14 @@ function Get-SHIRPipelineSummary {
             $updated = $item.LastUpdated
             if ($null -ne $updated) {
                 $updated = ConvertTo-SHIRUtcDate $updated
-                # Only update time determines membership. Work may span midnight.
                 if (!$updated -or $updated -lt $Start -or $updated -ge $End) {
                     throw [IO.InvalidDataException]::new('Invalid factory update window.')
                 }
+            }
+            # Earlier work may be updated in this window, but a later start or
+            # completion cannot be evidence for a window that already closed.
+            if ($begin -ge $End -or $finish -ge $End) {
+                throw [IO.InvalidDataException]::new('Run exceeds the factory update window.')
             }
             if (($null -ne $item.RunStart -and !$begin) -or ($null -ne $item.RunEnd -and !$finish) -or
                 ($begin -and $finish -and $finish -lt $begin)) { $codes['InvalidRunTime']++ }

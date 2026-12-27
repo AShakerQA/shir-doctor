@@ -60,9 +60,65 @@ Describe 'Daily evidence after JSON import' {
         Test-SHIRGate $r -AllowPartial | Should -BeFalse
     }
 
+    It 'requires the same primary snapshot only where the collector reused it' {
+        $r = $json | ConvertFrom-Json
+        $r.NodeWorkload[0].VMName = 'HOST1'
+        $r.NodeWorkload[1].VM.PeakCPU = 95
+        Test-SHIRGate $r -StrictTelemetry | Should -BeTrue
+        $r.NodeWorkload[0].VM.PeakCPU = 95
+        Test-SHIRGate $r -AllowPartial -StrictTelemetry | Should -BeFalse
+        # Prior to 2.35 the two reads of the same VM were independent.
+        $r.ModuleVersion = '2.34.0'
+        Test-SHIRGate $r -StrictTelemetry | Should -BeTrue
+    }
+
+    It 'keeps primary VM and group identities bound to the recorded profile' {
+        $r = $json | ConvertFrom-Json -AsHashtable
+        $r.VMName = 'HOST1'
+        $r.VMResourceGroup = 'RG'
+        Test-SHIRGate $r -StrictTelemetry | Should -BeTrue
+        $r.VMResourceGroup = 'another-group'
+        Test-SHIRGate $r -AllowPartial | Should -BeFalse
+        $r.VMResourceGroup = 'rg'
+        $r.VMName = 'host3'
+        Test-SHIRGate $r -AllowPartial | Should -BeFalse
+        $r.VMName = 'host1'
+        $r.Remove('ComparisonProfile')
+        Test-SHIRGate $r -StrictTelemetry | Should -BeTrue
+    }
+
+    It 'rejects CPU statistics above the peak even for an independently mapped VM' {
+        $r = $json | ConvertFrom-Json
+        $r.NodeWorkload[1].VM.AverageCPU = 2.000000000000001
+        Test-SHIRGate $r -StrictTelemetry | Should -BeTrue
+        $r.NodeWorkload[1].VM.AverageCPU = 95
+        Test-SHIRGate $r -AllowPartial | Should -BeFalse
+        $r = $json | ConvertFrom-Json
+        $r.VM.P95CPU = 95
+        Test-SHIRGate $r -AllowPartial | Should -BeFalse
+    }
+
+    It 'uses ordinal VM power labels for health and gate decisions' {
+        $r = $json | ConvertFrom-Json
+        $r.VM.Power = 'PowerState/Running'
+        Test-SHIRGate $r -StrictTelemetry | Should -BeTrue
+        (Test-SHIRHealth -VM $r.VM).Critical | Should -BeNullOrEmpty
+        foreach ($bad in "PowerState/run$([char]0x200b)ning", "PowerState/running$([char]0)") {
+            $r.VM.Power = $bad
+            $r.NodeWorkload[0].VM.Power = $bad
+            (Test-SHIRHealth -VM $r.VM).Health | Should -Be Critical
+            Test-SHIRGate $r -AllowPartial | Should -BeFalse
+        }
+    }
+
     It 'rejects impossible mapped VM readings and contradictory availability' {
         foreach ($change in @(
             { $r.NodeWorkload[0].VM.CPUSamples = 61 }
+            { $r.NodeWorkload[0].VM.CPUSamples = 57 }
+            { $r.NodeWorkload[0].VM.IO.'Disk Read Bytes'.Bytes = 12 }
+            { $r.NodeWorkload[0].VM.IO.'Disk Read Bytes'.Samples = 59 }
+            { $r.NodeWorkload[0].VM.AverageCPU = 1 }
+            { $r.NodeWorkload[0].VM.P95CPU = 1 }
             { $r.NodeWorkload[0].VM.Power = 'PowerState/deallocated' }
             { $r.NodeWorkload[1].VM.PeakCPU = $null }
             { $r.NodeWorkload[1].VM.PeakCPU = 101 }
