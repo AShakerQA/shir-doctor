@@ -257,6 +257,20 @@ Describe 'Reconciling attributed copies with factory evidence' {
         }
     }
 
+    It 'rejects conflicting discarded attempts in either order even in partial mode' {
+        $unreadable = $copy.PSObject.Copy()
+        $unreadable.Output = $null
+        $copy.Output.copyDuration = 3600
+        foreach ($rows in @(@($unreadable,$copy), @($copy,$unreadable))) {
+            $activities.a = $rows
+            { Get-SHIRPipelinePerformance @options -End $end } | Should -Throw '*Pipeline aggregation failed*'
+            $r = Invoke-SHIRDailyReport @options -EndUtc $end -IncludePipeline -PipelineSchedule @($schedule)
+            $r.Gaps | Should -Contain 'Pipeline query failed (ConflictingRun)'
+            $r.ServiceLevels[0].State | Should -Be Unknown
+            Test-SHIRGate $r -AllowPartial | Should -BeFalse
+        }
+    }
+
     It 'preserves an explicitly observed initial attempt in both replay orders' {
         $zero = $copy.PSObject.Copy()
         $zero | Add-Member -NotePropertyName RetryAttempt -NotePropertyValue 0

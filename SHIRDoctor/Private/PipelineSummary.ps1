@@ -315,7 +315,11 @@ function Test-SHIRActivityReplay($First, $Next) {
     }
     if ($First.Row.Status -eq 'Failed' -and
         (Get-SHIRFailureHint $First.Row.Error).Category -ne (Get-SHIRFailureHint $Next.Row.Error).Category) { return $false }
-    if ($First.Result.Incomplete -ne $Next.Result.Incomplete -or [bool]$First.Result.Copy -ne [bool]$Next.Result.Copy) { return $false }
+    # Two discarded copies can carry different reasons. Losing either reason
+    # on replay could change the outcome when partial evidence is allowed.
+    foreach ($field in 'Incomplete','InvalidTime','InvalidLabel','Copy') {
+        if ([bool]$First.Result.$field -ne [bool]$Next.Result.$field) { return $false }
+    }
     foreach ($field in 'BytesRead','FilesRead','FilesWritten','KBps','Bytes','Seconds','QueueSeconds','FailureType') {
         if (![object]::Equals($First.Result.Copy.$field, $Next.Result.Copy.$field)) { return $false }
     }
