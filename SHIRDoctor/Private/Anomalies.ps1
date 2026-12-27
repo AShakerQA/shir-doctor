@@ -2,11 +2,12 @@ function Get-SHIRTransferAnomaly($Report, $History) {
     if (!$Report.Pipeline -or $Report.Pipeline.Incomplete) { return }
     $index = @{}
     foreach ($day in @($Report) + @($History)) {
-        if (!$day.Pipeline -or $day.Pipeline.Incomplete) { continue }
+        $pipeline = Get-SHIRHistoryPipeline $day
+        if (!$pipeline -or $pipeline.Incomplete) { continue }
         $cutoff = ConvertTo-SHIRUtcDate $day.EndUtc
         if (!$cutoff) { continue }
         $stamp = $cutoff.Ticks
-        foreach ($copy in $day.Pipeline.Copies) {
+        foreach ($copy in $pipeline.Copies) {
             if ($copy.Status -ne 'Succeeded' -or !$copy.Activity) { continue }
             $key = @($copy.Pipeline, $copy.Activity, $copy.Role) -join [char]0
             if (!$index.ContainsKey($key)) { $index[$key] = @{} }
@@ -33,7 +34,8 @@ function Get-SHIRTransferAnomaly($Report, $History) {
             $median = Get-SHIRMedian $prior
             $mad = Get-SHIRMedian @(foreach ($value in $prior) { [math]::Abs($value - $median) })
             $diff = [math]::Abs($current - $median)
-            if ($diff -gt 4.4478 * $mad -and $diff -ge 0.20 * $median) {
+            # Match the inclusive percentage boundary used for daily baselines.
+            if ($diff -gt 4.4478 * $mad -and $diff -ge (0.20 - 1e-14) * $median) {
                 [pscustomobject]@{
                     Pipeline  = $first.Pipeline
                     Activity  = $first.Activity

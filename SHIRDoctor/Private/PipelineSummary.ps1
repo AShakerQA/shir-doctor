@@ -2,6 +2,26 @@
 $script:shirRunStates = [string[]]@('Succeeded','Failed','Cancelled','Canceling','Cancelling','InProgress','Queued','Pending')
 $script:shirCopyStates = $script:shirRunStates + @('Skipped','Waiting','Retrying')
 
+function Get-SHIRActivityKey($RunId, $Activity) {
+    # No provider ID means we cannot tell two loop iterations from a replay.
+    $id = $Activity.ActivityRunId
+    if ($null -eq $id) { return }
+    $attempt = $Activity.RetryAttempt ?? 0
+    if (($id -isnot [string] -and $id -isnot [guid]) -or [string]$id -cnotmatch '\A[A-Za-z0-9_-]{1,128}\z' -or
+        $attempt.GetType() -notin [string],[int],[long] -or [string]$attempt -cnotmatch '\A[0-9]{1,9}\z') {
+        throw [IO.InvalidDataException]::new('Invalid activity identity.')
+    }
+    "$RunId/$id/$([int]$attempt)"
+}
+
+function Test-SHIRCopyParent($Copy, $Parent, $Seen) {
+    if (!$Parent -or ($null -ne $Copy.RunStatus -and ![object]::Equals($Parent.Status, $Copy.RunStatus)) -or
+        ($null -ne $Copy.Pipeline -and ![object]::Equals($Parent.Pipeline, $Copy.Pipeline))) { return $false }
+    if ($null -eq $Copy.ActivityRunId) { return $true }
+    try { return $Seen.Add((Get-SHIRActivityKey $Parent.RunId $Copy)) }
+    catch [IO.InvalidDataException] { return $false }
+}
+
 function Test-SHIRFactoryEvidence($Pipeline, [switch]$CheckCopies) {
     if (!$Pipeline -or $Pipeline.InspectionErrors.InvalidRunStatus) { return $false }
     $runs = $Pipeline.ObservedRuns
@@ -22,6 +42,7 @@ function Test-SHIRFactoryEvidence($Pipeline, [switch]$CheckCopies) {
     if (!$CheckCopies) { return $true }
     # Legacy summaries may omit runs or include only queue measurements.
     $counts = @{}
+    $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $hasTotals = $null -ne $Pipeline.SuccessfulCopies -or $null -ne $Pipeline.FailedCopies
     foreach ($copy in $Pipeline.Copies) {
         if ($null -eq $runs -and !$hasTotals -and $null -eq $copy.Status) { continue }
@@ -30,8 +51,7 @@ function Test-SHIRFactoryEvidence($Pipeline, [switch]$CheckCopies) {
         if ($null -eq $runs) { continue }
         if ($copy.RunId -isnot [string] -and $copy.RunId -isnot [guid]) { return $false }
         $parent = $byId[[string]$copy.RunId]
-        if (!$parent -or ($null -ne $copy.RunStatus -and ![object]::Equals($parent.Status, $copy.RunStatus)) -or
-            ($null -ne $copy.Pipeline -and ![object]::Equals($parent.Pipeline, $copy.Pipeline))) { return $false }
+        if (!(Test-SHIRCopyParent $copy $parent $seen)) { return $false }
     }
     foreach ($key in 'SuccessfulCopies','FailedCopies') {
         if ($null -eq $Pipeline.$key) { continue }
@@ -90,6 +110,7 @@ function ConvertTo-SHIRCopyObservation {
         $failureType = $null
     }
     $copy = [pscustomobject]($values + @{
+            ActivityRunId = $activity.ActivityRunId
             RetryAttempt = $(if ([string]$activity.RetryAttempt -match '\A[0-9]{1,9}\z') { [int]$activity.RetryAttempt })
             StartUtc     = $startUtc
             EndUtc       = $endUtc
@@ -102,6 +123,24 @@ function ConvertTo-SHIRCopyObservation {
             FailureType  = $failureType
         })
     @{Incomplete = $invalid; Copy = $copy}
+}
+
+function Test-SHIRActivityReplay($First, $Next) {
+    # Compare the fields used by the breakdown, diagnostics and copy statistics.
+    # Comparing raw provider JSON would make object property order significant.
+    foreach ($field in 'ActivityType','ActivityName','Status') {
+        if (![object]::Equals($First.Row.$field, $Next.Row.$field)) { return $false }
+    }
+    foreach ($field in 'ActivityRunStart','ActivityRunEnd') {
+        if ((ConvertTo-SHIRUtcDate $First.Row.$field) -ne (ConvertTo-SHIRUtcDate $Next.Row.$field)) { return $false }
+    }
+    if ($First.Row.Status -eq 'Failed' -and
+        (Get-SHIRFailureHint $First.Row.Error).Category -ne (Get-SHIRFailureHint $Next.Row.Error).Category) { return $false }
+    if ($First.Result.Incomplete -ne $Next.Result.Incomplete -or [bool]$First.Result.Copy -ne [bool]$Next.Result.Copy) { return $false }
+    foreach ($field in 'BytesRead','FilesRead','FilesWritten','KBps','Bytes','Seconds','QueueSeconds','FailureType') {
+        if (![object]::Equals($First.Result.Copy.$field, $Next.Result.Copy.$field)) { return $false }
+    }
+    return $true
 }
 
 function Get-SHIRPipelineSummary {
@@ -127,9 +166,12 @@ function Get-SHIRPipelineSummary {
             $begin = if ($null -ne $item.RunStart) { ConvertTo-SHIRUtcDate $item.RunStart }
             $finish = if ($null -ne $item.RunEnd) { ConvertTo-SHIRUtcDate $item.RunEnd }
             $updated = $item.LastUpdated
-            if ($updated -is [string] -or $updated -is [datetime] -or $updated -is [datetimeoffset]) {
+            if ($null -ne $updated) {
                 $updated = ConvertTo-SHIRUtcDate $updated
-                if (!$updated) { $codes['InvalidRunTime']++ }
+                # Only update time determines membership. Work may span midnight.
+                if (!$updated -or $updated -lt $Start -or $updated -ge $End) {
+                    throw [IO.InvalidDataException]::new('Invalid factory update window.')
+                }
             }
             if (($null -ne $item.RunStart -and !$begin) -or ($null -ne $item.RunEnd -and !$finish) -or
                 ($begin -and $finish -and $finish -lt $begin)) { $codes['InvalidRunTime']++ }
@@ -181,8 +223,32 @@ function Get-SHIRPipelineSummary {
                 continue
             }
             $remaining -= $activities.Count
-            $breakdowns.Add((Get-SHIRPipelineBreakdown -Run $run -Activities $activities))
+            # Charge the raw provider rows against the limit, then use one consistent
+            # list of attempts for the breakdown, failure counts and copy observations.
+            $seen = @{}
+            $unique = [Collections.Generic.List[object]]::new()
             foreach ($activity in $activities) {
+                $parent = $activity.PipelineRunId
+                if (($null -ne $parent -and (($parent -isnot [string] -and $parent -isnot [guid]) -or
+                    ![string]::Equals([string]$parent, $run.RunId, [StringComparison]::OrdinalIgnoreCase))) -or
+                    ($null -ne $activity.PipelineName -and ![object]::Equals($activity.PipelineName, $run.PipelineName))) {
+                    throw [IO.InvalidDataException]::new('Conflicting activity parent.')
+                }
+                $observation = if ($activity.ActivityType -eq 'Copy') {
+                    ConvertTo-SHIRCopyObservation $activity $run $IntegrationRuntimeName $ActivityRoles
+                }
+                if ($null -ne $activity.ActivityRunId) {
+                    $key = Get-SHIRActivityKey $run.RunId $activity
+                    $entry = @{Row=$activity; Result=$observation}
+                    if ($seen.ContainsKey($key)) {
+                        if (!(Test-SHIRActivityReplay $seen[$key] $entry)) {
+                            throw [IO.InvalidDataException]::new('Conflicting activity observations.')
+                        }
+                        continue
+                    }
+                    $seen[$key] = $entry
+                }
+                $unique.Add($activity)
                 if ($activity.Status -eq 'Failed') {
                     $hint = Get-SHIRFailureHint $activity.Error
                     $issues.Add([pscustomobject]@{
@@ -192,11 +258,10 @@ function Get-SHIRPipelineSummary {
                             NextCheck = $hint.NextCheck
                         })
                 }
-                if ($activity.ActivityType -ne 'Copy') { continue }
-                $observation = ConvertTo-SHIRCopyObservation $activity $run $IntegrationRuntimeName $ActivityRoles
                 if ($observation.Incomplete) { $incomplete = $true }
                 if ($observation.Copy) { $observation.Copy }
             }
+            $breakdowns.Add((Get-SHIRPipelineBreakdown -Run $run -Activities $unique.ToArray()))
         })
     $failed = @($runs | Where-Object Status -EQ Failed)
     $success = @($runs | Where-Object Status -EQ Succeeded).Count

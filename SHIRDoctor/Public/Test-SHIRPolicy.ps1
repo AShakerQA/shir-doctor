@@ -21,16 +21,34 @@ function Test-SHIRPolicy {
             }
             minimumOnlineNodes {
                 if (Test-SHIRNodeInventory $Report -RequireNames) {
-                    $value = @($Report.Nodes | Where-Object Status -EQ Online).Count
+                    $value = @($Report.Nodes | Where-Object { Test-SHIROnlineStatus $_.Status }).Count
                 }
             }
             maximumFailurePercent {
-                $finished = $p.FactorySucceeded + $p.FactoryFailures
-                if ($finished -gt 0 -and (Test-SHIRFactoryEvidence $p)) { $value = 100.0 * $p.FactoryFailures / $finished }
+                # Standalone callers may supply untyped summaries. Check both
+                # counts before addition so text cannot change the denominator.
+                if ((Test-SHIRMeasurement $p.FactorySucceeded -Whole) -and
+                    (Test-SHIRMeasurement $p.FactoryFailures -Whole) -and
+                    (Test-SHIRPipelineWindow $Report) -and (Test-SHIRFactoryEvidence $p)) {
+                    $finished = [double]$p.FactorySucceeded + $p.FactoryFailures
+                    if ($finished -gt 0 -and ($null -eq $p.FactoryRuns -or
+                        ((Test-SHIRMeasurement $p.FactoryRuns -Whole) -and $finished -le $p.FactoryRuns))) {
+                        $value = 100.0 * $p.FactoryFailures / $finished
+                    }
+                }
             }
             maximumQueueSeconds {
-                if ($p.Copies -and !$p.Incomplete -and !@($p.Copies | Where-Object { $null -eq $_.QueueSeconds }).Count) {
-                    $value = ($p.Copies | Measure-Object QueueSeconds -Maximum).Maximum
+                if ($p.Copies -and (Test-SHIRPipelineWindow $Report)) {
+                    # Missing measurements can conceal a larger maximum, but
+                    # cannot undo an observed breach of an upper bound.
+                    $partial = [bool]$p.Incomplete
+                    $peak = $null
+                    foreach ($copy in $p.Copies) {
+                        $seconds = $copy.QueueSeconds
+                        if (!(Test-SHIRMeasurement $seconds)) { $partial = $true; continue }
+                        if ($null -eq $peak -or $seconds -gt $peak) { $peak = $seconds }
+                    }
+                    if (!$partial -or $peak -gt $limit) { $value = $peak }
                 }
             }
             minimumMemoryMB {

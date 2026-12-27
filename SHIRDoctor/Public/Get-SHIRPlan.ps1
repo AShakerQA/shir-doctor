@@ -20,7 +20,7 @@ function Get-SHIRPlan {
     }
     $cost = Get-SHIRCost @rates
     $known = Test-SHIRNodeInventory $Report
-    $online = @(if ($known) { $Report.Nodes | Where-Object Status -EQ Online })
+    $online = @(if ($known) { $Report.Nodes | Where-Object { Test-SHIROnlineStatus $_.Status } })
     $remaining = $null
     if ($online.Count -and !@($online | Where-Object { $_.Limit -le 0 -or $null -eq $_.Jobs -or $_.Jobs -lt 0 -or $_.Jobs -gt $_.Limit }).Count) {
         $limits = $online | Measure-Object Limit -Sum -Maximum
@@ -33,7 +33,7 @@ function Get-SHIRPlan {
     foreach ($day in @($Report) + @($History)) {
         if (!$day -or $day.Hours -ne 24 -or $day.Target -ne $Report.Target -or $day.Runtime -ne $Report.Runtime) { continue }
         # Keep legacy windows without profiles comparable only to other unprofiled windows.
-        if (![object]::Equals($day.ComparisonProfile, $Report.ComparisonProfile)) { continue }
+        if (!(Test-SHIRComparisonProfile $day.ComparisonProfile $Report.ComparisonProfile)) { continue }
         $cutoff = ConvertTo-SHIRUtcDate $day.EndUtc
         if (!$end -or !$cutoff) { continue }
         $age = ($end - $cutoff).TotalDays

@@ -18,23 +18,30 @@ function Get-SHIRServiceLevel {
     }
     # Legacy standalone schedule objects also use scalar integer run IDs.
     $idTypes = [string], [guid], [int], [long]
-    $ids = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $byId = @{}
     # Scan factory history once, even when many pipelines have daily targets.
     $byPipeline = @{}
     foreach ($target in $Schedule) { $byPipeline[$target.name] = [Collections.Generic.List[object]]::new() }
     foreach ($run in $Pipeline.ObservedRuns) {
         if ($null -eq $run.RunId -or $run.RunId.GetType() -notin $idTypes -or
-            [string]$run.RunId -cnotmatch '\A[A-Za-z0-9_-]{1,128}\z' -or !$ids.Add([string]$run.RunId)) { $invalid = $true }
+            [string]$run.RunId -cnotmatch '\A[A-Za-z0-9_-]{1,128}\z' -or $byId.ContainsKey([string]$run.RunId)) { $invalid = $true }
+        else { $byId[[string]$run.RunId] = $run }
         $bucket = $byPipeline[[string]$run.Pipeline]
         if ($null -ne $bucket) { $bucket.Add($run) }
     }
 
     $deliveries = @{}
+    $invalidCopies = $false
     if ($Schedule.minimumFilesWritten) {
+        $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
         foreach ($copy in $Pipeline.Copies) {
-            if ($null -ne $copy.RunId -and $copy.RunId.GetType() -in $idTypes -and
-                'Succeeded'.Equals($copy.Status) -and 'Delivery'.Equals($copy.Role)) {
-                $id = [string]$copy.RunId
+            $id = [string]$copy.RunId
+            if ($null -eq $copy.RunId -or $copy.RunId.GetType() -notin $idTypes -or
+                !(Test-SHIRCopyParent $copy $byId[$id] $seen)) {
+                $invalidCopies = $true
+                continue
+            }
+            if ('Succeeded'.Equals($copy.Status) -and 'Delivery'.Equals($copy.Role)) {
                 if (!$deliveries.ContainsKey($id)) { $deliveries[$id] = [Collections.Generic.List[object]]::new() }
                 $deliveries[$id].Add($copy)
             }
@@ -43,6 +50,7 @@ function Get-SHIRServiceLevel {
     foreach ($item in $Schedule) {
         $runs = $byPipeline[$item.name]
         $unknown = $invalid -or !$Pipeline -or $Pipeline.Incomplete -or $null -eq $Pipeline.ObservedRuns -or ($item.deadlineUtc -and !$day)
+        if ($item.minimumFilesWritten -and $invalidCopies) { $unknown = $true }
         $late = $slow = $failed = $short = $false
         foreach ($run in $runs) {
             if ($run.Status -isnot [string] -or [array]::IndexOf($script:shirRunStates, $run.Status) -lt 0) { $unknown = $true; continue }

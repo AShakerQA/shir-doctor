@@ -73,7 +73,7 @@ function Get-SHIRBriefEvidence($Day) {
         RuntimeCPU = $summary.CpuPercentage
         Queue = $summary.QueueLength
         VMCPU = $Day.VM.PeakCPU
-        Online = @($Day.Nodes | Where-Object Status -EQ Online).Count
+        Online = @($Day.Nodes | Where-Object { Test-SHIROnlineStatus $_.Status }).Count
         Failures = $Day.Pipeline.FactoryFailures
         Finished = $finished
     }
@@ -116,7 +116,7 @@ function Get-SHIRBrief($Report, $History) {
     if (!$History -or $confidence -ne 'Complete' -or $Report.Hours -ne 24) { return $brief }
 
     # History is already filtered by Add-SHIRHistoryEvidence. Require an unambiguous
-    # adjacent window and an exact profile, including the mapped VM and node limits.
+    # adjacent window and a matching profile, including the mapped VM and node limits.
     try {
         $ErrorActionPreference = 'Stop'
         $start = ConvertTo-SHIRUtcDate $Report.StartUtc
@@ -125,7 +125,8 @@ function Get-SHIRBrief($Report, $History) {
         if ($prior.Count -ne 1) { return $brief }
         $old = $prior[0]
         foreach ($key in 'Target', 'Runtime', 'ComparisonProfile') {
-            if ($Report.$key -isnot [string] -or !$Report.$key -or !$Report.$key.Equals($old.$key)) { return $brief }
+            if ($Report.$key -isnot [string] -or !$Report.$key -or $old.$key -isnot [string] -or
+                !$Report.$key.Equals($old.$key, [StringComparison]::OrdinalIgnoreCase)) { return $brief }
         }
         foreach ($key in 'Pipeline', 'VM', 'Guest', 'Capacity', 'NodeWorkload') {
             if ([bool]$Report.Requested.$key -ne [bool]$old.Requested.$key) { return $brief }

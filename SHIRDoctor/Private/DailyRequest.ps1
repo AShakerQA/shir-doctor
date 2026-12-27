@@ -99,7 +99,9 @@ function Add-SHIRDailyCheck {
     if ($null -ne $Options.Policy) {
         $checks = @(Test-SHIRPolicy $Report $Options.Policy -GuestVolumes $Options.GuestVolumes)
         $Report | Add-Member -NotePropertyName PolicyResults -NotePropertyValue $checks
-        if ($checks.State -contains 'Unknown') { $Report.Gaps += 'Policy evidence' }
+        $missingQueue = $Options.Policy.thresholds.ContainsKey('maximumQueueSeconds') -and
+            ($Report.Pipeline.Incomplete -or @($Report.Pipeline.Copies | Where-Object { $null -eq $_.QueueSeconds }).Count)
+        if ($missingQueue -or $checks.State -contains 'Unknown') { $Report.Gaps += 'Policy evidence' }
     }
     if ($Options.IncludeDependencies) {
         $map = Get-SHIRDependencyMap $Target.ResourceGroupName $Target.DataFactoryName $Target.Context

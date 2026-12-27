@@ -18,7 +18,7 @@ function Get-SHIROutlook($Report, $History, $CpuLimit, $QueueLimit) {
                         if ($q.Verified -and $q.Samples -ge (Get-SHIRMinimumSampleCount 24) -and $null -ne $q.Max) { $q.Max }
                     }
                     'Writes GiB' {
-                        $p = $day.Pipeline
+                        $p = Get-SHIRHistoryPipeline $day
                         if ($p -and !$p.Incomplete -and $p.CopiesWithBytes -eq $p.SuccessfulCopies -and $null -ne $p.SuccessfulCopyBytes) { $p.SuccessfulCopyBytes / 1GB }
                     }
                 }
@@ -38,7 +38,8 @@ function Get-SHIROutlook($Report, $History, $CpuLimit, $QueueLimit) {
             $next = [math]::Clamp($estimate, 0.0, $cap)
             $low = [math]::Clamp(($estimate - $margin), 0.0, $cap)
             $high = [math]::Clamp(($estimate + $margin), 0.0, $cap)
-            $state = if ($null -ne $limit -and $next -ge $limit) { 'Review' } else { 'Estimate' }
+            # Allow floating-point error from fitting eight daily measurements.
+            $state = if ($null -ne $limit -and $next -ge $limit * (1.0 - 1e-14)) { 'Review' } else { 'Estimate' }
         }
         [pscustomobject]@{
             Signal     = $signal

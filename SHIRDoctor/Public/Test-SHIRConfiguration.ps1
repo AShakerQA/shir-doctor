@@ -19,7 +19,7 @@ function Test-SHIRConfiguration {
     $id = "/subscriptions/$($Context.Subscription.Id)/resourceGroups/$ResourceGroupName/providers/Microsoft.DataFactory/factories/$DataFactoryName"
     try { $nodes = @(Get-SHIRNode $ResourceGroupName $DataFactoryName $IntegrationRuntimeName $Context) }
     catch { $nodes = @() }
-    $online = @($nodes | Where-Object Status -EQ Online).Count
+    $online = @($nodes | Where-Object { Test-SHIROnlineStatus $_.Status }).Count
     $versions = @($nodes.Version | Where-Object { $_ } | Sort-Object -Unique)
     $versionState = if (!$nodes -or @($nodes | Where-Object { !$_.Version }).Count) { 'Unknown' }
     elseif ($versions.Count -gt 1 -or ($ExpectedVersion -and $ExpectedVersion -notin $versions)) { 'Drift' }

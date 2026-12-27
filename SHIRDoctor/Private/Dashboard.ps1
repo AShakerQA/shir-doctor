@@ -20,9 +20,9 @@ function Get-SHIRDashboard($Report, $History, $Days) {
     $rows = @(foreach ($age in $Days..0) {
             $stamp = $end.AddDays(-$age)
             $day = $index[$stamp]
-            $p = $day.Pipeline
+            $p = Get-SHIRHistoryPipeline $day
             $queue = @($day.Hourly | Where-Object Name -EQ QueueLength)
-            $codes = @($day.Findings.RuleId | Where-Object { $_ } | Sort-Object -Unique)
+            $codes = @($day.Findings.RuleId | Where-Object { $_ -and ($p -or $_ -notin 'ADF001','ADF002') } | Sort-Object -Unique)
             [pscustomobject]@{
                 StartUtc     = $stamp.AddDays(-1)
                 Available    = [bool]$day

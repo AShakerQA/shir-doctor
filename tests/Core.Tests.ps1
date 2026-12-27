@@ -97,12 +97,12 @@ Describe 'Operational edge cases' {
     It 'keeps partial pipeline runs explicit' {
         Mock Invoke-SHIRRead -ModuleName SHIRDoctor {
             if ($Command -like '*PipelineRun') {
-                [pscustomobject]@{RunId = 'x'; LastUpdated = 1 }
-                [pscustomobject]@{RunId = 'y'; LastUpdated = 2 }
+                [pscustomobject]@{RunId = 'x'; LastUpdated = '2026-01-15T01:00:00Z' }
+                [pscustomobject]@{RunId = 'y'; LastUpdated = '2026-01-15T02:00:00Z' }
             }
             else { throw 'unavailable' }
         }
-        $p = Get-SHIRPipelinePerformance rg adf ir -Context @{} -MaxRuns 1
+        $p = Get-SHIRPipelinePerformance rg adf ir -Context @{} -MaxRuns 1 -End '2026-01-16T00:00:00Z'
         $p.Incomplete | Should -BeTrue
         $p.FactoryRuns | Should -Be 2
         $p.RunsInspected | Should -Be 0

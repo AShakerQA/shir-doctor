@@ -13,7 +13,7 @@ function Get-SHIRTrend {
     )
     function Get-DailySummary($day) {
         $rows = @($day.Assessment.Summary)
-        $p = $day.Pipeline
+        $p = Get-SHIRHistoryPipeline $day
         $values = @{}
         if ($day.VMName) { $values.VMMeanCPU = Get-SHIRDailyCPU $day $Report }
         if ($p -and $p.WindowBasis -eq 'LastUpdated' -and $p.Incomplete -eq $false) {
@@ -37,6 +37,8 @@ function Get-SHIRTrend {
             Assessment = @{Summary = $rows; Missing = $day.Assessment.Missing }
         }
     }
-    $prior = @(foreach ($day in $History) { Get-DailySummary $day })
+    $prior = @(foreach ($day in $History) {
+            if (Test-SHIRComparisonProfile $day.ComparisonProfile $Report.ComparisonProfile) { Get-DailySummary $day }
+        })
     Compare-SHIRBaseline (Get-DailySummary $Report) $prior -Days $Days -ChangePercent $ChangePercent
 }

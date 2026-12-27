@@ -98,7 +98,7 @@ Expected runs are a minimum count of factory runs updated in the window. Missing
 
 ## Monitoring policy
 
-Pass [policy JSON](../examples/policy.json) as the monitoring-policy action input or use -Policy (Get-Content ./examples/policy.json -Raw | ConvertFrom-Json -AsHashtable). Select only the integer thresholds needed. Enable the relevant VM, pipeline and guest collectors and specify guest-volumes for disk checks. The policy never adds Azure requests. Missing evidence yields Unknown and a gap. Gate mode rejects any policy breach even at Critical severity. Report mode remains advisory. Default health and findings stay independent.
+Pass [policy JSON](../examples/policy.json) as the monitoring-policy action input or use -Policy (Get-Content ./examples/policy.json -Raw | ConvertFrom-Json -AsHashtable). Select only the integer thresholds needed. Enable the relevant VM, pipeline and guest collectors and specify guest-volumes for disk checks. The policy never adds Azure requests. Missing evidence yields Unknown and a gap unless a measured queue delay already exceeds the maximum. In that case the policy reports Breach and keeps the gap. Standalone factory policies require numeric success and failure counts, including explicit zeros. Gate mode rejects any policy breach even at Critical severity. Report mode remains advisory. Default health and findings stay independent.
 
 Limits are inclusive. cpuWarningPercent checks peak VM CPU percent. Guest floors apply to observed minimum MiB and the lowest selected drive in GiB. Queue uses the longest attributed copy queue. Failure percent uses failed divided by successful plus failed factory runs. Node count is a snapshot.
 

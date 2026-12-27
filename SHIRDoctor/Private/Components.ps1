@@ -49,7 +49,7 @@ function Add-SHIRComponentHealth {
     }
     $Report | Add-Member -NotePropertyName GuestViolations -NotePropertyValue $violations
     $nodes = if (!$Report.Nodes) { 'Unknown' }
-    elseif (@($Report.Nodes | Where-Object Status -NE Online).Count) { 'Review' }
+    elseif (@($Report.Nodes | Where-Object { !(Test-SHIROnlineStatus $_.Status) }).Count) { 'Review' }
     else { 'Online' }
 
     $factory = if (!$Report.Requested.Pipeline) { 'Skipped' }

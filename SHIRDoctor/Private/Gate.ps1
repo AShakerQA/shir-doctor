@@ -10,6 +10,20 @@ function Get-SHIRGateField($Object, [string[]]$Names) {
     return $fields
 }
 
+function Test-SHIRPipelineWindow($Report) {
+    # Older summaries can omit both bounds. If supplied, they must describe
+    # the same instants as the enclosing report, even after a JSON round trip.
+    $pipeline = $Report.Pipeline
+    $keys = if ($pipeline -is [Collections.IDictionary]) { $pipeline.psbase.Keys } else { $pipeline.PSObject.Properties.Name }
+    if ($keys -notcontains 'WindowStart' -and $keys -notcontains 'WindowEnd') { return $true }
+    $start = ConvertTo-SHIRUtcDate $pipeline.WindowStart
+    $end = ConvertTo-SHIRUtcDate $pipeline.WindowEnd
+    if (!$start -or !$end -or $end -le $start) { return $false }
+    if ($null -ne $Report.StartUtc -and (ConvertTo-SHIRUtcDate $Report.StartUtc) -ne $start) { return $false }
+    if ($null -ne $Report.EndUtc -and (ConvertTo-SHIRUtcDate $Report.EndUtc) -ne $end) { return $false }
+    return $null -eq $Report.Hours -or ($end - $start).TotalHours -eq $Report.Hours
+}
+
 function Test-SHIRGateContract($Report) {
     try {
         # Validate only gate fields. Reports can contain thousands of detailed run and copy records.
@@ -21,7 +35,8 @@ function Test-SHIRGateContract($Report) {
         if ($null -ne $data.Pipeline) {
             $counts = 'FactoryRuns', 'FactoryFailures', 'RunsSelected', 'RunsInspected', 'RunsNotSelected', 'RunsFailedToInspect'
             $outcomes = 'FactorySucceeded', 'FactoryCancelled', 'FactoryInProgress'
-            $data.Pipeline = Get-SHIRGateField $data.Pipeline ($counts + $outcomes + 'WindowBasis' + 'Incomplete' + 'Copies')
+            $data.Pipeline = Get-SHIRGateField $data.Pipeline ($counts + $outcomes + 'WindowBasis' + 'WindowStart' + 'WindowEnd' + 'Incomplete' + 'Copies')
+            if (!(Test-SHIRPipelineWindow $data)) { return $false }
             if ($data.Pipeline.Copies -isnot [array] -or $data.Pipeline.Incomplete -isnot [bool]) { return $false }
             if ($data.Pipeline.Copies.Count -gt 20000 -or ($data.Pipeline.Copies.Count -and !$data.Pipeline.RunsInspected)) { return $false }
             if (!(Test-SHIRFactoryEvidence $Report.Pipeline -CheckCopies)) { return $false }
@@ -67,6 +82,12 @@ function Test-SHIRMetricRange($Row, $Maximum) {
     return $Row.Mean -ge $Row.Min - $tolerance -and $Row.Mean -le $Row.Max + $tolerance
 }
 
+function Test-SHIRVMMeasurement($Samples, $Value, $Maximum) {
+    if (!(Test-SHIRMeasurement $Samples -Whole) -or $Samples -gt $Maximum) { return $false }
+    if (!$Samples) { return $null -eq $Value }
+    return Test-SHIRMeasurement $Value
+}
+
 function Test-SHIRWorkloadEvidence($Report, $Registered, $Minimum) {
     $rows = $Report.NodeWorkload
     if (!$Report.Requested.NodeWorkload) { return $null -eq $rows }
@@ -98,9 +119,29 @@ function Test-SHIRWorkloadEvidence($Report, $Registered, $Minimum) {
         if ($row.Verified -ne $verified) { return $false }
         if ($row.VMName) {
             Assert-SHIRResourceName VM $row.VMName
-            if (!(Test-SHIRMappedVM $row.VM $Minimum) -and $Report.Gaps -cnotcontains 'Mapped node VM') { return $false }
+            $mappedGap = $Report.Gaps -ccontains 'Mapped node VM'
+            if (!(Test-SHIRMappedVM $row.VM $Minimum ($Report.Hours * 60) -AllowIncomplete:$mappedGap)) { return $false }
+            if ($row.VMName -eq $Report.VMName -and $row.VM.Power -ne $Report.VM.Power) { return $false }
         }
         elseif ($null -ne $row.VM) { return $false }
+    }
+    return $true
+}
+
+function Test-SHIRAvailabilityEvidence($Report, $Samples) {
+    # Older schema 2 reports can omit availability. A gate-eligible summary has no zero or mixed minutes.
+    $fields = Get-SHIRGateField $Report @('Availability')
+    if (!$fields.ContainsKey('Availability')) { return $true }
+    $availability = $fields.Availability
+    foreach ($key in 'OnlineMinutes', 'ZeroMinutes', 'MixedMinutes', 'UnobservedMinutes') {
+        if (!(Test-SHIRMeasurement $availability.$key -Whole)) { return $false }
+    }
+    if ($availability.ZeroMinutes -or $availability.MixedMinutes -or $availability.OnlineMinutes -ne $Samples -or
+        $availability.UnobservedMinutes -ne ($Report.Hours * 60 - $Samples)) { return $false }
+    if ($availability.Periods -isnot [array] -or $availability.Periods.Count -or
+        $availability.Interruptions -or $availability.LongestZeroMinutes) { return $false }
+    if ($null -ne $availability.ObservedPercent) {
+        if (!$Samples -or !(Test-SHIRMeasurement $availability.ObservedPercent) -or $availability.ObservedPercent -ne 100) { return $false }
     }
     return $true
 }
@@ -112,6 +153,7 @@ function Test-SHIRRuntimeEvidence($Report, $Minimum, $Limits) {
         if ($row.Name -isnot [string] -or !$signals.Add($row.Name) -or $row.Verified -isnot [bool] -or
             $row.Definition -isnot [string] -or $row.Definition -cnotmatch '\Aminute-v1\z' -or
             !(Test-SHIRMeasurement $row.Invalid -Whole) -or !(Test-SHIRMetricRange $row ($Report.Hours * 60))) { return $false }
+        if ($row.Name -eq 'AvailableNodeNumber' -and !(Test-SHIRAvailabilityEvidence $Report $row.Samples)) { return $false }
         # A partial report must declare the missing signal itself. Strict mode checks this same list.
         if ($row.Samples -lt $Minimum -and $missing -cnotcontains $row.Name) { return $false }
         if ($row.Invalid -and $missing -cnotcontains "$($row.Name) validity") { return $false }
@@ -127,12 +169,13 @@ function Test-SHIRRuntimeEvidence($Report, $Minimum, $Limits) {
     $registered = Get-SHIRNodeIndex $Report.Nodes
     if (!(Test-SHIRWorkloadEvidence $Report $registered $Minimum)) { return $false }
     foreach ($node in $Report.Nodes) {
-        if ($null -ne $node.Status -and ($node.Status -isnot [string] -or $node.Status -eq 'Offline')) { return $false }
+        if ($null -ne $node.Status -and ($node.Status -isnot [string] -or
+            [string]::Equals($node.Status, 'Offline', [StringComparison]::OrdinalIgnoreCase))) { return $false }
         if ($null -ne $node.Jobs -and !(Test-SHIRMeasurement $node.Jobs -Whole)) { return $false }
         if ($null -ne $node.Limit -and !(Test-SHIRMeasurement $node.Limit -Whole)) { return $false }
         if ((!$node.Status -or !$node.Status.Trim()) -and $missing -cnotcontains 'Node status') { return $false }
         if ((!$node.Limit -or $null -eq $node.Jobs) -and $missing -cnotcontains 'Job snapshot') { return $false }
-        if ($node.Status -and $node.Status -ne 'Online' -and $Report.Assessment.Health -eq 'Healthy') { return $false }
+        if ($node.Status -and !(Test-SHIROnlineStatus $node.Status) -and $Report.Assessment.Health -eq 'Healthy') { return $false }
     }
     return $true
 }
@@ -151,17 +194,18 @@ function Test-SHIRHostEvidence($Report, $Minimum, $Limits) {
             if ($missing -cnotcontains 'VM') { return $false }
             if (!$vm.CollectionErrors -and $null -eq $vm.CPUSamples) { return $false }
         }
-        if ($null -ne $vm.PeakCPU -and (!(Test-SHIRMeasurement $vm.PeakCPU) -or $vm.PeakCPU -gt 100)) { return $false }
-        if ($Report.Assessment.Health -eq 'Healthy' -and $vm.PeakCPU -ge $Limits.VM) { return $false }
         $maximum = $Report.Hours * 60
-        if ($null -ne $vm.CPUSamples -and (!(Test-SHIRMeasurement $vm.CPUSamples -Whole) -or $vm.CPUSamples -gt $maximum)) { return $false }
-        if ([bool]$vm.CPUSamples -ne ($null -ne $vm.PeakCPU) -or ($vm.CPUSamples -lt $Minimum -and $missing -cnotcontains 'VM CPU')) { return $false }
+        if ($null -eq $vm.CPUSamples) {
+            if ($null -ne $vm.PeakCPU) { return $false }
+        }
+        elseif (!(Test-SHIRVMMeasurement $vm.CPUSamples $vm.PeakCPU $maximum) -or $vm.PeakCPU -gt 100) { return $false }
+        if ($Report.Assessment.Health -eq 'Healthy' -and $vm.PeakCPU -ge $Limits.VM) { return $false }
+        if ($vm.CPUSamples -lt $Minimum -and $missing -cnotcontains 'VM CPU') { return $false }
         foreach ($counter in 'Disk Read Bytes', 'Disk Write Bytes', 'Network In Total', 'Network Out Total') {
             $io = $vm.IO.$counter
             if ($null -eq $io -and $missing -ccontains $counter) { continue }
-            if (!(Test-SHIRMeasurement $io.Samples -Whole) -or $io.Samples -gt $maximum) { return $false }
-            if ([bool]$io.Samples -ne ($null -ne $io.Bytes) -or ($io.Samples -lt $Minimum -and $missing -cnotcontains $counter)) { return $false }
-            if ($null -ne $io.Bytes -and !(Test-SHIRMeasurement $io.Bytes)) { return $false }
+            if (!(Test-SHIRVMMeasurement $io.Samples $io.Bytes $maximum)) { return $false }
+            if ($io.Samples -lt $Minimum -and $missing -cnotcontains $counter) { return $false }
         }
     }
     if ($Report.Requested.Guest -and !(Test-SHIRGuestEvidence $Report $Minimum)) { return $false }
