@@ -1,4 +1,15 @@
 Describe 'Get-SHIRPipelinePerformance' {
+    InModuleScope SHIRDoctor {
+        It 'does not attribute a transfer using an invisible character in the runtime name' {
+            $activity = @{Status='Succeeded'; Output=@{effectiveIntegrationRuntime='IR (UK South)'; dataWritten=100}}
+            (ConvertTo-SHIRCopyObservation $activity @{} ir @{}).Copy.Bytes | Should -Be 100
+            $activity.Output.effectiveIntegrationRuntime = "i$([char]0x200b)r"
+            $result = ConvertTo-SHIRCopyObservation $activity @{} ir @{}
+            $result.Incomplete | Should -BeTrue
+            $result.Copy | Should -BeNullOrEmpty
+        }
+    }
+
     It 'isolates runtimes, omits sensitive inputs and preserves zero values' {
         Mock Invoke-SHIRRead -ModuleName SHIRDoctor {
             if ($Command -like '*PipelineRun') { [pscustomobject]@{Status = 'Failed'; RunId = 'a' } }

@@ -3,9 +3,17 @@ function Get-SHIRDailyCPU($Day, $Report, [switch]$Peak) {
     if (!$vm -or $Day.VMName -ne $Report.VMName -or $Day.VMResourceGroup -ne $Report.VMResourceGroup -or
         !(Test-SHIRMeasurement $vm.CPUSamples -Whole) -or $vm.CPUSamples -lt (Get-SHIRMinimumSampleCount 24) -or
         $vm.CPUSamples -gt 1440 -or $vm.CollectionErrors.Metric -contains 'Percentage CPU') { return }
+    if ($Day.Schema -eq 2 -and (!(Test-SHIRMeasurement $vm.PeakCPU) -or $vm.PeakCPU -gt 100 -or
+        !(Test-SHIRVMCPUProfile $vm))) { return }
     $field = if ($Peak) { 'PeakCPU' } else { 'AverageCPU' }
     $value = $vm.$field
     if ((Test-SHIRMeasurement $value) -and $value -le 100) { $value }
+}
+
+function Get-SHIRDailyWritesGiB($Pipeline) {
+    if ($Pipeline -and !$Pipeline.Incomplete -and (Test-SHIRMeasurement $Pipeline.CopiesWithBytes -Whole) -and
+        (Test-SHIRMeasurement $Pipeline.SuccessfulCopies -Whole) -and $Pipeline.CopiesWithBytes -eq $Pipeline.SuccessfulCopies -and
+        (Test-SHIRMeasurement $Pipeline.SuccessfulCopyBytes -Whole)) { $Pipeline.SuccessfulCopyBytes / 1GB }
 }
 
 function Get-SHIRDashboard($Report, $History, $Days) {
@@ -27,10 +35,10 @@ function Get-SHIRDashboard($Report, $History, $Days) {
                 StartUtc     = $stamp.AddDays(-1)
                 Available    = [bool]$day
                 CPU          = Get-SHIRDailyCPU $day $Report
-                Availability = $day.Availability.ObservedPercent
-                Success      = $p.SuccessPercent
-                GiB          = $(if ($p -and !$p.Incomplete -and $p.CopiesWithBytes -eq $p.SuccessfulCopies -and $null -ne $p.SuccessfulCopyBytes) { $p.SuccessfulCopyBytes / 1GB })
-                Rate         = $(if ($p -and !$p.Incomplete -and $null -ne $p.WeightedBytesPerSecond) { $p.WeightedBytesPerSecond / 1MB })
+                Availability = $(if ((Test-SHIRMeasurement $day.Availability.ObservedPercent) -and $day.Availability.ObservedPercent -le 100) { $day.Availability.ObservedPercent })
+                Success      = $(if ((Test-SHIRMeasurement $p.SuccessPercent) -and $p.SuccessPercent -le 100) { $p.SuccessPercent })
+                GiB          = Get-SHIRDailyWritesGiB $p
+                Rate         = $(if ($p -and !$p.Incomplete -and (Test-SHIRMeasurement $p.WeightedBytesPerSecond)) { $p.WeightedBytesPerSecond / 1MB })
                 Queue        = @(foreach ($hour in $queue) { if ($hour.Samples -eq 60) { $hour.Mean } else { $null } })
                 Rules        = $codes
             }

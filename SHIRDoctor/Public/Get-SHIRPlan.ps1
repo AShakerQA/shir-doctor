@@ -41,9 +41,22 @@ function Get-SHIRPlan {
         if ($byDay.ContainsKey($age)) { throw 'Duplicate planning window.' }
         $byDay[$age] = $day
     }
-    $valid = @($byDay.Values | Where-Object {
-            $_.Complete -eq $true -and !$_.Assessment.Cautions -and !$_.Assessment.Critical -and
-            $_.Capacity.State -in 'SustainedPressure', 'NoSustainedPressure'
+    $valid = @(foreach ($day in $byDay.Values) {
+            if ($day.Complete -isnot [bool] -or !$day.Complete -or $day.Assessment.Cautions -or $day.Assessment.Critical -or
+                $day.Capacity.State -notin 'SustainedPressure', 'NoSustainedPressure') { continue }
+            # Full daily snapshots must support the stored state with matching measurements.
+            if ($day.Schema -eq 2) {
+                if (!$day.Requested.Capacity -or $day.Capacity.SustainedMinutes -ne $Report.Capacity.SustainedMinutes) { continue }
+                $verified = $true
+                foreach ($name in 'QueueLength','CpuPercentage','AvailableMemory') {
+                    $rows = @($day.Assessment.Summary | Where-Object Name -EQ $name)
+                    if ($rows.Count -ne 1 -or !(Test-SHIRHistoryMinute $day $rows[0])) { $verified = $false; break }
+                }
+                if (!$verified) { continue }
+                try { $limits = Get-SHIRGateLimit $day } catch { continue }
+                if (!(Test-SHIRBriefCapacity $day $limits.CpuPercentage)) { continue }
+            }
+            $day
         })
     $pressure = @($valid | Where-Object { $_.Capacity.State -eq 'SustainedPressure' }).Count
     $state = if ($valid.Count -ne $Days + 1) { 'InsufficientEvidence' }

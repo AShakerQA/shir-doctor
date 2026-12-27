@@ -164,3 +164,19 @@ function Get-SHIRHistoryPipeline($Day) {
     $checkCopies = !$p.Incomplete -and $null -ne $p.Copies
     if (Test-SHIRFactoryEvidence $p -CheckCopies:$checkCopies) { $p }
 }
+
+function Test-SHIRHistoryMinute($Day, $Row) {
+    # Check each signal separately. An unusable queue peak need not discard CPU history.
+    if ($Row.Verified -isnot [bool] -or !$Row.Verified -or $Row.Invalid -or
+        !(Test-SHIRMeasurement $Row.Samples -Whole) -or $Row.Samples -lt (Get-SHIRMinimumSampleCount 24) -or
+        $Row.Samples -gt 1440 -or $Day.Assessment.Missing -contains $Row.Name -or
+        $Day.Assessment.Missing -contains "$($Row.Name) validity") { return $false }
+    # Standalone callers may supply only the statistic they need. Daily snapshots
+    # carry the whole range, including a count of rejected observations.
+    if ($Day.Schema -eq 2) {
+        if ($Row.Definition -cne 'minute-v1' -or !(Test-SHIRMeasurement $Row.Invalid -Whole)) { return $false }
+        if (!(Test-SHIRMetricRange $Row 1440)) { return $false }
+        if ($Row.Name -eq 'CpuPercentage' -and $Row.Min -eq $Row.Max) { return $false }
+    }
+    return $true
+}

@@ -13,17 +13,14 @@ function Compare-SHIRBaseline {
     )
     if ($Report.Hours -ne 24) { throw 'Daily reports required.' }
     $daysByDate = @{}
-    function Test-Summary($row, $assessment) {
-        $compatible = if ($row.Name -in 'VMMeanCPU', 'P95CopySeconds', 'FactoryFailures', 'WeightedBytesPerSecond') {
-            $row.Definition -eq 'daily-v1'
+    function Test-Summary($row, $day) {
+        if (!(Test-SHIRMeasurement $row.Mean)) { return $false }
+        if ($row.Name -in 'VMMeanCPU', 'P95CopySeconds', 'FactoryFailures', 'WeightedBytesPerSecond') {
+            return $row.Definition -eq 'daily-v1' -and $row.Verified -is [bool] -and $row.Verified -and
+                $day.Assessment.Missing -notcontains "$($row.Name) validity"
         }
-        else {
-            $row.Definition -eq 'minute-v1' -and $row.Samples -ge (Get-SHIRMinimumSampleCount 24) -and $row.Samples -le 1440
-        }
-        $row.Verified -eq $true -and $compatible -and $null -ne $row.Mean -and
-        [double]::IsFinite($row.Mean) -and $row.Mean -ge 0 -and
-        ($row.Name -ne 'AvailableMemory' -or ($row.Min -gt 0 -and $row.Mean -gt 0)) -and
-        $assessment.Missing -notcontains "$($row.Name) validity"
+        $row.Definition -eq 'minute-v1' -and (Test-SHIRHistoryMinute $day $row) -and
+        ($row.Name -ne 'AvailableMemory' -or ($row.Min -gt 0 -and $row.Mean -gt 0))
     }
     $end = ConvertTo-SHIRUtcDate $Report.EndUtc
     foreach ($old in $History) {
@@ -38,13 +35,13 @@ function Compare-SHIRBaseline {
     foreach ($metric in $Report.Assessment.Summary) {
         $means = @(foreach ($old in $daysByDate.Values) {
                 $rows = @($old.Assessment.Summary | Where-Object Name -EQ $metric.Name)
-                if ($rows.Count -eq 1 -and (Test-Summary $rows[0] $old.Assessment)) { $rows[0].Mean }
+                if ($rows.Count -eq 1 -and (Test-Summary $rows[0] $old)) { $rows[0].Mean }
             })
         $baseline = $null
         $change = $null
         $median = $mad = $outlier = $null
         $state = 'Unknown'
-        if ($means.Count -eq $Days -and (Test-Summary $metric $Report.Assessment)) {
+        if ($means.Count -eq $Days -and (Test-Summary $metric $Report)) {
             $median = Get-SHIRMedian $means
             $mad = Get-SHIRMedian @($means | ForEach-Object { [math]::Abs($_ - $median) })
             $delta = [math]::Abs($metric.Mean - $median)

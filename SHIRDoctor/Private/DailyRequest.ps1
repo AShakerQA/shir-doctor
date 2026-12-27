@@ -101,7 +101,10 @@ function Add-SHIRDailyCheck {
         $Report | Add-Member -NotePropertyName PolicyResults -NotePropertyValue $checks
         $missingQueue = $Options.Policy.thresholds.ContainsKey('maximumQueueSeconds') -and
             ($Report.Pipeline.Incomplete -or @($Report.Pipeline.Copies | Where-Object { $null -eq $_.QueueSeconds }).Count)
-        if ($missingQueue -or $checks.State -contains 'Unknown') { $Report.Gaps += 'Policy evidence' }
+        # A low reading on C: must not hide the missing measurement for D:.
+        $missingDisk = $Options.Policy.thresholds.ContainsKey('minimumDiskFreeGB') -and
+            !(Get-SHIRGuestPolicyEvidence $Report.Guest.Counters Disk $Options.GuestVolumes).Complete
+        if ($missingQueue -or $missingDisk -or $checks.State -contains 'Unknown') { $Report.Gaps += 'Policy evidence' }
     }
     if ($Options.IncludeDependencies) {
         $map = Get-SHIRDependencyMap $Target.ResourceGroupName $Target.DataFactoryName $Target.Context

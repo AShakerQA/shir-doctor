@@ -15,6 +15,7 @@ function Get-SHIRServiceLevel {
     if ($null -ne $Pipeline.WindowStart -or $null -ne $Pipeline.WindowEnd) {
         $invalid = !$day -or $day.TimeOfDay.Ticks -ne 0 -or $day -ge [datetime]::UtcNow.Date -or
             ($null -ne $Pipeline.WindowEnd -and $end -ne $day.AddDays(1))
+        if (!$invalid) { $end = $day.AddDays(1) }
     }
     # Legacy standalone schedule objects also use scalar integer run IDs.
     $idTypes = [string], [guid], [int], [long]
@@ -54,9 +55,10 @@ function Get-SHIRServiceLevel {
         $late = $slow = $failed = $short = $false
         foreach ($run in $runs) {
             if ($run.Status -isnot [string] -or [array]::IndexOf($script:shirRunStates, $run.Status) -lt 0) { $unknown = $true; continue }
-            if ($run.Status -cin 'Failed', 'Cancelled') { $failed = $true; continue }
             $begin = ConvertTo-SHIRUtcDate $run.Start
             $finish = ConvertTo-SHIRUtcDate $run.End
+            if ($end -and ($begin -ge $end -or $finish -ge $end)) { $unknown = $true; continue }
+            if ($run.Status -cin 'Failed', 'Cancelled') { $failed = $true; continue }
             if ($run.Status -cne 'Succeeded' -or !$begin -or !$finish -or $finish -lt $begin) {
                 $unknown = $true
                 continue

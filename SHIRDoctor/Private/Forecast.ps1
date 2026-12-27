@@ -14,13 +14,11 @@ function Get-SHIROutlook($Report, $History, $CpuLimit, $QueueLimit) {
                 switch ($signal) {
                     'VM peak CPU %' { Get-SHIRDailyCPU $day $Report -Peak }
                     'Peak queue' {
-                        $q = $day.Assessment.Summary | Where-Object Name -EQ QueueLength
-                        if ($q.Verified -and $q.Samples -ge (Get-SHIRMinimumSampleCount 24) -and $null -ne $q.Max) { $q.Max }
+                        $q = @($day.Assessment.Summary | Where-Object Name -EQ QueueLength)
+                        if ($q.Count -eq 1 -and (Test-SHIRHistoryMinute $day $q[0]) -and
+                            (Test-SHIRMeasurement $q[0].Max)) { $q[0].Max }
                     }
-                    'Writes GiB' {
-                        $p = Get-SHIRHistoryPipeline $day
-                        if ($p -and !$p.Incomplete -and $p.CopiesWithBytes -eq $p.SuccessfulCopies -and $null -ne $p.SuccessfulCopyBytes) { $p.SuccessfulCopyBytes / 1GB }
-                    }
+                    'Writes GiB' { Get-SHIRDailyWritesGiB (Get-SHIRHistoryPipeline $day) }
                 }
             })
         $next = $low = $high = $slope = $null

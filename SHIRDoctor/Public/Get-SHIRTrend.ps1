@@ -30,6 +30,7 @@ function Get-SHIRTrend {
             }
         }
         [pscustomobject]@{
+            Schema     = $day.Schema
             EndUtc     = $day.EndUtc
             Hours      = $day.Hours
             Runtime    = $day.Runtime

@@ -17,7 +17,14 @@ function Test-SHIRPolicy {
         $value = $null
         switch ($key) {
             cpuWarningPercent {
-                if ($Report.VM.CPUSamples -ge (Get-SHIRMinimumSampleCount $Report.Hours) -and $Report.VM.CollectionErrors.Metric -notcontains 'Percentage CPU') { $value = $Report.VM.PeakCPU }
+                $vm = $Report.VM
+                if ((Test-SHIRMeasurement $Report.Hours -Whole) -and $Report.Hours -ge 1 -and $Report.Hours -le 168 -and
+                    (Test-SHIRMeasurement $vm.CPUSamples -Whole) -and $vm.CPUSamples -gt 0 -and $vm.CPUSamples -le 60 * $Report.Hours -and
+                    (Test-SHIRMeasurement $vm.PeakCPU) -and $vm.PeakCPU -le 100) {
+                    $covered = $vm.CPUSamples -ge (Get-SHIRMinimumSampleCount $Report.Hours) -and
+                        $vm.CollectionErrors.Metric -notcontains 'Percentage CPU'
+                    if ($covered -or $vm.PeakCPU -gt $limit) { $value = $vm.PeakCPU }
+                }
             }
             minimumOnlineNodes {
                 if (Test-SHIRNodeInventory $Report -RequireNames) {
@@ -48,18 +55,18 @@ function Test-SHIRPolicy {
                         if (!(Test-SHIRMeasurement $seconds)) { $partial = $true; continue }
                         if ($null -eq $peak -or $seconds -gt $peak) { $peak = $seconds }
                     }
-                    if (!$partial -or $peak -gt $limit) { $value = $peak }
+                    if ($peak -gt $limit -or (!$partial -and (Test-SHIRFactoryEvidence $p -CheckCopies))) { $value = $peak }
                 }
             }
             minimumMemoryMB {
-                $value = ($Report.Guest.Counters | Where-Object { $_.Signal -eq 'Memory' -and $_.Sufficient } | Measure-Object MinimumMB -Minimum).Minimum
+                $memory = Get-SHIRGuestPolicyEvidence $Report.Guest.Counters Memory
+                if ($memory.Complete -or $memory.MinimumMB -lt $limit) { $value = $memory.MinimumMB }
             }
             minimumDiskFreeGB {
-                $mins = @(foreach ($drive in $GuestVolumes) {
-                        $rows = @($Report.Guest.Counters | Where-Object { $_.Signal -eq 'Disk' -and $_.Sufficient -and $_.Volume -eq $drive -and $null -ne $_.MinimumMB })
-                        if ($rows) { ($rows | Measure-Object MinimumMB -Minimum).Minimum }
-                    })
-                if ($mins.Count -and $mins.Count -eq $GuestVolumes.Count) { $value = ($mins | Measure-Object -Minimum).Minimum / 1024 }
+                $disk = Get-SHIRGuestPolicyEvidence $Report.Guest.Counters Disk $GuestVolumes
+                if ($null -ne $disk.MinimumMB -and ($disk.Complete -or $disk.MinimumMB -lt 1024 * $limit)) {
+                    $value = $disk.MinimumMB / 1024
+                }
             }
         }
         [pscustomobject]@{

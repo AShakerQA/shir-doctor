@@ -23,9 +23,10 @@ function Get-SHIRTransferAnomaly($Report, $History) {
         $first = $series[$today][0]
         foreach ($metric in 'Bytes', 'FilesWritten', 'Seconds', 'KBps', 'QueueSeconds') {
             $current = $null
+            $whole = $metric -in 'Bytes', 'FilesWritten'
             $prior = @(foreach ($stamp in $series.Keys) {
                     $values = @(foreach ($row in $series[$stamp]) {
-                            if ($null -ne $row.$metric -and $row.$metric -ge 0 -and [double]::IsFinite($row.$metric)) { [double]$row.$metric }
+                            if (Test-SHIRMeasurement $row.$metric -Whole:$whole) { [double]$row.$metric }
                         })
                     if ($values.Count -ne $series[$stamp].Count) { continue }
                     if ($stamp -eq $today) { $current = Get-SHIRMedian $values } else { Get-SHIRMedian $values }

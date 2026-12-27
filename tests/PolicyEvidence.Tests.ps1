@@ -93,6 +93,57 @@ Describe 'Policy evidence at public boundaries' {
             Test-SHIRGate $partial -AllowPartial -StrictTelemetry | Should -BeTrue
         }
 
+        It 'rejects a missing breach row even if every remaining rule passes' {
+            $r = Invoke-SHIRDailyReport rg f ir @options
+            Export-SHIRReport $r "$TestDrive/policy.json" Json
+            $copy = Get-Content "$TestDrive/policy.json" -Raw | ConvertFrom-Json
+            Test-SHIRGate $copy -StrictTelemetry | Should -BeFalse
+            $copy.PolicyResults = @($copy.PolicyResults | Where-Object State -EQ Pass)
+            $copy.PolicyResults.Count | Should -Be 2
+            Test-SHIRGate $copy -AllowPartial -StrictTelemetry | Should -BeFalse
+            $copy.PolicyResults = @()
+            Test-SHIRGate $copy -AllowPartial | Should -BeFalse
+        }
+
+        It 'keeps an independent policy snapshot and checks the exact rules and limits in either order' {
+            $delay = 30
+            $r = Invoke-SHIRDailyReport rg f ir @options
+            $options.Policy.thresholds.minimumOnlineNodes = 3
+            $r.Requested.Policy | Should -BeTrue
+            $r.PolicyThresholds.minimumOnlineNodes | Should -Be 2
+            [array]::Reverse($r.PolicyResults)
+            Test-SHIRGate $r -StrictTelemetry | Should -BeTrue
+            $json = $r | ConvertTo-Json -Depth 16
+            Test-SHIRGate ($json | ConvertFrom-Json) -StrictTelemetry | Should -BeTrue
+            foreach ($change in @(
+                { $copy.Remove('PolicyResults') }
+                { $copy.Remove('PolicyThresholds') }
+                { $copy.Requested.Remove('Policy') }
+                { $copy.Requested.Policy = $false }
+                { $copy.PolicyThresholds.minimumOnlineNodes = 1 }
+                { $copy.PolicyThresholds.minimumOnlineNodes = '2' }
+                { $copy.PolicyThresholds.Remove('minimumOnlineNodes') }
+                { $copy.PolicyThresholds.cpuWarningPercent = 80 }
+                { $copy.PolicyThresholds.Remove('minimumOnlineNodes'); $copy.PolicyThresholds['MinimumOnlineNodes'] = 2 }
+                { ($copy.PolicyResults | Where-Object Rule -EQ minimumOnlineNodes).Limit = 1 }
+            )) {
+                $copy = $json | ConvertFrom-Json -AsHashtable
+                Test-SHIRGate $copy -StrictTelemetry | Should -BeTrue
+                & $change
+                Test-SHIRGate $copy -AllowPartial | Should -BeFalse -Because "$change"
+            }
+            $legacy = $json | ConvertFrom-Json -AsHashtable
+            $legacy.ModuleVersion = '2.35.2'
+            $legacy.Requested.Remove('Policy')
+            $legacy.Remove('PolicyThresholds')
+            Test-SHIRGate $legacy -StrictTelemetry | Should -BeTrue
+            $options.Remove('Policy')
+            $plain = Invoke-SHIRDailyReport rg f ir @options
+            $plain.Requested.ContainsKey('Policy') | Should -BeFalse
+            $plain.PSObject.Properties.Name | Should -Not -Contain PolicyThresholds
+            Test-SHIRGate $plain -StrictTelemetry | Should -BeTrue
+        }
+
         It 'binds nested UTC intervals to the original report even with a valid policy claim' {
             $delay = 30
             $r = Invoke-SHIRDailyReport rg f ir @options | ConvertTo-Json -Depth 16 | ConvertFrom-Json -AsHashtable

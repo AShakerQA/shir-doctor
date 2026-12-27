@@ -24,13 +24,33 @@ function Test-SHIRPipelineWindow($Report) {
     return $null -eq $Report.Hours -or ($end - $start).TotalHours -eq $Report.Hours
 }
 
+function Test-SHIRRequestedPolicy($Data) {
+    $request = Get-SHIRGateField $Data.Requested @('Policy')
+    if (!$request.Policy) {
+        # Older schema 2 reports carry only the result rows.
+        return !$Data.ContainsKey('PolicyThresholds') -and !($request.ContainsKey('Policy') -and $Data.PolicyResults)
+    }
+    $saved = $Data.PolicyThresholds
+    if (!$saved -or !$Data.PolicyResults) { return $false }
+    [string[]]$rules = if ($saved -is [Collections.IDictionary]) { $saved.psbase.Keys } else { $saved.PSObject.Properties.Name }
+    if ($rules.Count -ne $Data.PolicyResults.Count) { return $false }
+    # Test-SHIRPolicyEvidence checks result uniqueness and recalculates each observation.
+    foreach ($result in $Data.PolicyResults) {
+        $rule = $result.Rule
+        if ($rule -isnot [string] -or [array]::IndexOf($rules, $rule) -lt 0) { return $false }
+        $limit = $saved.$rule
+        if (($limit -isnot [int] -and $limit -isnot [long]) -or $limit -ne $result.Limit) { return $false }
+    }
+    return $true
+}
+
 function Test-SHIRGateContract($Report) {
     try {
         # Validate only gate fields. Reports can contain thousands of detailed run and copy records.
         $data = Get-SHIRGateField $Report @(
             'Schema', 'ModuleVersion', 'Target', 'Runtime', 'StartUtc', 'EndUtc', 'Hours', 'Requested',
             'Nodes', 'VM', 'Assessment', 'Pipeline', 'Guest', 'Gaps', 'Complete', 'PolicyResults',
-            'Capacity', 'Trends', 'NodeWorkload'
+            'Capacity', 'Trends', 'NodeWorkload', 'PolicyThresholds'
         )
         if ($null -ne $data.Pipeline) {
             $counts = 'FactoryRuns', 'FactoryFailures', 'RunsSelected', 'RunsInspected', 'RunsNotSelected', 'RunsFailedToInspect'
@@ -58,6 +78,7 @@ function Test-SHIRGateContract($Report) {
         }
         $json = ConvertTo-Json -InputObject $data -Depth 12 -Compress -WarningAction Stop -ErrorAction Stop
         if (!(Test-Json -Json $json -SchemaFile "$PSScriptRoot/../daily.schema.json" -ErrorAction Stop)) { return $false }
+        if (!(Test-SHIRRequestedPolicy $data)) { return $false }
         if ($data.Requested.Capacity -and !$data.Capacity) { return $false }
         if ($data.Requested.History -and ($data.Hours -ne 24 -or $data.Trends -isnot [array])) { return $false }
         if (!$data.Target.Trim() -or !$data.Runtime.Trim()) { return $false }
@@ -74,7 +95,7 @@ function Test-SHIRMetricRange($Row, $Maximum) {
     foreach ($field in 'Min', 'Mean', 'Max') {
         if (!(Test-SHIRMeasurement $Row.$field)) { return $false }
     }
-    if ($Row.Min -gt $Row.Max -or ($Row.Name -eq 'AvailableNodeNumber' -and $Row.Min -lt 1)) { return $false }
+    if ($Row.Min -gt $Row.Max) { return $false }
     if ($Row.Name -eq 'AvailableMemory' -and $Row.Min -le 0) { return $false }
     if ($Row.Name -eq 'CpuPercentage' -and $Row.Max -gt 100) { return $false }
     # Averaging repeated floating-point values can round slightly outside the observed range.
@@ -86,6 +107,38 @@ function Test-SHIRVMMeasurement($Samples, $Value, $Maximum) {
     if (!(Test-SHIRMeasurement $Samples -Whole) -or $Samples -gt $Maximum) { return $false }
     if (!$Samples) { return $null -eq $Value }
     return Test-SHIRMeasurement $Value
+}
+
+function Test-SHIRRunningPower($Power) {
+    return $Power -is [string] -and 'PowerState/running'.Equals($Power, [StringComparison]::OrdinalIgnoreCase)
+}
+
+function Test-SHIRVMCPUProfile($VM) {
+    # Older reports can omit these fields. P95 is an observed sample, while
+    # averaging repeated values can round slightly above the peak.
+    foreach ($field in 'P95CPU', 'AverageCPU') {
+        $value = $VM.$field
+        if ($null -eq $value) { continue }
+        if ($null -eq $VM.PeakCPU -or !(Test-SHIRMeasurement $value)) { return $false }
+        $tolerance = if ($field -eq 'AverageCPU') { [math]::Max(1.0, [double]$VM.PeakCPU) * 1e-10 } else { 0 }
+        if ($value -gt $VM.PeakCPU + $tolerance) { return $false }
+    }
+    return $true
+}
+
+function Test-SHIRSharedVM($Report, $Mapped) {
+    $primary = $Report.VM
+    if (![string]::Equals($Mapped.Power, $primary.Power, [StringComparison]::OrdinalIgnoreCase)) { return $false }
+    # Starting in 2.35, both sections use the same read, including failed reads.
+    if ([version]$Report.ModuleVersion -lt [version]'2.35') { return $true }
+    foreach ($field in 'CPUSamples', 'PeakCPU', 'P95CPU', 'AverageCPU') {
+        if ($Mapped.$field -ne $primary.$field) { return $false }
+    }
+    foreach ($counter in 'Disk Read Bytes', 'Disk Write Bytes', 'Network In Total', 'Network Out Total') {
+        if ($Mapped.IO.$counter.Samples -ne $primary.IO.$counter.Samples -or
+            $Mapped.IO.$counter.Bytes -ne $primary.IO.$counter.Bytes) { return $false }
+    }
+    return $true
 }
 
 function Test-SHIRWorkloadEvidence($Report, $Registered, $Minimum) {
@@ -121,7 +174,8 @@ function Test-SHIRWorkloadEvidence($Report, $Registered, $Minimum) {
             Assert-SHIRResourceName VM $row.VMName
             $mappedGap = $Report.Gaps -ccontains 'Mapped node VM'
             if (!(Test-SHIRMappedVM $row.VM $Minimum ($Report.Hours * 60) -AllowIncomplete:$mappedGap)) { return $false }
-            if ($row.VMName -eq $Report.VMName -and $row.VM.Power -ne $Report.VM.Power) { return $false }
+            if (!(Test-SHIRVMCPUProfile $row.VM)) { return $false }
+            if ($row.VMName -eq $Report.VMName -and !(Test-SHIRSharedVM $Report $row.VM)) { return $false }
         }
         elseif ($null -ne $row.VM) { return $false }
     }
@@ -153,7 +207,9 @@ function Test-SHIRRuntimeEvidence($Report, $Minimum, $Limits) {
         if ($row.Name -isnot [string] -or !$signals.Add($row.Name) -or $row.Verified -isnot [bool] -or
             $row.Definition -isnot [string] -or $row.Definition -cnotmatch '\Aminute-v1\z' -or
             !(Test-SHIRMeasurement $row.Invalid -Whole) -or !(Test-SHIRMetricRange $row ($Report.Hours * 60))) { return $false }
-        if ($row.Name -eq 'AvailableNodeNumber' -and !(Test-SHIRAvailabilityEvidence $Report $row.Samples)) { return $false }
+        # A measured outage is a valid historical reading but cannot pass the gate.
+        if ($row.Name -eq 'AvailableNodeNumber' -and (($row.Samples -and $row.Min -lt 1) -or
+            !(Test-SHIRAvailabilityEvidence $Report $row.Samples))) { return $false }
         # A partial report must declare the missing signal itself. Strict mode checks this same list.
         if ($row.Samples -lt $Minimum -and $missing -cnotcontains $row.Name) { return $false }
         if ($row.Invalid -and $missing -cnotcontains "$($row.Name) validity") { return $false }
@@ -188,7 +244,7 @@ function Test-SHIRHostEvidence($Report, $Minimum, $Limits) {
         if ($null -ne $issue -and $issue.Metric -ne 'Available Memory Bytes' -and $missing -cnotcontains $issue.Metric) { return $false }
     }
     if ($null -ne $vm) {
-        if ($null -ne $vm.Power -and ($vm.Power -isnot [string] -or $vm.Power -ne 'PowerState/running')) { return $false }
+        if ($null -ne $vm.Power -and !(Test-SHIRRunningPower $vm.Power)) { return $false }
         if (!$vm.Power) {
             # A VM can return metrics without a power status or an Azure error.
             if ($missing -cnotcontains 'VM') { return $false }
@@ -199,6 +255,7 @@ function Test-SHIRHostEvidence($Report, $Minimum, $Limits) {
             if ($null -ne $vm.PeakCPU) { return $false }
         }
         elseif (!(Test-SHIRVMMeasurement $vm.CPUSamples $vm.PeakCPU $maximum) -or $vm.PeakCPU -gt 100) { return $false }
+        if (!(Test-SHIRVMCPUProfile $vm)) { return $false }
         if ($Report.Assessment.Health -eq 'Healthy' -and $vm.PeakCPU -ge $Limits.VM) { return $false }
         if ($vm.CPUSamples -lt $Minimum -and $missing -cnotcontains 'VM CPU') { return $false }
         foreach ($counter in 'Disk Read Bytes', 'Disk Write Bytes', 'Network In Total', 'Network Out Total') {
@@ -274,6 +331,14 @@ function Get-SHIRGateLimit($Report) {
     if ($Report.ComparisonProfile -isnot [string]) { throw 'Invalid comparison profile.' }
     $settings = ConvertFrom-Json -InputObject $Report.ComparisonProfile -Depth 4 -NoEnumerate -ErrorAction Stop
     if ($settings -isnot [array] -or $settings.Count -lt 8 -or $settings[7] -isnot [string]) { throw 'Invalid comparison profile.' }
+    if ($Report.Requested.VM) {
+        Assert-SHIRResourceName Group $Report.VMResourceGroup
+        Assert-SHIRResourceName VM $Report.VMName
+        if ($settings[5] -isnot [string] -or !$Report.VMResourceGroup.Equals($settings[5], [StringComparison]::OrdinalIgnoreCase) -or
+            $settings[6] -isnot [string] -or !$Report.VMName.Equals($settings[6], [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'VM identity differs from the comparison profile.'
+        }
+    }
     # Preserve Invoke-SHIRDailyReport's positional profile format for historical comparisons.
     $index = 0
     foreach ($name in 'CpuPercentage', 'VM', 'QueueLength') {
