@@ -194,6 +194,10 @@ function Format-ActionNumber($Value, [switch]$Seconds) {
 }
 
 $complete = $report.Complete.ToString().ToLowerInvariant()
+$pipeline = $report.Pipeline
+$timing = $report.Contention
+$pipelineReady = $pipeline.Incomplete -is [bool] -and !$pipeline.Incomplete
+$timingReady = $pipelineReady -and $null -ne $timing.Peak -and $timing.Skipped -eq 0
 # Build and validate all lines before writing. Unavailable observations stay unset.
 $lines = @(
     "directory=$directory"
@@ -210,15 +214,15 @@ $lines = @(
         if ($report.PolicyResults) {
             "policy-breaches=$(@($report.PolicyResults | Where-Object State -EQ Breach).Count)"
         }
-        $pipeline = $report.Pipeline
-        if ($pipeline.Incomplete -is [bool] -and !$pipeline.Incomplete) {
+        if ($pipelineReady) {
             "factory-failures=$(Format-ActionNumber $pipeline.FactoryFailures)"
             "successful-copies=$(Format-ActionNumber $pipeline.SuccessfulCopies)"
             "failed-copies=$(Format-ActionNumber $pipeline.FailedCopies)"
-            $timing = $report.Contention
-            if ($null -ne $timing.Peak -and $timing.Skipped -eq 0) {
-                "peak-concurrent-copies=$(Format-ActionNumber $timing.Peak)"
-                "overlap-seconds=$(Format-ActionNumber $timing.OverlapSeconds -Seconds)"
+            if ($timingReady) {
+                $peak = Format-ActionNumber $timing.Peak
+                $overlap = Format-ActionNumber $timing.OverlapSeconds -Seconds
+                "peak-concurrent-copies=$peak"
+                "overlap-seconds=$overlap"
             }
         }
     }
@@ -233,7 +237,8 @@ $lines | Add-Content -LiteralPath $env:GITHUB_OUTPUT
         '<details><summary>Collected evidence</summary>'
         ''
     }
-    "Nodes online: $(@($report.Nodes | Where-Object Status -EQ Online).Count) / $($report.Nodes.Count)"
+    if (!$report.Nodes -or $report.Assessment.Missing -contains 'Node status') { 'Online node count unavailable.' }
+    else { "Nodes online: $(@($report.Nodes | Where-Object Status -EQ Online).Count) / $($report.Nodes.Count)" }
     if (!$redact) {
         if ($report.VM) { "Peak VM CPU (%): $($report.VM.PeakCPU)" }
         if ($report.Pipeline) { "Factory failures: $($report.Pipeline.FactoryFailures) / $($report.Pipeline.FactoryRuns)" }
@@ -243,7 +248,8 @@ $lines | Add-Content -LiteralPath $env:GITHUB_OUTPUT
         if ($report.Timeline) { "Timeline observations: $($report.Timeline.Events.Count)" }
         if ($report.Drift.HasPrevious) { "Observed configuration differences: $($report.Drift.Changes.Count)" }
         if ($report.Recovery) { "Observed recovered groups: $($report.Recovery.Recovered). Copies without attempt data: $($report.Recovery.CopiesWithoutAttempt)." }
-        if ($null -ne $report.Contention.Peak) { "Peak overlapping copies: $($report.Contention.Peak), overlap seconds: $($report.Contention.OverlapSeconds)" }
+        if ($timingReady) { "Peak overlapping copies: $peak, overlap seconds: $overlap" }
+        elseif ($timing.Skipped -or $pipeline.Incomplete) { 'Copy overlap unavailable because pipeline or timing evidence is incomplete.' }
         foreach ($score in $report.Reliability) { "- $(Format-ActionText $score.Signal) $($score.Good) / $($score.Total) ($(Format-ActionText $score.State))" }
         foreach ($signal in $report.Coverage) {
             if ($signal.NextCheck) { "- $(Format-ActionText $signal.Signal) $(Format-ActionText $signal.State). $(Format-ActionText $signal.NextCheck)" }

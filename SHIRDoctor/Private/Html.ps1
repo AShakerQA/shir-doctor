@@ -1,7 +1,7 @@
 function Format-SHIRCell($Value, [switch]$Exact) {
     if ($null -eq $Value -or "$Value" -eq '') { return '&mdash;' }
     if ($Value -is [datetime] -or $Value -is [datetimeoffset]) {
-        return ([datetimeoffset]$Value).UtcDateTime.ToString('yyyy-MM-dd HH:mm:ss', [cultureinfo]::InvariantCulture)
+        return (ConvertTo-SHIRUtcDate $Value).ToString('yyyy-MM-dd HH:mm:ss', [cultureinfo]::InvariantCulture)
     }
     if ($Value -is [double] -or $Value -is [decimal] -or $Value -is [float]) {
         if (![double]::IsFinite($Value)) { return '&mdash;' }

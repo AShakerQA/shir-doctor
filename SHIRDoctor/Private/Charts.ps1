@@ -29,7 +29,7 @@ function ConvertTo-SHIRChart {
     "<p>Peak hourly mean $top</p><svg role='img' aria-label='$label hourly means' viewBox='0 0 $width 76' preserveAspectRatio='none'>"
     $x = 0
     foreach ($row in $Rows) {
-        $time = ([datetimeoffset]$row.StartUtc).UtcDateTime.ToString('MM-dd HH:mm', [cultureinfo]::InvariantCulture)
+        $time = (ConvertTo-SHIRUtcDate $row.StartUtc).ToString('MM-dd HH:mm', [cultureinfo]::InvariantCulture)
         if ($null -eq $row.Mean) {
             "<rect x='$x' y='34' width='9' height='3' fill='#a16207'><title>$time UTC unavailable</title></rect>"
         }

@@ -12,6 +12,18 @@ Describe 'Private HTML email export' {
         }
     }
 
+    It 'leaves online counts unknown on inventory gaps in aggregate exports' {
+        $report.Nodes = @()
+        $report.Assessment.Missing = @('Nodes')
+        $report.Complete = $false
+        Export-SHIRReport $report $path Json -RedactIdentifiers
+        $summary = Get-Content $path -Raw | ConvertFrom-Json
+        $summary.OnlineNodes | Should -BeNullOrEmpty
+        $report.Nodes = @(@{Name='node'; Status='Offline'})
+        $report.Assessment.Missing = @()
+        Export-SHIRReport $report $path Json -RedactIdentifiers
+        (Get-Content $path -Raw | ConvertFrom-Json).OnlineNodes | Should -Be 0
+    }
     It 'renders a minimal legacy report without manufacturing evidence' {
         $report.Remove('Complete')
         Export-SHIRReport $report $path Email

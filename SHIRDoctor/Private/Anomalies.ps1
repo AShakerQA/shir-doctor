@@ -3,7 +3,9 @@ function Get-SHIRTransferAnomaly($Report, $History) {
     $index = @{}
     foreach ($day in @($Report) + @($History)) {
         if (!$day.Pipeline -or $day.Pipeline.Incomplete) { continue }
-        $stamp = ([datetimeoffset]$day.EndUtc).UtcDateTime.Ticks
+        $cutoff = ConvertTo-SHIRUtcDate $day.EndUtc
+        if (!$cutoff) { continue }
+        $stamp = $cutoff.Ticks
         foreach ($copy in $day.Pipeline.Copies) {
             if ($copy.Status -ne 'Succeeded' -or !$copy.Activity) { continue }
             $key = @($copy.Pipeline, $copy.Activity, $copy.Role) -join [char]0
@@ -12,7 +14,8 @@ function Get-SHIRTransferAnomaly($Report, $History) {
             $index[$key][$stamp].Add($copy)
         }
     }
-    $today = ([datetimeoffset]$Report.EndUtc).UtcDateTime.Ticks
+    $today = (ConvertTo-SHIRUtcDate $Report.EndUtc).Ticks
+    if ($null -eq $today) { return }
     foreach ($key in $index.Keys | Sort-Object) {
         $series = $index[$key]
         if (!$series.ContainsKey($today) -or $series.Count -lt 8) { continue }

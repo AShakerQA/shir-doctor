@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.35.1
+
+- Keep zone-less UTC readings in the correct minute and day across runner time zones. Distinguish mixed node averages from observed zero minutes.
+- Check distinct node identities, mapped workloads and declared gaps before approving a report. Preserve partial reports when inventory is unavailable.
+- Reconcile duplicate factory runs before inspection. Withhold unsupported success, deadline and recovery conclusions. Report malformed timestamps without exposing their input.
+- Evaluate warning thresholds before rounding. Compare CPU readings, capacity profiles and alert scopes only when the evidence is comparable.
+- Keep the Action summary consistent with optional overlap outputs. Remember successful digest states for the active UTC day, including changes to the gap set.
+
+The 34 public commands, schema 2, read-only Azure diagnostics and manual release process are retained.
+
 ## 2.35.0
 
 Stabilise v2 with fewer duplicate primary VM reads and lower per-minute processing overhead. Add a [synthetic daily benchmark](examples/daily-benchmark.ps1), older snapshot checks, dashboard and email layout assertions, and a pinned checkout update. Azure permissions, schema 2, commands and manual publishing remain unchanged.

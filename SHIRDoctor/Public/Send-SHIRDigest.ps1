@@ -1,7 +1,7 @@
 function Send-SHIRDigest {
     <#
     .SYNOPSIS
-    Post a minimal Adaptive Card once per UTC report day and health state.
+    Post a minimal Adaptive Card once per UTC report day, health state and set of gaps.
     .EXAMPLE
     Send-SHIRDigest $report $secret 'example.environment.api.powerplatform.com' ./receipt.local.json -WhatIf
     #>
@@ -21,11 +21,24 @@ function Send-SHIRDigest {
         throw 'Webhook origin rejected.'
     }
     $a = $Report.Assessment
-    $day = ([datetime]$Report.EndUtc).ToUniversalTime().ToString('yyyy-MM-dd')
+    $end = ConvertTo-SHIRUtcDate $Report.EndUtc
+    if ($null -eq $end) { throw 'A UTC report cutoff is required.' }
+    $day = $end.ToString('yyyy-MM-dd', [cultureinfo]::InvariantCulture)
     $gaps = @($Report.Gaps ?? $a.Missing ?? @())
-    $signature = ($gaps | Sort-Object -Unique) -join "|"
-    $key = "$day/$($Report.Target)/$($Report.Runtime)/$($a.Health)/$signature"
-    if ((Test-Path -LiteralPath $StatePath) -and (Read-SHIRPrivateFile $StatePath 64KB).Trim() -eq $key) { return 'Duplicate' }
+    # Keep all distinct receipts for the active day. JSON escapes delimiters
+    # and newlines in identifiers and gap names. Honour pre-2.35.1 receipts.
+    $unique = @($gaps | Sort-Object -Unique -Culture en-US)
+    $identity = [ordered]@{Target=$Report.Target; Runtime=$Report.Runtime; Health=$a.Health; Gaps=$unique}
+    $key = "$day/" + (ConvertTo-Json -InputObject $identity -Compress -Depth 3 -WarningAction Stop)
+    $receipts = @()
+    if (Test-Path -LiteralPath $StatePath) {
+        $legacy = "$day/$($Report.Target)/$($Report.Runtime)/$($a.Health)/$(@($gaps | Sort-Object -Unique) -join '|')"
+        $receipts = @((Read-SHIRPrivateFile $StatePath 64KB) -split '\r?\n' | Where-Object { $_.StartsWith("$day/", [StringComparison]::Ordinal) })
+        if ($receipts -contains $key -or $receipts -contains $legacy) { return 'Duplicate' }
+    }
+    $receipts += $key
+    $text = ($receipts -join [Environment]::NewLine) + [Environment]::NewLine
+    if ([Text.Encoding]::UTF8.GetByteCount($text) -gt 64KB) { throw 'Daily digest receipt limit reached.' }
     $card = @{
         type    = 'AdaptiveCard'
         version = '1.4'
@@ -64,7 +77,7 @@ function Send-SHIRDigest {
             $null = Invoke-RestMethod @request
         }
         catch { throw 'Webhook delivery failed.' }
-        Write-SHIRPrivateFile $StatePath $key
+        Write-SHIRPrivateFile $StatePath $receipts
         'Sent'
     }
 }

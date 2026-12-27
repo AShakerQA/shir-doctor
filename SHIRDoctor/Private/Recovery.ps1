@@ -2,21 +2,29 @@ function Get-SHIRRecovery($Pipeline) {
     $known = @($Pipeline.ObservedRuns | Where-Object { $_.GroupId -and $_.RunId })
     $groups = @(foreach ($group in $known | Group-Object Pipeline, GroupId) {
             if ($group.Count -lt 2) { continue }
-            $ordered = @($group.Group | Sort-Object { if ($_.Start) { ([datetimeoffset]$_.Start).UtcDateTime } })
-            $latest = $ordered[-1]
-            $earlier = @($ordered[0..($ordered.Count - 2)] | Where-Object Status -EQ Failed)
+            $valid = $true
+            $ids = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            $ordered = @(foreach ($run in $group.Group) {
+                    $begin = ConvertTo-SHIRUtcDate $run.Start
+                    $finish = ConvertTo-SHIRUtcDate $run.End
+                    if (!$begin -or !$finish -or $finish -lt $begin -or !$ids.Add([string]$run.RunId) -or
+                        ($null -ne $run.IsLatest -and $run.IsLatest -isnot [bool])) { $valid = $false }
+                    [pscustomobject]@{Run=$run; Start=$begin; End=$finish}
+                }) | Sort-Object Start
+            $latest = $ordered[-1].Run
+            $earlierFailure = $false
+            for ($i=0; $i -lt $ordered.Count - 1; $i++) {
+                $item = $ordered[$i]
+                if ($item.Run.IsLatest -or $item.Start -ge $ordered[$i+1].Start -or $item.End -gt $ordered[$i+1].Start) {
+                    $valid = $false
+                }
+                if ($item.Run.Status -eq 'Failed') { $earlierFailure = $true }
+            }
             $state = 'Unknown'
             $elapsed = $null
-            if ($latest.IsLatest -is [bool] -and $latest.IsLatest -and $latest.End -and $earlier.Count -and
-                !@($ordered | Where-Object { !$_.Start }).Count -and
-                @($ordered.RunId | Sort-Object -Unique).Count -eq $ordered.Count -and
-                ([datetimeoffset]$latest.Start) -gt ([datetimeoffset]$ordered[-2].Start)) {
-                $seconds = (([datetimeoffset]$latest.End) - ([datetimeoffset]$ordered[0].Start)).TotalSeconds
-                if ($seconds -ge 0) {
-                    $elapsed = $seconds
-                    if ($latest.Status -eq 'Succeeded') { $state = 'Recovered' }
-                    elseif ($latest.Status -eq 'Failed') { $state = 'StillFailed' }
-                }
+            if ($valid -and $latest.IsLatest -and $earlierFailure -and $latest.Status -in 'Succeeded','Failed') {
+                $elapsed = ($ordered[-1].End - $ordered[0].Start).TotalSeconds
+                $state = if ($latest.Status -eq 'Succeeded') { 'Recovered' } else { 'StillFailed' }
             }
             [pscustomobject]@{
                 Pipeline     = $latest.Pipeline

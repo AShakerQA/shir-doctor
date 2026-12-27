@@ -20,7 +20,7 @@ function Get-SHIRScorecard($Report, $Objectives) {
             $availability.ZeroMinutes,
             (!$availability -or $availability.MixedMinutes -or $availability.UnobservedMinutes)
         )
-        FactorySuccess = @($pipeline.FactorySucceeded, $pipeline.FactoryFailures, (!$pipeline))
+        FactorySuccess = @($pipeline.FactorySucceeded, $pipeline.FactoryFailures, (!(Test-SHIRFactoryEvidence $pipeline)))
         DeliverySuccess = @(
             @($delivery | Where-Object Status -EQ Succeeded).Count
             @($delivery | Where-Object Status -EQ Failed).Count

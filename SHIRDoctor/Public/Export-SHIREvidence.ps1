@@ -9,26 +9,26 @@ function Export-SHIREvidence {
         [Parameter(Mandatory)]$Report,
         [array]$Metrics,
         [Parameter(Mandatory)][string]$Path,
-        [datetimeoffset[]]$DeploymentUtc,
+        [object[]]$DeploymentUtc,
         [int]$CPUWarning = 85,
         [long]$MemoryFloor = 1GB
     )
     $signals = @(Get-SHIRBottleneck -Metrics $Metrics -Nodes $Report.Nodes -CPUWarning $CPUWarning -MemoryFloor $MemoryFloor)
     $windows = foreach ($date in $DeploymentUtc) {
+        $instant = ConvertTo-SHIRUtcBoundary $date
+        $minute = Get-SHIRMinute $instant
         foreach ($series in $Metrics) {
             if ($series.Name -notin 'CpuPercentage', 'QueueLength', 'AverageTaskPickupDelay') { continue }
             $before = @()
             $after = @()
             $valid = Get-SHIRValidatedSeries $series.Name $series.Points
             foreach ($bucket in $valid.Minutes.Keys) {
-                $p = @{TimeStamp = $bucket; Average = $valid.Minutes[$bucket] }
-                if (!$p.TimeStamp -or $null -eq $p.Average) { continue }
-                $delta = (([datetimeoffset]$p.TimeStamp) - (Get-SHIRMinute $date)).TotalMinutes
-                if ($delta -ge -30 -and $delta -lt 0) { $before += [double]$p.Average }
-                if ($delta -ge 0 -and $delta -lt 30) { $after += [double]$p.Average }
+                $delta = ($bucket - $minute).TotalMinutes
+                if ($delta -ge -30 -and $delta -lt 0) { $before += $valid.Minutes[$bucket] }
+                if ($delta -ge 0 -and $delta -lt 30) { $after += $valid.Minutes[$bucket] }
             }
             [pscustomobject]@{
-                Deployment  = $date.UtcDateTime
+                Deployment  = $instant
                 Metric      = $series.Name
                 BeforeMean  = ($before | Measure-Object -Average).Average
                 BeforeCount = $before.Count
@@ -40,7 +40,7 @@ function Export-SHIREvidence {
     $complete = $Report.Nodes -and !@($Report.Nodes | Where-Object { !$_.Limit -or $null -eq $_.Jobs }).Count
     $bundle = [ordered]@{
         Schema        = 1
-        EndUtc        = [datetime]$Report.EndUtc
+        EndUtc        = ConvertTo-SHIRUtcDate $Report.EndUtc
         Hours         = [int]$Report.Hours
         MissingCount  = @($Report.Gaps ?? $Report.Assessment.Missing ?? @()).Count
         Findings      = @($signals | Select-Object Signal, State, Matched, Intervals)

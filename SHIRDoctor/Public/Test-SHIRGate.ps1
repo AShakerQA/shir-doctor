@@ -11,7 +11,7 @@ function Test-SHIRGate {
         [switch]$AllowPartial,
         [switch]$StrictTelemetry
     )
-    if ($Report -is [array]) { return $false }
+    if ($Report -is [array] -or $Report.CollectionErrors.Code -contains 'InvalidNodeIdentity') { return $false }
     $assessment = $Report.Assessment
     if ($assessment -is [array] -or $assessment.Health -isnot [string]) { return $false }
     if ($assessment.Health -cnotmatch '\A(?:Healthy|Warning)\z') { return $false }

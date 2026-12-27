@@ -21,11 +21,15 @@ function Get-SHIRAudit {
     $id = "/subscriptions/$sub/resourceGroups/$group/providers/Microsoft.DataFactory/factories/$factory"
     function Format-AuditRow($Check, $Value, $Detail) {
         $state = if ($null -eq $Value) { 'Unknown' } elseif ($Value) { 'Observed' } else { 'Review' }
-        [pscustomobject]@{Check = $Check; State = $state; Detail = $Detail }
+        $row = [ordered]@{Check = $Check; State = $state; Detail = $Detail }
+        if ($Check -like 'Alert/*') {
+            $row.DiscoveryScope = if ($FactoryGroupAlertsOnly) { 'FactoryGroup' } else { 'Subscription' }
+        }
+        [pscustomobject]$row
     }
-    $online = @($Report.Nodes | Where-Object Status -EQ Online)
+    $online = if (Test-SHIRNodeInventory $Report) { @($Report.Nodes | Where-Object Status -EQ Online).Count }
     $versions = @($Report.Nodes.Version | Where-Object { $_ } | Sort-Object -Unique)
-    Format-AuditRow Redundancy $(if ($Report.Nodes) { $online.Count -gt 1 }) $online.Count
+    Format-AuditRow Redundancy $(if ($null -ne $online) { $online -gt 1 }) $online
     Format-AuditRow ConsistentVersions $(if ($Report.Nodes -and !@($Report.Nodes | Where-Object { !$_.Version }).Count) { $versions.Count -eq 1 }) $versions.Count
     Format-AuditRow Guest $(if ($Report.Requested.Guest) { $Report.Components.Guest -eq 'Observed' }) $Report.Components.Guest
     try {

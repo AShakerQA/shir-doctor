@@ -79,6 +79,7 @@ function Invoke-SHIRRead {
 
 function Get-SHIRWindow {
     param($End, $Hours)
+    $End = ConvertTo-SHIRUtcDate $End
     @{
         StartTime       = $End.AddHours(-$Hours)
         EndTime         = $End
@@ -90,7 +91,7 @@ function Get-SHIRWindow {
 function Get-SHIRFailureCode {
     param($Failure)
     $code = $Failure.Exception.Data['SHIRCode']
-    if ($code -in 'Unauthenticated', 'AccessDenied', 'NotFound', 'Throttled', 'ServiceError', 'Timeout', 'MissingCommand', 'EvidenceLimit') { return $code }
+    if ($code -in 'Unauthenticated', 'AccessDenied', 'NotFound', 'Throttled', 'ServiceError', 'Timeout', 'MissingCommand', 'EvidenceLimit', 'InvalidNodeIdentity', 'ConflictingRun') { return $code }
     'CollectionFailed'
 }
 

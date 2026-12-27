@@ -40,7 +40,7 @@ Health queries use complete UTC minutes in [start, end). Identical duplicates co
 
 VM CPU summaries include the mean, peak and nearest-rank P95 of observed minute averages. AvailableMemory on the VM is a separate optional Azure metric in bytes. Check Samples before using it. Its absence does not block the default gate. Named I/O series use a batch request with independent retries for missing counters. Assessment.Cautions flags constant runtime CPU over 60 or more minutes and disagreement with a lower VM peak. These are investigation hints, not proof of a permissions issue.
 
-Factory outcome counts and duration statistics use runs updated in the window. SuccessPercent is succeeded divided by succeeded plus failed. Cancelled and active runs are listed separately. SuccessfulCopyBytes sums only reported writes attributed to the selected runtime. WeightedBytesPerSecond divides reported bytes by summed positive copy durations for the same successful activities. Overlapping jobs can run concurrently, so this is not link utilisation. Missing measurements remain null. The five longest runs and slowest attributed copies are included.
+Factory outcome counts and duration statistics use runs updated in the window. An identical repeated run ID counts once, before applying the inspection limit. Conflicting observations for one ID make the pipeline evidence unavailable. Unknown statuses cannot establish a success objective. The standalone service-level command expects a completed UTC day for deadlines and withholds verdicts on rolling windows. SuccessPercent is succeeded divided by succeeded plus failed. Cancelled and active runs are listed separately. SuccessfulCopyBytes sums only reported writes attributed to the selected runtime. WeightedBytesPerSecond divides reported bytes by summed positive copy durations for the same successful activities. Overlapping jobs can run concurrently, so this is not link utilisation. Missing measurements remain null. The five longest runs and slowest attributed copies are included.
 
 ## Evidence coverage
 
@@ -71,7 +71,9 @@ The chart uses the existing pipeline and VM observations. It makes no new reques
 
 ## Observed availability
 
-Availability uses one-minute averages of AvailableNodeNumber. ObservedPercent counts minutes averaging at least one node divided by those minutes plus zero-node minutes. Fractional averages below one are mixed. Gaps and invalid readings are unobserved. Both interrupt a zero streak and are excluded from the percentage. Period ends are exclusive. These observations cannot establish exact uptime or successful file delivery.
+Azure timestamps in UTC fields that omit a zone are interpreted as UTC. Explicit offsets and local DateTime values are converted to UTC. The start is inclusive and the end is exclusive.
+
+Availability uses one-minute averages of AvailableNodeNumber. ObservedPercent counts minutes averaging at least one node divided by those minutes plus zero-node minutes. Fractional averages below one are mixed. They remain critical for the gate, with distinct wording from a zero-node observation. Gaps and invalid readings are unobserved. Both interrupt a zero streak and are excluded from the percentage. Period ends are exclusive. These observations cannot establish exact uptime or successful file delivery.
 
 ## Per-node workload
 
@@ -91,11 +93,11 @@ For one delivery and one archive per run, map both activity names to Delivery an
 
 ## Recovery evidence
 
-Pipeline collection groups explicitly correlated factory reruns only when group IDs are exposed. Recovered requires an earlier observed failure followed by an explicitly latest successful run. The span includes waiting between observed runs. Attributed copies use retry numbers only if exposed by the provider. Missing metadata is counted separately. Identical names, output sizes or runs on different schedules never establish retries. Zero observed retries does not establish first-attempt success.
+Pipeline collection groups explicitly correlated factory reruns only when group IDs are exposed. Recovered requires an earlier observed failure followed by an explicitly latest successful run. Contradictory latest flags, incomplete or reversed intervals and overlapping attempts leave recovery unknown. The span includes waiting between observed runs. Attributed copies use retry numbers only if exposed by the provider. Missing metadata is counted separately. Identical names, output sizes or runs on different schedules never establish retries. Zero observed retries does not establish first-attempt success.
 
 ## Concurrent activity
 
-Pipeline reports show peak observed overlapping copy intervals, the first peak and its pipelines, and total wall seconds with at least two observed copies. Queue depth and primary VM CPU are minute averages for the first peak. The sweep clips to the report window and excludes unfinished or untimed intervals. It includes activity queue time. Partial inspection can undercount overlap. These are activity intervals, not measured SHIR job slots.
+Pipeline reports show peak observed overlapping copy intervals, the first peak and its pipelines, and total wall seconds with at least two observed copies. Queue depth and primary VM CPU are minute averages for the first peak. The sweep clips to the report window and excludes unfinished or untimed intervals. It includes activity queue time. Partial inspection can undercount overlap. The Action withholds overlap outputs and labels the summary unavailable when inspection is incomplete or intervals were skipped. These are activity intervals, not measured SHIR job slots.
 
 ## Window reliability
 
@@ -125,7 +127,7 @@ CollectionErrors, Guest.QueryErrors and Pipeline.InspectionErrors expose fixed c
 
 ## Historical dashboard
 
-Enable history to compare the current UTC window with 7 or 30 earlier windows. Each row uses the same target, cutoff and comparison profile. Daily changes are absolute differences versus one and seven days earlier. CPU is VM average percentage, Availability is observed node percentage, Success is completed factory success percentage, GiB counts successful writes including archives, and Rate is weighted MiB/s. Empty cells indicate unavailable evidence. The queue heatmap prints each complete hourly mean. Recurring findings count distinct windows per rule.
+Enable history to compare the current UTC window with 7 or 30 earlier windows. Each row uses the same target, cutoff and comparison profile. A CPU collection error excludes that reading from day comparisons. Alert drift requires a matching discovery scope on both days, so older snapshots without scope cannot establish that an alert changed. Daily changes are absolute differences versus one and seven days earlier. CPU is VM average percentage, Availability is observed node percentage, Success is completed factory success percentage, GiB counts successful writes including archives, and Rate is weighted MiB/s. Empty cells indicate unavailable evidence. The queue heatmap prints each complete hourly mean. Recurring findings count distinct windows per rule.
 
 ## Transfer anomalies
 

@@ -25,9 +25,12 @@ function Compare-SHIRBaseline {
         ($row.Name -ne 'AvailableMemory' -or ($row.Min -gt 0 -and $row.Mean -gt 0)) -and
         $assessment.Missing -notcontains "$($row.Name) validity"
     }
+    $end = ConvertTo-SHIRUtcDate $Report.EndUtc
     foreach ($old in $History) {
         if ($old.Runtime -ne $Report.Runtime -or $old.Hours -ne 24 -or $old.Target -ne $Report.Target) { continue }
-        $age = (([datetimeoffset]$Report.EndUtc).UtcDateTime.Date - ([datetimeoffset]$old.EndUtc).UtcDateTime.Date).Days
+        $cutoff = ConvertTo-SHIRUtcDate $old.EndUtc
+        if (!$end -or !$cutoff -or $cutoff.TimeOfDay -ne $end.TimeOfDay) { continue }
+        $age = ($end - $cutoff).Days
         if ($age -lt 1 -or $age -gt $Days) { continue }
         if ($daysByDate.ContainsKey($age)) { throw 'Duplicate daily report.' }
         $daysByDate[$age] = $old
@@ -45,12 +48,15 @@ function Compare-SHIRBaseline {
             $median = Get-SHIRMedian $means
             $mad = Get-SHIRMedian @($means | ForEach-Object { [math]::Abs($_ - $median) })
             $delta = [math]::Abs($metric.Mean - $median)
-            $outlier = ($delta -gt 3 * 1.4826 * $mad -and $delta -ge $median * $ChangePercent / 100)
+            # Allow only floating-point noise from up to 30 summed daily measurements.
+            $outlier = ($delta -gt 3 * 1.4826 * $mad -and $delta -ge $median * ($ChangePercent / 100.0 - 1e-14))
             $baseline = ($means | Measure-Object -Average).Average
             if ($baseline -gt 0) {
-                $change = [math]::Round(100 * ($metric.Mean - $baseline) / $baseline, 2)
-                $direction = if ($metric.Name -in 'AvailableMemory', 'AvailableNodeNumber', 'WeightedBytesPerSecond') { -1 } else { 1 }
-                $state = if ($direction * $change -ge $ChangePercent) { 'Regression' } else { 'Stable' }
+                # Compare the original measurement with the threshold. Round only the displayed change.
+                $difference = ([double]$metric.Mean - $baseline) / $baseline
+                $direction = if ($metric.Name -in 'AvailableMemory', 'AvailableNodeNumber', 'WeightedBytesPerSecond') { -1.0 } else { 1.0 }
+                $state = if ($direction * $difference -ge $ChangePercent / 100.0 - 1e-14) { 'Regression' } else { 'Stable' }
+                $change = [math]::Round(100.0 * $difference, 2)
             }
             else { $state = 'ZeroBaseline' }
         }

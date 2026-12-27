@@ -21,8 +21,8 @@ function Save-SHIRHistory {
     $stamp = $end.ToString('yyyyMMdd-HHmm')
     $dest = Join-Path $root.FullName "shir-$stamp.json"
     if ($KeepExisting -and [IO.File]::Exists($dest)) {
-        $prior = Import-SHIRHistory $Directory ([datetimeoffset]$Report.EndUtc).AddDays(1) | Select-Object -First 1
-        if ($prior.Target -ne $Report.Target -or $prior.Runtime -ne $Report.Runtime -or $prior.EndUtc -ne $Report.EndUtc) {
+        $prior = Import-SHIRHistory $Directory $end.AddDays(1) | Select-Object -First 1
+        if ($prior.Target -ne $Report.Target -or $prior.Runtime -ne $Report.Runtime -or (ConvertTo-SHIRUtcDate $prior.EndUtc) -ne $end) {
             throw 'Snapshot belongs to another target or cutoff.'
         }
         return $dest
@@ -40,15 +40,16 @@ function Import-SHIRHistory {
     #>
     param(
         [Parameter(Mandatory)][string]$Directory,
-        [datetimeoffset]$EndUtc = [datetimeoffset]::UtcNow,
+        $EndUtc = [datetime]::UtcNow,
         [ValidateSet(7, 30)][int]$Days = 7
     )
     Assert-SHIRLocalPath $Directory
     $root = Get-Item -LiteralPath $Directory -ErrorAction Stop
     if ($root -isnot [IO.DirectoryInfo]) { throw 'Expected a directory.' }
+    $cutoff = Get-SHIRMinute (ConvertTo-SHIRUtcBoundary $EndUtc)
     $remaining = 64MB
     foreach ($age in 1..$Days) {
-        $time = (Get-SHIRMinute $EndUtc).AddDays(-$age)
+        $time = $cutoff.AddDays(-$age)
         $file = Join-Path $root.FullName ('shir-' + $time.ToString('yyyyMMdd-HHmm') + '.json')
         if (![IO.File]::Exists($file)) { continue }
         if ([IO.File]::GetAttributes($file) -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked history file.' }
