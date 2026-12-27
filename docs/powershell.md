@@ -94,30 +94,9 @@ Audit direct factory-scoped metric alert candidates, enabled diagnostic logs, on
 
 Use the original report or a complete JSON round trip. For schema 2, the gate checks the daily envelope, required observations, requested sources and exact health and policy labels. It recalculates policy results from the report’s measurements. Keep `ComparisonProfile` intact so the gate can recover the configured warning thresholds and selected disk volumes. The gate checks internal consistency and assumes you trust the source of the report and its thresholds.
 
-### Report generation and partial gates
+`-AllowPartial` permits declared collection gaps. It still rejects contradictory evidence, such as 61 distinct one-minute samples in a one-hour window or a two-node policy pass with only one node online. Node policies require distinct named workers. Requested workloads must match their identities. Strict telemetry still requires valid runtime readings even when another collection gap is allowed. An observed policy breach still blocks a partial report, including high CPU, low guest memory, low free disk space or excess queue delay. A missing measurement cannot establish a pass.
 
-**Current v2 behaviour for operators and reviewers.** `-AllowPartial` is an opt-in switch on `Test-SHIRGate`. It changes the Boolean result for declared gaps. It has no effect on report generation. The GitHub Action exports the requested files first. Report mode remains advisory. Gate mode checks the result afterwards and never enables `-AllowPartial`.
-
-A partial gate can return `$true` while a policy result remains `Unknown`. This is intentional when evidence is genuinely missing, the gap is declared, and all other gate conditions are satisfied. The affected policy still reads `Unknown` and the report still reads `Complete = false`. A known breach or contradictory evidence always blocks approval.
-
-For example, assume a two-worker minimum, a separate queue warning, the default `-FailOn Critical` and no other problems. Each row produces a report.
-
-| Inventory observation | Worker rule | Default gate | With `-AllowPartial` |
-| --- | --- | --- | --- |
-| Two distinct online workers | Pass | Pass | Pass |
-| Inventory query failed | Unknown | Block | Pass |
-| Two registered workers, one online and one missing a status | Unknown | Block | Pass |
-| One registered worker, status missing | Breach | Block | Block |
-
-The last row is a proven shortfall in 2.35.4. Even if the only registered worker is online, the minimum is two. The exact online count remains unset. In the two unknown cases, the missing observation could change the verdict. A reviewer should flag an approval only when the evidence or other gate settings rule it out.
-
-`-AllowPartial` never overrides `Unknown` or `Critical` **health**, `-FailOn Warning` for a warning, or `-StrictTelemetry` for missing or suspect runtime telemetry. A measured CPU, memory, disk or queue breach remains blocking even if another measurement is missing.
-
-### Consistency checks
-
-Named workers must be distinct, and requested workloads must match their identities. Pipeline bounds, when present, must match the report. If an older pipeline has no bounds, the enclosing report still supplies its exclusive run cutoff. Reversed run or copy intervals prevent approval. The schedule checks supplied factory counts against observed runs before declaring a target met.
-
-Mapped VM counters must fit the same minute window as primary VM counters. A one-hour window can contain at most 60 distinct one-minute samples. Where the collector reused the primary VM read (2.35.0 and later), CPU and I/O readings must agree across both sections. Legacy health assessments remain supported. An aggregate export omits the evidence needed for evaluation.
+Pipeline bounds, when present, must match the report. If an older pipeline has no bounds, the enclosing report still supplies its exclusive run cutoff. Reversed run or copy intervals prevent approval. The schedule also checks any supplied factory counts against the observed runs before declaring a target met. Mapped VM counters must fit the same minute window as primary VM counters. Where the collector reused the primary VM read (2.35.0 and later), CPU and I/O readings must agree across both sections. Legacy health assessments remain supported. An aggregate export omits the evidence needed for evaluation.
 
 See examples for opt-in scheduled GitHub Actions and Azure DevOps jobs. Provide an approved runner with Az modules, a federated identity scoped to the scheduled repository branch, and read access. Verify context propagation between steps. The composite action writes a Markdown job summary. FailOn Warning includes critical findings. Missing evidence fails by default. No production schedule is installed.
 

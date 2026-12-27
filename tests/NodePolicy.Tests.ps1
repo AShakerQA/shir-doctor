@@ -30,7 +30,7 @@ Describe 'Minimum online workers with missing status' {
         $result.Observed | Should -Be 0
     }
 
-    It 'intentionally permits an unknown rule on a declared inventory failure only in partial mode' {
+    It 'preserves an unavailable inventory through export and gate evaluation' {
         Mock Invoke-SHIRRead -ModuleName SHIRDoctor {
             if ($Command -ne 'Get-AzMetric') { throw 'inventory unavailable' }
             @{Data=@(foreach ($i in 0..59) {
@@ -46,7 +46,12 @@ Describe 'Minimum online workers with missing status' {
         Test-SHIRGate $r -AllowPartial | Should -BeTrue
         Test-SHIRGate $r -AllowPartial -FailOn Warning | Should -BeFalse
         Test-SHIRGate $r -AllowPartial -StrictTelemetry | Should -BeFalse
-        $r.PolicyResults[0].State | Should -Be Unknown
+        Export-SHIRReport $r "$TestDrive/unavailable.json" Json
+        $saved = Get-Content "$TestDrive/unavailable.json" -Raw | ConvertFrom-Json
+        $saved.PolicyResults[0].State | Should -Be Unknown
+        $saved.Complete | Should -BeFalse
+        Test-SHIRGate $saved | Should -BeFalse
+        Test-SHIRGate $saved -AllowPartial | Should -BeTrue
     }
 
     It 'keeps an impossible two-worker minimum blocking through partial collection and export' {
