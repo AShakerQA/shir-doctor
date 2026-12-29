@@ -1,5 +1,10 @@
 # SHIRDoctor
 
+[![PowerShell Gallery](https://img.shields.io/powershellgallery/v/SHIRDoctor?label=PowerShell%20Gallery&color=blue)](https://www.powershellgallery.com/packages/SHIRDoctor)
+[![Downloads](https://img.shields.io/powershellgallery/dt/SHIRDoctor?label=downloads&color=brightgreen)](https://www.powershellgallery.com/packages/SHIRDoctor)
+[![Verify](https://github.com/AShakerQA/shir-doctor/actions/workflows/verify.yml/badge.svg?event=pull_request)](https://github.com/AShakerQA/shir-doctor/actions/workflows/verify.yml)
+[![License](https://img.shields.io/badge/license-MIT-purple)](https://github.com/AShakerQA/shir-doctor/blob/main/LICENSE)
+
 Generate a daily health report for an Azure Data Factory self-hosted integration runtime (SHIR). See node availability, queue pressure and telemetry gaps alongside optional VM metrics and pipeline activity. Azure collection is read-only and requires no VM sign-in.
 
 ## Run in GitHub Actions
@@ -47,7 +52,7 @@ $report = Invoke-SHIRDailyReport rg-demo adf-demo ir-demo -VMName vm-demo -Inclu
 Export-SHIRReport $report ./daily.html Html
 ~~~
 
-For the [PowerShell Gallery package](https://www.powershellgallery.com/packages/SHIRDoctor), once 2.35.8 is published, use the following in place of the local import.
+To use [SHIRDoctor 2.35.8 from PowerShell Gallery](https://www.powershellgallery.com/packages/SHIRDoctor/2.35.8), replace the local import with the following commands.
 
 ~~~powershell
 Install-PSResource SHIRDoctor -Version 2.35.8 -Repository PSGallery -Scope CurrentUser
